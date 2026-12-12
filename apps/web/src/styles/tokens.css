@@ -1,0 +1,45 @@
+:root {
+  /* Dominant 60% surfaces */
+  --color-bg-canvas: #F6F7F4;
+  --color-bg-surface: #FFFFFF;
+  --color-bg-muted: #EEF1EC;
+
+  /* Secondary 30% ink & crisp hairline borders */
+  --color-ink-primary: #111C18;
+  --color-ink-secondary: #44544D;
+  --color-ink-muted: #63736C;
+  --color-border-subtle: #D8DFD8;
+  --color-border-strong: #B8C5BC;
+
+  /* Accent 10% — strictly reserved for primary CTA, selected pin/row, active tab & focus */
+  --color-accent: #0B5D4B;
+  --color-accent-hover: #084739;
+  --color-accent-soft: #E3F1EC;
+
+  /* Semantic operational statuses */
+  --color-status-synced: #156E46;
+  --color-status-synced-bg: #E6F4EC;
+  --color-status-pending: #9A5B00;
+  --color-status-pending-bg: #FEF3DC;
+  --color-status-syncing: #18578A;
+  --color-status-syncing-bg: #E6F0FA;
+  --color-status-error: #B42318;
+  --color-status-error-bg: #FEECEB;
+  --color-status-offline: #3E4C47;
+  --color-status-offline-bg: #E5E9E6;
+
+  /* Shadows — crisp floating cartographic elevation */
+  --shadow-float: 0 2px 10px rgba(17, 28, 24, 0.12), 0 0 0 1px rgba(17, 28, 24, 0.08);
+  --shadow-sheet: 0 -4px 20px rgba(17, 28, 24, 0.14);
+
+  /* Radii & Spacing scale (4px grid) */
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-pill: 9999px;
+
+  /* iOS Safe Area insets */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
