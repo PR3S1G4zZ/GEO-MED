@@ -22,8 +22,10 @@ Conecta `web` y `api` a la rama `main` del repositorio y usa la raíz del monore
 | Servicio | Configuración | Red y persistencia |
 | --- | --- | --- |
 | `Postgres` | PostgreSQL con PostGIS. Habilita la extensión desde Railway si el servicio la ofrece. | Red privada y volumen de PostgreSQL. |
-| `api` | Archivo de configuración `/infrastructure/api/railway.json`. Ejecuta las migraciones y el catálogo antes del arranque. | Red privada, puerto 8080 y volumen en `/app/storage` si se usa almacenamiento local. |
-| `web` | Archivo de configuración `/infrastructure/web/railway.json`. Nginx sirve la PWA y reenvía `/api/` a la API. | Dominio HTTPS público apuntando al puerto 80. |
+| `api` | Dockerfile `infrastructure/api/Dockerfile`. Configura `/bin/sh /app/migrate.sh` como comando previo al despliegue para aplicar el esquema y el catálogo. | Red privada, puerto 8080 y volumen en `/app/storage` si se usa almacenamiento local. |
+| `web` | Dockerfile `infrastructure/web/Dockerfile`. Nginx sirve la PWA y reenvía `/api/` a la API. | Dominio HTTPS público apuntando al puerto 80. |
+
+Configura la comprobación de salud de ambos servicios en `/api/v1/readyz`, con 120 segundos de espera. Selecciona cada Dockerfile en el servicio o mediante `RAILWAY_DOCKERFILE_PATH`.
 
 En `api`, define `PORT=8080`, `API_PORT=8080`, `API_ENV=production`, `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `JWT_SECRET` y `FILE_SIGNING_SECRET` independientes, `CORS_ALLOWED_ORIGINS` con la URL HTTPS de `web`, `STORAGE_DRIVER=local`, `LOCAL_STORAGE_PATH=/app/storage` y `ARCGIS_MODE=disabled`. Ajusta el nombre de servicio en la referencia si el servicio de PostgreSQL tiene otro nombre.
 
