@@ -1,20 +1,38 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { DEMO_ESTABLISHMENTS } from './data/demoEstablishments';
 import { apiClient } from './services/apiClient';
+import { localDb, requestPersistentStorageInfo } from './db/localDb';
+import {
+  loadLocalEstablishmentsForMap,
+  runPendingSyncQueue,
+  saveLocalCharacterization,
+  saveLocalDraft,
+  syncOneRecord,
+} from './services/syncEngine';
 import { useAppStore } from './store/useAppStore';
+import { useIsMobile } from './hooks/useIsMobile';
 import { CartographicMap } from './components/map/CartographicMap';
 import { DesktopExplorerRail } from './components/explorer/DesktopExplorerRail';
 import { MobileExplorerOverlay } from './components/explorer/MobileExplorerOverlay';
-import { useIsMobile } from './hooks/useIsMobile';
+import {
+  CharacterizationFormDialog,
+  type CharacterizationSubmission,
+} from './components/form/CharacterizationFormDialog';
+import { SyncQueueDrawer } from './components/sync/SyncQueueDrawer';
+import { AuthLoginDialog } from './components/auth/AuthLoginDialog';
 import type { PublicEstablishment } from './types/establishment';
 
 export function App() {
   const isMobile = useIsMobile();
+  const queryClient = useQueryClient();
+
   const searchQuery = useAppStore((s) => s.searchQuery);
   const comunaFilter = useAppStore((s) => s.comunaFilter);
   const barrioFilter = useAppStore((s) => s.barrioFilter);
   const setIsOnline = useAppStore((s) => s.setIsOnline);
+  const isOnline = useAppStore((s) => s.isOnline);
   const demoModeEnabled = useAppStore((s) => s.demoModeEnabled);
   const createModalOpen = useAppStore((s) => s.createModalOpen);
   const setCreateModalOpen = useAppStore((s) => s.setCreateModalOpen);
@@ -22,19 +40,36 @@ export function App() {
   const setLoginModalOpen = useAppStore((s) => s.setLoginModalOpen);
   const syncDrawerOpen = useAppStore((s) => s.syncDrawerOpen);
   const setSyncDrawerOpen = useAppStore((s) => s.setSyncDrawerOpen);
+  const authSession = useAppStore((s) => s.authSession);
+  const selectEstablishment = useAppStore((s) => s.selectEstablishment);
+  const viewMode = useAppStore((s) => s.viewMode);
+  const setViewMode = useAppStore((s) => s.setViewMode);
 
-  const [pendingCount] = useState(0);
+  const [isSyncing, setIsSyncing] = useState(false);
 
-  useEffect(() => {
-    const onOnline = () => setIsOnline(true);
-    const onOffline = () => setIsOnline(false);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    return () => {
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
-    };
-  }, [setIsOnline]);
+  const localRecords = useLiveQuery(
+    () => localDb.establishments.orderBy('updated_at').reverse().toArray(),
+    [],
+    []
+  );
+
+  const localMapRecords = useLiveQuery(
+    () => loadLocalEstablishmentsForMap(),
+    [localRecords],
+    [] as PublicEstablishment[]
+  );
+
+  const pendingCount = useMemo(
+    () =>
+      localRecords.filter(
+        (r) =>
+          r.sync_state === 'pending' ||
+          r.sync_state === 'failed' ||
+          r.sync_state === 'syncing' ||
+          r.sync_state === 'draft'
+      ).length,
+    [localRecords]
+  );
 
   const query = useQuery({
     queryKey: ['public-establishments', demoModeEnabled],
@@ -48,10 +83,73 @@ export function App() {
     retry: demoModeEnabled ? false : 1,
   });
 
+  const triggerSync = useCallback(
+    async (forceAll = false) => {
+      if (!authSession?.token || !navigator.onLine) return;
+      setIsSyncing(true);
+      try {
+        const res = await runPendingSyncQueue(authSession.token, { forceAll });
+        if (res.synced > 0) {
+          await queryClient.invalidateQueries({ queryKey: ['public-establishments'] });
+        }
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [authSession?.token, queryClient]
+  );
+
+  // Request persistent storage & wire resilient Safari-safe sync triggers (online, visibilitychange, interval)
+  useEffect(() => {
+    void requestPersistentStorageInfo();
+    void triggerSync(false);
+
+    const onOnline = () => {
+      setIsOnline(true);
+      void triggerSync(false);
+    };
+    const onOffline = () => setIsOnline(false);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void triggerSync(false);
+      }
+    };
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    document.addEventListener('visibilitychange', onVisibility);
+    const timer = window.setInterval(() => {
+      if (navigator.onLine) {
+        void triggerSync(false);
+      }
+    }, 25_000);
+
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(timer);
+    };
+  }, [setIsOnline, triggerSync]);
+
+  // Merge remote establishments + local unsynced/local-first records without UUID duplicates
+  const mergedEstablishments = useMemo(() => {
+    const mapById = new Map<string, PublicEstablishment>();
+    for (const remote of query.data ?? []) {
+      mapById.set(remote.id, remote);
+    }
+    for (const local of localMapRecords) {
+      const existing = mapById.get(local.id);
+      if (!existing || local.sync_state !== 'synced') {
+        mapById.set(local.id, local);
+      }
+    }
+    return Array.from(mapById.values());
+  }, [query.data, localMapRecords]);
+
   const filteredEstablishments = useMemo(() => {
-    const base = query.data ?? [];
     const q = searchQuery.trim().toLowerCase();
-    return base.filter((item) => {
+    return mergedEstablishments.filter((item) => {
       if (item.estado !== 'activo') return false;
       if (comunaFilter && item.comuna_codigo !== comunaFilter) return false;
       if (barrioFilter && item.barrio_codigo !== barrioFilter) return false;
@@ -65,29 +163,39 @@ export function App() {
       }
       return true;
     });
-  }, [query.data, searchQuery, comunaFilter, barrioFilter]);
+  }, [mergedEstablishments, searchQuery, comunaFilter, barrioFilter]);
+
+  const handleCreateSubmit = async (submission: CharacterizationSubmission) => {
+    await saveLocalCharacterization(submission);
+    selectEstablishment(submission.id, {
+      lat: submission.latitud,
+      lng: submission.longitud,
+      zoom: 17,
+    });
+    if (navigator.onLine && authSession?.token) {
+      void triggerSync(true);
+    }
+  };
 
   return (
     <div className="relative flex h-[100dvh] w-screen overflow-hidden bg-canvas text-ink-primary">
-      {/* Desktop/Tablet Left Exploration Rail */}
       {!isMobile && (
         <DesktopExplorerRail
           establishments={filteredEstablishments}
-          isLoading={query.isLoading}
+          isLoading={query.isLoading && mergedEstablishments.length === 0}
           errorMessage={
-            query.isError
+            query.isError && mergedEstablishments.length === 0
               ? query.error instanceof Error
                 ? query.error.message
                 : 'No fue posible conectar con el servidor.'
               : null
           }
           pendingCount={pendingCount}
-          isSyncing={false}
+          isSyncing={isSyncing}
           onRetry={() => void query.refetch()}
         />
       )}
 
-      {/* Full-bleed Map Viewport */}
       <main className="relative h-full min-w-0 flex-1">
         <CartographicMap
           establishments={filteredEstablishments}
@@ -96,43 +204,74 @@ export function App() {
         />
       </main>
 
-      {/* Mobile Floating Search + Bottom Sheet Experience */}
       {isMobile && (
         <MobileExplorerOverlay
           establishments={filteredEstablishments}
           pendingCount={pendingCount}
-          isSyncing={false}
+          isSyncing={isSyncing}
         />
       )}
 
-      {/* Temporary F2 placeholders replaced in F3/F4/F6 */}
-      {(createModalOpen || loginModalOpen || syncDrawerOpen) && (
+      <CharacterizationFormDialog
+        open={createModalOpen}
+        isOnline={isOnline}
+        onOpenChange={setCreateModalOpen}
+        onSubmitRecord={handleCreateSubmit}
+        onSaveDraft={async (draft) => {
+          await saveLocalDraft(draft);
+        }}
+      />
+
+      <SyncQueueDrawer
+        open={syncDrawerOpen}
+        onOpenChange={setSyncDrawerOpen}
+        records={localRecords}
+        isOnline={isOnline}
+        isSyncing={isSyncing}
+        isAuthenticated={Boolean(authSession?.token)}
+        onSyncAll={() => triggerSync(true)}
+        onRetryOne={async (id) => {
+          if (!authSession?.token) return;
+          setIsSyncing(true);
+          try {
+            await syncOneRecord(id, authSession.token);
+            await queryClient.invalidateQueries({ queryKey: ['public-establishments'] });
+          } finally {
+            setIsSyncing(false);
+          }
+        }}
+        onDeleteDraft={async (id) => {
+          await localDb.transaction('rw', localDb.establishments, localDb.fileBlobs, localDb.syncQueue, async () => {
+            await localDb.establishments.delete(id);
+            await localDb.fileBlobs.where('establecimiento_id').equals(id).delete();
+            await localDb.syncQueue.delete(id);
+          });
+        }}
+        onOpenLogin={() => setLoginModalOpen(true)}
+      />
+
+      <AuthLoginDialog open={loginModalOpen} onOpenChange={setLoginModalOpen} />
+
+      {/* Admin placeholder until F6 mounts full AdminModule */}
+      {viewMode === 'admin' && (
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[1600] flex items-center justify-center bg-ink-primary/40 p-4"
+          className="fixed inset-0 z-[1600] flex items-center justify-center bg-ink-primary/45 p-4"
         >
           <div className="w-full max-w-md rounded-2xl border border-border-subtle bg-surface p-5 shadow-float">
             <h2 className="text-base font-semibold text-ink-primary">
-              {createModalOpen
-                ? 'Formulario de caracterización (Fase F3)'
-                : syncDrawerOpen
-                  ? 'Cola de sincronización local (Fase F4)'
-                  : 'Acceso institucional (Fase F6)'}
+              Módulo Administrativo (Fase F6)
             </h2>
             <p className="mt-2 text-sm text-ink-secondary">
-              Este flujo se implementará en la fase correspondiente tras validar la auditoría visual cartográfica de F2.
+              El panel administrativo completo se habilitará tras completar F5.
             </p>
             <button
               type="button"
-              onClick={() => {
-                setCreateModalOpen(false);
-                setSyncDrawerOpen(false);
-                setLoginModalOpen(false);
-              }}
+              onClick={() => setViewMode('explore')}
               className="mt-4 min-h-[40px] rounded-lg bg-accent px-4 text-sm font-semibold text-white"
             >
-              Cerrar
+              Volver al mapa
             </button>
           </div>
         </div>

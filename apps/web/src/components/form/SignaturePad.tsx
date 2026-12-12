@@ -1,0 +1,194 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Eraser, Eye, PenLine } from 'lucide-react';
+
+function dataUrlToBlob(dataUrl: string): Blob {
+  const parts = dataUrl.split(',');
+  const mimeMatch = /data:([^;]+);/.exec(parts[0] ?? '');
+  const mime = mimeMatch?.[1] ?? 'image/png';
+  const base64 = parts[1] ?? '';
+  try {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mime });
+  } catch {
+    return new Blob([dataUrl], { type: mime });
+  }
+}
+
+interface SignaturePadProps {
+  onChange: (result: { hasSignature: boolean; blob: Blob | null; previewUrl: string | null }) => void;
+  error?: string;
+}
+
+export function SignaturePad({ onChange, error }: SignaturePadProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drawingRef = useRef(false);
+  const hasStrokeRef = useRef(false);
+  const [hasStroke, setHasStroke] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
+
+  const setupCanvas = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const width = Math.max(280, Math.round(rect.width || 320));
+    const height = 160;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = '#111C18';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+  }, []);
+
+  useEffect(() => {
+    setupCanvas();
+  }, [setupCanvas]);
+
+  const exportSignature = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !hasStrokeRef.current) {
+      onChange({ hasSignature: false, blob: null, previewUrl: null });
+      return;
+    }
+
+    const dataUrl = canvas.toDataURL('image/png');
+    setPreviewUrl(dataUrl);
+    const blob = dataUrlToBlob(dataUrl);
+    onChange({ hasSignature: true, blob, previewUrl: dataUrl });
+  }, [onChange]);
+
+  const getLocalCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+    };
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const { x, y } = getLocalCoords(e);
+    drawingRef.current = true;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!drawingRef.current) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    const { x, y } = getLocalCoords(e);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    if (!hasStrokeRef.current) {
+      hasStrokeRef.current = true;
+      setHasStroke(true);
+    }
+  };
+
+  const handlePointerUp = () => {
+    if (!drawingRef.current) return;
+    drawingRef.current = false;
+    exportSignature();
+  };
+
+  const handleClear = () => {
+    hasStrokeRef.current = false;
+    setHasStroke(false);
+    setPreviewUrl(null);
+    setShowPreview(false);
+    setupCanvas();
+    onChange({ hasSignature: false, blob: null, previewUrl: null });
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-ink-secondary">
+          <PenLine className="h-3.5 w-3.5 text-accent" />
+          Firma con el dedo, lápiz digital o mouse *
+        </span>
+        <div className="flex items-center gap-1.5">
+          {hasStroke && previewUrl && (
+            <button
+              type="button"
+              onClick={() => setShowPreview((v) => !v)}
+              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-ink-secondary hover:bg-muted"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>{showPreview ? 'Editar trazo' : 'Vista previa'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleClear}
+            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-ink-secondary hover:bg-muted"
+          >
+            <Eraser className="h-3.5 w-3.5" />
+            <span>Limpiar firma</span>
+          </button>
+        </div>
+      </div>
+
+      <div
+        className={`relative overflow-hidden rounded-xl border bg-surface ${
+          error ? 'border-status-error' : 'border-border-strong'
+        }`}
+      >
+        {showPreview && previewUrl ? (
+          <div className="flex h-[160px] items-center justify-center bg-canvas p-2">
+            <img
+              src={previewUrl}
+              alt="Vista previa de firma manuscrita"
+              className="max-h-full object-contain"
+            />
+          </div>
+        ) : (
+          <canvas
+            ref={canvasRef}
+            aria-label="Área de firma manuscrita electrónica"
+            data-testid="signature-canvas"
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            className="block h-[160px] w-full cursor-crosshair touch-none bg-surface"
+          />
+        )}
+
+        {!hasStroke && !showPreview && (
+          <div className="pointer-events-none absolute inset-x-6 bottom-5 border-b border-dashed border-border-strong text-center text-xs text-ink-muted">
+            Dibuja tu firma aquí
+          </div>
+        )}
+      </div>
+
+      <p className="text-xs leading-relaxed text-ink-muted">
+        Evidencia gráfica manuscrita asociada al consentimiento (no constituye por sí sola firma digital certificada).
+      </p>
+
+      {error && (
+        <p role="alert" className="text-xs font-semibold text-status-error">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
