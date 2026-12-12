@@ -132,3 +132,80 @@ func TestRESTClientSimulatedFeatureService(t *testing.T) {
 		t.Fatalf("expected both endpoints called")
 	}
 }
+
+func TestCodedDomainsAndIdempotentReconcileMigration(t *testing.T) {
+	comunas, barrios, err := domain.OfficialMedellinCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	domains := BuildCodedValueDomains(comunas, barrios)
+	if len(domains["COMUNA_CODIGO"].CodedValues) != 21 || len(domains["BARRIO_CODIGO"].CodedValues) != 249 {
+		t.Fatalf("unexpected coded value domain counts")
+	}
+
+	var queryCount, addCount, attachCount int
+	var uploadedFiles []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/query"):
+			queryCount++
+			if queryCount == 1 {
+				_ = json.NewEncoder(w).Encode(map[string]any{"features": []any{}})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"features": []map[string]any{
+					{"attributes": map[string]any{"OBJECTID": 77}},
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "/addFeatures"):
+			addCount++
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"addResults": []map[string]any{{"objectId": 77, "success": true}},
+			})
+		case strings.HasSuffix(r.URL.Path, "/77/addAttachment"):
+			attachCount++
+			_ = r.ParseMultipartForm(1024 * 1024)
+			_, hdr, _ := r.FormFile("attachment")
+			if hdr != nil {
+				uploadedFiles = append(uploadedFiles, hdr.Filename)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"addAttachmentResult": map[string]any{"objectId": 500 + attachCount, "success": true},
+			})
+		case strings.HasSuffix(r.URL.Path, "/applyEdits"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"addResults":    []map[string]any{{"objectId": 88, "success": true}},
+				"updateResults": []any{},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	pubClient := NewRESTClient(srv.URL+"/PublicLayer/0", "tok")
+	est := sampleEstablishment()
+
+	oid1, err := ReconcileAndMigrate(context.Background(), pubClient, nil, est, []AttachmentSpec{
+		{Filename: "fotografia.jpg", ContentType: "image/jpeg", Reader: strings.NewReader("jpg"), IsPrivate: false},
+		{Filename: "firma.png", ContentType: "image/png", Reader: strings.NewReader("png"), IsPrivate: true},
+	})
+	if err != nil || oid1 != 77 {
+		t.Fatalf("first migration failed: oid=%d err=%v", oid1, err)
+	}
+	if addCount != 1 || len(uploadedFiles) != 1 || uploadedFiles[0] != "fotografia.jpg" {
+		t.Fatalf("expected only public fotografia.jpg uploaded when privateLayer=nil, got %v", uploadedFiles)
+	}
+
+	// Second run reconciles via UUID query without calling addFeatures again
+	oid2, err := ReconcileAndMigrate(context.Background(), pubClient, nil, est, nil)
+	if err != nil || oid2 != 77 || addCount != 1 {
+		t.Fatalf("idempotent reconcile failed: oid=%d addCount=%d err=%v", oid2, addCount, err)
+	}
+
+	editsRes, err := pubClient.ApplyEdits(context.Background(), []domain.Establecimiento{est}, nil)
+	if err != nil || len(editsRes.AddResults) != 1 || editsRes.AddResults[0].ObjectID != 88 {
+		t.Fatalf("applyEdits failed: %+v err=%v", editsRes, err)
+	}
+}

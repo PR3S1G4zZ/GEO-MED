@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { DEMO_ESTABLISHMENTS } from './data/demoEstablishments';
@@ -24,6 +24,10 @@ import { SyncQueueDrawer } from './components/sync/SyncQueueDrawer';
 import { AuthLoginDialog } from './components/auth/AuthLoginDialog';
 import type { PublicEstablishment } from './types/establishment';
 
+const AdminDashboard = lazy(() =>
+  import('./components/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+
 export function App() {
   const isMobile = useIsMobile();
   const queryClient = useQueryClient();
@@ -43,7 +47,6 @@ export function App() {
   const authSession = useAppStore((s) => s.authSession);
   const selectEstablishment = useAppStore((s) => s.selectEstablishment);
   const viewMode = useAppStore((s) => s.viewMode);
-  const setViewMode = useAppStore((s) => s.setViewMode);
 
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -177,6 +180,23 @@ export function App() {
     }
   };
 
+  if (viewMode === 'admin') {
+    return (
+      <>
+        <Suspense
+          fallback={
+            <div className="flex h-screen items-center justify-center bg-canvas text-sm text-ink-secondary">
+              Cargando módulo administrativo...
+            </div>
+          }
+        >
+          <AdminDashboard />
+        </Suspense>
+        <AuthLoginDialog open={loginModalOpen} onOpenChange={setLoginModalOpen} />
+      </>
+    );
+  }
+
   return (
     <div className="relative flex h-[100dvh] w-screen overflow-hidden bg-canvas text-ink-primary">
       {!isMobile && (
@@ -251,31 +271,6 @@ export function App() {
       />
 
       <AuthLoginDialog open={loginModalOpen} onOpenChange={setLoginModalOpen} />
-
-      {/* Admin placeholder until F6 mounts full AdminModule */}
-      {viewMode === 'admin' && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-[1600] flex items-center justify-center bg-ink-primary/45 p-4"
-        >
-          <div className="w-full max-w-md rounded-2xl border border-border-subtle bg-surface p-5 shadow-float">
-            <h2 className="text-base font-semibold text-ink-primary">
-              Módulo Administrativo (Fase F6)
-            </h2>
-            <p className="mt-2 text-sm text-ink-secondary">
-              El panel administrativo completo se habilitará tras completar F5.
-            </p>
-            <button
-              type="button"
-              onClick={() => setViewMode('explore')}
-              className="mt-4 min-h-[40px] rounded-lg bg-accent px-4 text-sm font-semibold text-white"
-            >
-              Volver al mapa
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

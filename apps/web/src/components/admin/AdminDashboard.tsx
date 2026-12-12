@@ -1,0 +1,494 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import * as Tabs from '@radix-ui/react-tabs';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Download,
+  Eye,
+  LogOut,
+  Map as MapIcon,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Table2,
+} from 'lucide-react';
+import { apiClient } from '../../services/apiClient';
+import { useAppStore } from '../../store/useAppStore';
+import { TerritoryFilters } from '../explorer/TerritoryFilters';
+import { CartographicMap } from '../map/CartographicMap';
+import { AdminDetailDrawer } from './AdminDetailDrawer';
+import type { PublicEstablishment } from '../../types/establishment';
+
+function triggerDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function AdminDashboard() {
+  const queryClient = useQueryClient();
+  const authSession = useAppStore((s) => s.authSession);
+  const setAuthSession = useAppStore((s) => s.setAuthSession);
+  const setViewMode = useAppStore((s) => s.setViewMode);
+  const setLoginModalOpen = useAppStore((s) => s.setLoginModalOpen);
+
+  const [search, setSearch] = useState('');
+  const [comuna, setComuna] = useState('');
+  const [barrio, setBarrio] = useState('');
+  const [estadoFilter, setEstadoFilter] = useState('');
+  const [layoutMode, setLayoutMode] = useState<'table' | 'map'>('table');
+  const [inspectId, setInspectId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const token = authSession?.token ?? '';
+  const isAdmin = authSession?.user.rol === 'administrador';
+
+  const metricsQuery = useQuery({
+    queryKey: ['admin-metrics', token],
+    queryFn: () => apiClient.fetchAdminMetrics(token),
+    enabled: isAdmin && Boolean(token),
+  });
+
+  const listQuery = useQuery({
+    queryKey: ['admin-establishments', token, search, comuna, barrio, estadoFilter],
+    queryFn: () =>
+      apiClient.fetchAdminEstablishments(token, {
+        q: search || undefined,
+        comuna: comuna || undefined,
+        barrio: barrio || undefined,
+        estado: estadoFilter || undefined,
+      }),
+    enabled: isAdmin && Boolean(token),
+  });
+
+  const jobsQuery = useQuery({
+    queryKey: ['admin-arcgis-jobs', token],
+    queryFn: () => apiClient.fetchSyncJobs(token),
+    enabled: isAdmin && Boolean(token),
+  });
+
+  if (!isAdmin) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-canvas p-6 text-center">
+        <div className="max-w-md rounded-2xl border border-border-subtle bg-surface p-6 shadow-float">
+          <ShieldCheck className="mx-auto h-10 w-10 text-accent" />
+          <h1 className="mt-3 text-lg font-semibold text-ink-primary">
+            Módulo administrativo restringido
+          </h1>
+          <p className="mt-1.5 text-sm text-ink-secondary">
+            Inicia sesión con una cuenta con rol de administrador institucional para consultar responsables, firmas, auditoría y exportaciones.
+          </p>
+          <div className="mt-5 flex justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => setViewMode('explore')}
+              className="min-h-[42px] rounded-xl border border-border-strong px-4 text-sm font-semibold text-ink-primary"
+            >
+              Volver al mapa
+            </button>
+            <button
+              type="button"
+              onClick={() => setLoginModalOpen(true)}
+              className="min-h-[42px] rounded-xl bg-accent px-4 text-sm font-semibold text-white"
+            >
+              Iniciar sesión
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const items = listQuery.data?.items ?? [];
+  const mapItems: PublicEstablishment[] = items.map((i) => ({
+    ...i,
+    sync_state: 'synced',
+  }));
+
+  const handleExport = async (kind: 'geojson' | 'esri') => {
+    setExporting(true);
+    try {
+      const filters = {
+        q: search || undefined,
+        comuna: comuna || undefined,
+        barrio: barrio || undefined,
+        estado: estadoFilter || undefined,
+      };
+      if (kind === 'geojson') {
+        const blob = await apiClient.exportGeoJSON(token, filters);
+        triggerDownload(blob, 'establecimientos-medellin.geojson');
+      } else {
+        const blob = await apiClient.exportEsriJSON(token, filters);
+        triggerDownload(blob, 'establecimientos-medellin.esri.json');
+      }
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const refreshAll = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['admin-metrics'] }),
+      queryClient.invalidateQueries({ queryKey: ['admin-establishments'] }),
+      queryClient.invalidateQueries({ queryKey: ['admin-arcgis-jobs'] }),
+      queryClient.invalidateQueries({ queryKey: ['public-establishments'] }),
+    ]);
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col bg-canvas text-ink-primary">
+      {/* Top Bar */}
+      <header className="border-b border-border-subtle bg-surface px-4 py-3 md:px-6">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setViewMode('explore')}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border-strong bg-surface px-3 text-sm font-semibold text-ink-primary hover:bg-muted"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Explorar mapa</span>
+            </button>
+            <div>
+              <h1 className="text-base font-semibold text-ink-primary md:text-lg">
+                Gestión e Inventario Territorial
+              </h1>
+              <p className="text-xs text-ink-secondary">
+                Sesión: {authSession.user.nombre} ({authSession.user.rol})
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => void handleExport('geojson')}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border-strong bg-surface px-3 text-xs font-semibold text-ink-primary hover:bg-muted"
+            >
+              <Download className="h-3.5 w-3.5 text-accent" />
+              <span>Exportar GeoJSON</span>
+            </button>
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => void handleExport('esri')}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border-strong bg-surface px-3 text-xs font-semibold text-ink-primary hover:bg-muted"
+            >
+              <Download className="h-3.5 w-3.5 text-accent" />
+              <span>Exportar Esri JSON</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthSession(null);
+                setViewMode('explore');
+              }}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border-subtle bg-muted px-3 text-xs font-semibold text-ink-secondary hover:text-ink-primary"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Salir</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 p-4 md:p-6">
+        {/* Operational KPIs */}
+        <section aria-label="Indicadores operativos" className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <MetricCard
+            label="Establecimientos activos"
+            value={metricsQuery.data?.total_activos ?? 0}
+            sub={`${metricsQuery.data?.total_inactivos ?? 0} inactivos`}
+          />
+          <MetricCard
+            label="Registros recientes (7 días)"
+            value={metricsQuery.data?.recientes_7_dias ?? 0}
+            sub="Caracterizados en campo"
+          />
+          <MetricCard
+            label="Pendientes ArcGIS"
+            value={metricsQuery.data?.pendientes_arcgis ?? 0}
+            sub="Etapa 2 en espera"
+          />
+          <MetricCard
+            label="Errores de integración"
+            value={metricsQuery.data?.errores_sync ?? 0}
+            sub="Requieren revisión"
+            highlightError={(metricsQuery.data?.errores_sync ?? 0) > 0}
+          />
+        </section>
+
+        {/* Territory Summary Strip */}
+        {(metricsQuery.data?.por_territorio?.length ?? 0) > 0 && (
+          <section className="rounded-xl border border-border-subtle bg-surface p-3.5">
+            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-secondary">
+              Distribución por comuna o corregimiento
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              {metricsQuery.data?.por_territorio.map((t) => (
+                <span
+                  key={t.comuna_codigo}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1 text-xs"
+                >
+                  <span className="font-mono font-semibold text-accent">{t.comuna_codigo}</span>
+                  <span className="text-ink-primary">{t.comuna_nombre}</span>
+                  <strong className="font-mono text-ink-primary">{t.cantidad}</strong>
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <Tabs.Root defaultValue="records" className="space-y-4">
+          <Tabs.List className="inline-flex rounded-xl border border-border-subtle bg-surface p-1">
+            <Tabs.Trigger
+              value="records"
+              className="rounded-lg px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:bg-accent data-[state=active]:text-white"
+            >
+              Establecimientos ({items.length})
+            </Tabs.Trigger>
+            <Tabs.Trigger
+              value="arcgis"
+              className="rounded-lg px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:bg-accent data-[state=active]:text-white"
+            >
+              Integración ArcGIS ({jobsQuery.data?.items?.length ?? 0})
+            </Tabs.Trigger>
+          </Tabs.List>
+
+          <Tabs.Content value="records" className="space-y-4">
+            {/* Filters & View Switcher */}
+            <div className="grid gap-3 rounded-xl border border-border-subtle bg-surface p-4 md:grid-cols-12 md:items-end">
+              <div className="md:col-span-4">
+                <label className="mb-1 block text-xs font-semibold text-ink-secondary">
+                  Buscar por código, nombre o responsable
+                </label>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Ej. 1001 o Café..."
+                    className="min-h-[40px] w-full rounded-lg border border-border-strong bg-surface pl-9 pr-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="md:col-span-5">
+                <TerritoryFilters
+                  comunaCodigo={comuna}
+                  barrioCodigo={barrio}
+                  onComunaChange={setComuna}
+                  onBarrioChange={setBarrio}
+                />
+              </div>
+
+              <div className="flex items-center gap-2 md:col-span-3 md:justify-end">
+                <select
+                  aria-label="Filtrar por estado"
+                  value={estadoFilter}
+                  onChange={(e) => setEstadoFilter(e.target.value)}
+                  className="min-h-[40px] rounded-lg border border-border-strong bg-surface px-2.5 text-sm"
+                >
+                  <option value="">Todos</option>
+                  <option value="activo">Activos</option>
+                  <option value="inactivo">Inactivos</option>
+                </select>
+
+                <div className="inline-flex rounded-lg border border-border-subtle bg-canvas p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setLayoutMode('table')}
+                    aria-label="Vista en tabla"
+                    className={`rounded-md p-2 ${
+                      layoutMode === 'table' ? 'bg-surface text-accent shadow-sm' : 'text-ink-secondary'
+                    }`}
+                  >
+                    <Table2 className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLayoutMode('map')}
+                    aria-label="Vista en mapa"
+                    className={`rounded-md p-2 ${
+                      layoutMode === 'map' ? 'bg-surface text-accent shadow-sm' : 'text-ink-secondary'
+                    }`}
+                  >
+                    <MapIcon className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {layoutMode === 'map' ? (
+              <div className="h-[520px] overflow-hidden rounded-2xl border border-border-subtle bg-surface">
+                <CartographicMap
+                  establishments={mapItems}
+                  pendingCount={0}
+                  demoMode={false}
+                />
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-2xl border border-border-subtle bg-surface">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead className="border-b border-border-subtle bg-muted text-xs font-semibold text-ink-secondary">
+                    <tr>
+                      <th className="px-4 py-3">Código</th>
+                      <th className="px-4 py-3">Establecimiento</th>
+                      <th className="px-4 py-3">Responsable</th>
+                      <th className="px-4 py-3">Territorio</th>
+                      <th className="px-4 py-3">Estado</th>
+                      <th className="px-4 py-3">Captura</th>
+                      <th className="px-4 py-3 text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-subtle">
+                    {items.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-8 text-center text-sm text-ink-secondary">
+                          No hay establecimientos que coincidan con los filtros actuales.
+                        </td>
+                      </tr>
+                    ) : (
+                      items.map((row) => (
+                        <tr key={row.id} className="hover:bg-canvas/70">
+                          <td className="px-4 py-3 font-mono text-xs font-semibold text-accent">
+                            {row.codigo}
+                          </td>
+                          <td className="px-4 py-3 font-semibold text-ink-primary">{row.nombre}</td>
+                          <td className="px-4 py-3 text-ink-secondary">{row.responsable}</td>
+                          <td className="px-4 py-3 text-xs text-ink-secondary">
+                            {row.comuna_codigo} · {row.comuna_nombre}
+                            {row.barrio_nombre ? ` / ${row.barrio_nombre}` : ''}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                row.estado === 'activo'
+                                  ? 'bg-status-synced-bg text-status-synced'
+                                  : 'bg-status-offline-bg text-status-offline'
+                              }`}
+                            >
+                              {row.estado}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 font-mono text-xs text-ink-secondary">
+                            {new Date(row.fecha_captura).toLocaleDateString('es-CO')}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setInspectId(row.id)}
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border-strong px-2.5 text-xs font-semibold text-ink-primary hover:bg-muted"
+                            >
+                              <Eye className="h-3.5 w-3.5 text-accent" />
+                              <span>Inspeccionar</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Tabs.Content>
+
+          <Tabs.Content value="arcgis" className="space-y-3">
+            <div className="flex items-start gap-2 rounded-xl border border-status-pending/30 bg-status-pending-bg p-3.5 text-xs text-status-pending">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                La integración real con ArcGIS Online permanece deshabilitada hasta recibir credenciales institucionales (Etapa 2). Los trabajos pendientes listados abajo conservan la trazabilidad lista para migración.
+              </span>
+            </div>
+
+            <div className="overflow-x-auto rounded-2xl border border-border-subtle bg-surface">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead className="border-b border-border-subtle bg-muted text-xs font-semibold text-ink-secondary">
+                  <tr>
+                    <th className="px-4 py-3">Código</th>
+                    <th className="px-4 py-3">Establecimiento</th>
+                    <th className="px-4 py-3">Destino</th>
+                    <th className="px-4 py-3">Estado</th>
+                    <th className="px-4 py-3">Intentos</th>
+                    <th className="px-4 py-3">Último error</th>
+                    <th className="px-4 py-3 text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-subtle">
+                  {(jobsQuery.data?.items ?? []).map((job) => (
+                    <tr key={job.id}>
+                      <td className="px-4 py-3 font-mono text-xs font-semibold text-accent">
+                        {job.establecimiento_codigo}
+                      </td>
+                      <td className="px-4 py-3">{job.establecimiento_nombre}</td>
+                      <td className="px-4 py-3 font-mono text-xs">{job.destino}</td>
+                      <td className="px-4 py-3 text-xs font-semibold">{job.estado}</td>
+                      <td className="px-4 py-3 font-mono text-xs">{job.intentos}</td>
+                      <td className="px-4 py-3 text-xs text-status-error">
+                        {job.ultimo_error ?? '—'}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await apiClient.retrySyncJob(job.id, token);
+                            await refreshAll();
+                          }}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border-strong px-2.5 text-xs font-semibold hover:bg-muted"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          <span>Reencolar</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Tabs.Content>
+        </Tabs.Root>
+      </main>
+
+      <AdminDetailDrawer
+        establishmentId={inspectId}
+        token={token}
+        onClose={() => setInspectId(null)}
+        onUpdated={refreshAll}
+      />
+    </div>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  sub,
+  highlightError = false,
+}: {
+  label: string;
+  value: number;
+  sub: string;
+  highlightError?: boolean;
+}) {
+  return (
+    <div className="rounded-xl border border-border-subtle bg-surface p-4">
+      <span className="block text-xs font-semibold text-ink-secondary">{label}</span>
+      <span
+        className={`mt-1 block font-mono text-2xl font-semibold tabular-nums ${
+          highlightError ? 'text-status-error' : 'text-ink-primary'
+        }`}
+      >
+        {value}
+      </span>
+      <span className="mt-0.5 block text-xs text-ink-muted">{sub}</span>
+    </div>
+  );
+}
