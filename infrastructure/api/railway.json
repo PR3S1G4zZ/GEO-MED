@@ -1,0 +1,13 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "infrastructure/api/Dockerfile"
+  },
+  "deploy": {
+    "preDeployCommand": ["/bin/sh /app/migrate.sh"],
+    "preDeployTimeoutSeconds": 120,
+    "healthcheckPath": "/api/v1/readyz",
+    "healthcheckTimeout": 120
+  }
+}

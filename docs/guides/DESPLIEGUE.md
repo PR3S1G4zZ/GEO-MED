@@ -15,7 +15,21 @@ Servicios incluidos en `docker-compose.yml`:
 - `api`: monolito modular Go compilado en binario estático (`CGO_ENABLED=0`), almacenamiento persistido en volumen `api_storage` o S3/Supabase Storage si `STORAGE_DRIVER=s3`.
 - `web`: Nginx sirviendo el bundle Vite + Workbox (`dist/`) con cabeceras de seguridad y `Cache-Control: no-cache` para `sw.js`.
 
-## 2. Requisitos obligatorios en producción
+## 2. Railway
+
+Conecta `web` y `api` a la rama `main` del repositorio y usa la raíz del monorepo como contexto de compilación en ambos servicios.
+
+| Servicio | Configuración | Red y persistencia |
+| --- | --- | --- |
+| `Postgres` | PostgreSQL con PostGIS. Habilita la extensión desde Railway si el servicio la ofrece. | Red privada y volumen de PostgreSQL. |
+| `api` | Archivo de configuración `/infrastructure/api/railway.json`. Ejecuta las migraciones y el catálogo antes del arranque. | Red privada, puerto 8080 y volumen en `/app/storage` si se usa almacenamiento local. |
+| `web` | Archivo de configuración `/infrastructure/web/railway.json`. Nginx sirve la PWA y reenvía `/api/` a la API. | Dominio HTTPS público apuntando al puerto 80. |
+
+En `api`, define `PORT=8080`, `API_PORT=8080`, `API_ENV=production`, `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `JWT_SECRET` y `FILE_SIGNING_SECRET` independientes, `CORS_ALLOWED_ORIGINS` con la URL HTTPS de `web`, `STORAGE_DRIVER=local`, `LOCAL_STORAGE_PATH=/app/storage` y `ARCGIS_MODE=disabled`. Ajusta el nombre de servicio en la referencia si el servicio de PostgreSQL tiene otro nombre.
+
+En `web`, define `PORT=80`, `API_UPSTREAM=http://${{api.RAILWAY_PRIVATE_DOMAIN}}:8080` y deja `VITE_API_BASE_URL` en `/api/v1`. Publica únicamente el dominio de `web`. Verifica `/api/v1/readyz` y `/api/v1/catalogs/territories` desde ese dominio. El despliegue carga el catálogo territorial y deja la creación de usuarios institucionales fuera de las semillas de demostración.
+
+## 3. Requisitos obligatorios en producción
 
 - **HTTPS obligatorio:** tanto la API de Geolocalización (`navigator.geolocation`) como el Service Worker de la PWA requieren contexto seguro (`https://`). Terminar TLS en un reverse proxy (Nginx/Caddy/ALB) delante de `web` y `api`.
 - **CORS estricto:** configurar `CORS_ALLOWED_ORIGINS` exclusivamente con los orígenes reales del dominio publicado.
