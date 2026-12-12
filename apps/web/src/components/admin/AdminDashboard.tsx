@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../../services/apiClient';
 import { useAppStore } from '../../store/useAppStore';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import { TerritoryFilters } from '../explorer/TerritoryFilters';
 import { CartographicMap } from '../map/CartographicMap';
 import { AdminDetailDrawer } from './AdminDetailDrawer';
@@ -32,6 +33,7 @@ function triggerDownload(blob: Blob, filename: string) {
 }
 
 export function AdminDashboard() {
+  const isMobile = useIsMobile();
   const queryClient = useQueryClient();
   const authSession = useAppStore((s) => s.authSession);
   const setAuthSession = useAppStore((s) => s.setAuthSession);
@@ -335,18 +337,66 @@ export function AdminDashboard() {
                   demoMode={false}
                 />
               </div>
+            ) : isMobile ? (
+              <div className="space-y-2.5">
+                {items.length === 0 ? (
+                  <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center text-sm text-ink-secondary">
+                    No hay establecimientos que coincidan con los filtros actuales.
+                  </div>
+                ) : (
+                  items.map((row) => (
+                    <div
+                      key={row.id}
+                      className="rounded-2xl border border-border-subtle bg-surface p-3.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-semibold text-accent">
+                          {row.codigo}
+                        </span>
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            row.estado === 'activo'
+                              ? 'bg-status-synced-bg text-status-synced'
+                              : 'bg-status-offline-bg text-status-offline'
+                          }`}
+                        >
+                          {row.estado}
+                        </span>
+                      </div>
+                      <h3 className="text-sm font-semibold text-ink-primary">{row.nombre}</h3>
+                      <p className="text-xs text-ink-secondary">
+                        Responsable: <strong className="text-ink-primary">{row.responsable}</strong>
+                      </p>
+                      <p className="text-xs text-ink-secondary">
+                        {row.comuna_codigo} · {row.comuna_nombre}
+                        {row.barrio_nombre ? ` / ${row.barrio_nombre}` : ''}
+                      </p>
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setInspectId(row.id)}
+                          className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-border-strong px-3 text-xs font-semibold text-ink-primary hover:bg-muted"
+                        >
+                          <Eye className="h-3.5 w-3.5 text-accent" />
+                          <span>Inspeccionar evidencias</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
             ) : (
               <div className="overflow-x-auto rounded-2xl border border-border-subtle bg-surface">
                 <table className="w-full border-collapse text-left text-sm">
                   <thead className="border-b border-border-subtle bg-muted text-xs font-semibold text-ink-secondary">
                     <tr>
-                      <th className="px-4 py-3">Código</th>
-                      <th className="px-4 py-3">Establecimiento</th>
-                      <th className="px-4 py-3">Responsable</th>
-                      <th className="px-4 py-3">Territorio</th>
-                      <th className="px-4 py-3">Estado</th>
-                      <th className="px-4 py-3">Captura</th>
-                      <th className="px-4 py-3 text-right">Acciones</th>
+                      <th className="px-3 py-3 lg:px-4">Código</th>
+                      <th className="px-3 py-3 lg:px-4">Establecimiento</th>
+                      <th className="px-3 py-3 lg:px-4">Responsable</th>
+                      <th className="px-3 py-3 lg:px-4">Territorio</th>
+                      <th className="px-3 py-3 lg:px-4">Estado</th>
+                      <th className="hidden px-4 py-3 lg:table-cell">Captura</th>
+                      <th className="px-3 py-3 text-right lg:px-4">Acciones</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-subtle">
@@ -359,16 +409,20 @@ export function AdminDashboard() {
                     ) : (
                       items.map((row) => (
                         <tr key={row.id} className="hover:bg-canvas/70">
-                          <td className="px-4 py-3 font-mono text-xs font-semibold text-accent">
+                          <td className="px-3 py-3 font-mono text-xs font-semibold text-accent lg:px-4">
                             {row.codigo}
                           </td>
-                          <td className="px-4 py-3 font-semibold text-ink-primary">{row.nombre}</td>
-                          <td className="px-4 py-3 text-ink-secondary">{row.responsable}</td>
-                          <td className="px-4 py-3 text-xs text-ink-secondary">
+                          <td className="px-3 py-3 font-semibold text-ink-primary lg:px-4">
+                            {row.nombre}
+                          </td>
+                          <td className="px-3 py-3 text-ink-secondary lg:px-4">
+                            {row.responsable}
+                          </td>
+                          <td className="px-3 py-3 text-xs text-ink-secondary lg:px-4">
                             {row.comuna_codigo} · {row.comuna_nombre}
                             {row.barrio_nombre ? ` / ${row.barrio_nombre}` : ''}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-3 py-3 lg:px-4">
                             <span
                               className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                                 row.estado === 'activo'
@@ -379,10 +433,10 @@ export function AdminDashboard() {
                               {row.estado}
                             </span>
                           </td>
-                          <td className="px-4 py-3 font-mono text-xs text-ink-secondary">
+                          <td className="hidden px-4 py-3 font-mono text-xs text-ink-secondary lg:table-cell">
                             {new Date(row.fecha_captura).toLocaleDateString('es-CO')}
                           </td>
-                          <td className="px-4 py-3 text-right">
+                          <td className="px-3 py-3 text-right lg:px-4">
                             <button
                               type="button"
                               onClick={() => setInspectId(row.id)}

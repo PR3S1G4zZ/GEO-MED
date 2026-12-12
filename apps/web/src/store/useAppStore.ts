@@ -61,7 +61,7 @@ interface AppState {
 
 function loadStoredSession(): AuthSession | null {
   try {
-    const raw = window.sessionStorage.getItem('geo_auth_session');
+    const raw = window.localStorage.getItem('geo_auth_session');
     if (!raw) return null;
     return JSON.parse(raw) as AuthSession;
   } catch {
@@ -120,9 +120,9 @@ export const useAppStore = create<AppState>((set) => ({
   setAuthSession: (authSession) => {
     try {
       if (authSession) {
-        window.sessionStorage.setItem('geo_auth_session', JSON.stringify(authSession));
+        window.localStorage.setItem('geo_auth_session', JSON.stringify(authSession));
       } else {
-        window.sessionStorage.removeItem('geo_auth_session');
+        window.localStorage.removeItem('geo_auth_session');
       }
     } catch {
       // ignore storage quota errors

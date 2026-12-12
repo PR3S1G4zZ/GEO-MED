@@ -109,7 +109,7 @@ export function App() {
 
     const onOnline = () => {
       setIsOnline(true);
-      void triggerSync(false);
+      void triggerSync(true);
     };
     const onOffline = () => setIsOnline(false);
     const onVisibility = () => {
