@@ -10,7 +10,6 @@ interface DesktopExplorerRailProps {
   establishments: PublicEstablishment[];
   isLoading: boolean;
   errorMessage: string | null;
-  pendingCount: number;
   isSyncing: boolean;
   onRetry: () => void;
 }
@@ -19,7 +18,6 @@ export function DesktopExplorerRail({
   establishments,
   isLoading,
   errorMessage,
-  pendingCount,
   isSyncing,
   onRetry,
 }: DesktopExplorerRailProps) {
@@ -44,11 +42,11 @@ export function DesktopExplorerRail({
 
   if (!sidebarOpen) {
     return (
-      <div className="pointer-events-none fixed left-4 top-4 z-[950] hidden items-center gap-2 md:flex">
+      <div className="pointer-events-none fixed left-4 top-4 z-[950] hidden items-center gap-2 rounded-md bg-surface p-1 shadow-float md:flex">
         <button
           type="button"
           onClick={() => setSidebarOpen(true)}
-          className="pointer-events-auto inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-border-subtle bg-surface px-3.5 py-2 text-sm font-semibold text-ink-primary shadow-float transition hover:bg-muted"
+          className="pointer-events-auto inline-flex geo-press min-h-[40px] items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold text-ink-primary hover:bg-muted"
         >
           <ChevronRight className="h-4 w-4 text-accent" />
           <span>Explorar ({establishments.length})</span>
@@ -56,7 +54,6 @@ export function DesktopExplorerRail({
         <div className="pointer-events-auto">
           <ConnectivityPill
             isOnline={isOnline}
-            pendingCount={pendingCount}
             isSyncing={isSyncing}
             onClick={() => setSyncDrawerOpen(true)}
           />
@@ -71,13 +68,13 @@ export function DesktopExplorerRail({
       className="relative z-[950] flex h-full w-[312px] lg:w-[380px] shrink-0 flex-col border-r border-border-subtle bg-surface"
     >
       {/* Brand Header */}
-      <div className="flex items-center justify-between border-b border-border-subtle px-4 py-3">
+      <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-white">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center text-accent">
             <MapIcon className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-base font-semibold leading-tight text-ink-primary">
+            <h1 className="text-lg font-semibold leading-tight tracking-tight text-ink-primary">
               GeoEstablecimientos
             </h1>
             <p className="text-xs text-ink-secondary">Medellín y Santa Elena</p>
@@ -94,15 +91,14 @@ export function DesktopExplorerRail({
       </div>
 
       {/* Connectivity Strip */}
-      <div className="flex items-center justify-between border-b border-border-subtle bg-canvas px-4 py-2">
+      <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-canvas px-4 py-1">
         <ConnectivityPill
           isOnline={isOnline}
-          pendingCount={pendingCount}
           isSyncing={isSyncing}
           onClick={() => setSyncDrawerOpen(true)}
         />
-        <span className="font-mono text-xs font-semibold text-ink-secondary tabular-nums">
-          {establishments.length} visibles
+        <span className="text-xs text-ink-secondary tabular-nums">
+          {establishments.length} {establishments.length === 1 ? 'establecimiento' : 'establecimientos'}
         </span>
       </div>
 
@@ -117,14 +113,14 @@ export function DesktopExplorerRail({
       ) : (
         <>
           {/* Search & Territorial Filters */}
-          <div className="space-y-3 border-b border-border-subtle p-4">
+          <div className="space-y-3 border-b border-border-subtle p-5">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar por nombre o código (ej. 1001)..."
+                placeholder="Nombre o código"
                 aria-label="Buscar establecimiento por nombre o código"
                 className="min-h-[42px] w-full rounded-lg border border-border-strong bg-surface pl-9 pr-9 text-sm text-ink-primary placeholder:text-ink-muted"
               />
@@ -161,13 +157,13 @@ export function DesktopExplorerRail({
           </div>
 
           {/* Synchronized Scrollable List */}
-          <div className="flex-1 space-y-2 overflow-y-auto bg-canvas p-3">
+          <div className="min-h-0 flex-1 divide-y divide-border-subtle overflow-y-auto px-3">
             {isLoading && (
               <div className="space-y-2" aria-label="Cargando establecimientos">
                 {[1, 2, 3, 4].map((k) => (
                   <div
                     key={k}
-                    className="flex animate-pulse items-center gap-3 rounded-xl border border-border-subtle bg-surface p-2.5"
+                    className="flex items-center gap-3 p-2.5"
                   >
                     <div className="h-14 w-14 rounded-lg bg-muted" />
                     <div className="flex-1 space-y-2">
@@ -187,7 +183,7 @@ export function DesktopExplorerRail({
                 <button
                   type="button"
                   onClick={onRetry}
-                  className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-surface px-3 py-1.5 text-xs font-semibold text-ink-primary shadow-sm"
+                  className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-surface px-3 py-1.5 text-xs font-semibold text-ink-primary"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   <span>Reintentar</span>
@@ -196,7 +192,7 @@ export function DesktopExplorerRail({
             )}
 
             {!isLoading && !errorMessage && establishments.length === 0 && (
-              <div className="rounded-xl border border-border-subtle bg-surface p-6 text-center">
+              <div className="px-2 py-5">
                 <p className="text-sm font-semibold text-ink-primary">
                   Sin establecimientos en esta vista
                 </p>

@@ -145,7 +145,7 @@ export function AdminDetailDrawer({
         <Dialog.Content className="fixed inset-y-0 right-0 z-[1570] flex w-full max-w-xl flex-col border-l border-border-subtle bg-surface shadow-float">
           <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
             <div>
-              <Dialog.Title className="text-base font-semibold text-ink-primary">
+              <Dialog.Title className="text-xl font-semibold tracking-tight text-ink-primary">
                 {detail ? `${detail.codigo} · ${detail.nombre}` : 'Detalle administrativo'}
               </Dialog.Title>
               <p className="text-xs text-ink-secondary">

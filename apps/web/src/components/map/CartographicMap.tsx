@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { PublicEstablishment, SyncState } from '../../types/establishment';
 import { buildClusterIndex, computeVisibleLabelIds } from './markerCollision';
+import { useTerritorialBoundaries } from './useTerritorialBoundaries';
 import { useAppStore } from '../../store/useAppStore';
 
 const MEDELLIN_CENTER: [number, number] = [6.235, -75.565];
@@ -67,7 +68,7 @@ function createEstablishmentMarkerNode(
     display: inline-flex; align-items: center; gap: 6px;
     transform: translate(-${anchorX}px, -${anchorY}px) scale(${isSelected ? '1.08' : isHovered ? '1.04' : '1'});
     transform-origin: ${anchorX}px ${anchorY}px;
-    transition: transform 140ms ease;
+    transition: transform 140ms var(--ease-ui-out);
     cursor: pointer;
     pointer-events: auto;
   `;
@@ -78,7 +79,7 @@ function createEstablishmentMarkerNode(
 
   const frame = document.createElement('div');
   frame.style.cssText = `
-    width: ${thumbSize}px; height: ${thumbSize}px; border-radius: 10px; overflow: hidden;
+    width: ${thumbSize}px; height: ${thumbSize}px; border-radius: 6px; overflow: hidden;
     border: 2.5px solid ${isSelected ? '#0B5D4B' : '#FFFFFF'};
     background: ${isSelected ? '#0B5D4B' : '#EEF1EC'};
     box-shadow: 0 3px 10px rgba(17, 28, 24, 0.25), 0 0 0 1px rgba(17, 28, 24, 0.12);
@@ -110,7 +111,7 @@ function createEstablishmentMarkerNode(
     codeSpan.style.cssText = 'font-size: 9px; line-height: 1; margin-top: 1px;';
     codeSpan.textContent = est.codigo;
     fb.appendChild(iconSvg);
-    fb.appendChild(codeSpan);
+    if (est.codigo !== 'PEND') fb.appendChild(codeSpan);
     frame.appendChild(fb);
   };
 
@@ -147,16 +148,16 @@ function createEstablishmentMarkerNode(
   `;
 
   pinCol.appendChild(frame);
-  pinCol.appendChild(statusDot);
+  if (est.sync_state !== 'synced') pinCol.appendChild(statusDot);
   pinCol.appendChild(pointer);
   root.appendChild(pinCol);
 
   if (showLabel) {
-    const pill = document.createElement('div');
-    pill.style.cssText = `
+    const label = document.createElement('div');
+    label.style.cssText = `
       max-width: 172px;
-      padding: 4px 9px;
-      border-radius: 9999px;
+      padding: 5px 8px;
+      border-radius: 4px;
       background: ${isSelected ? '#0B5D4B' : 'rgba(255, 255, 255, 0.96)'};
       color: ${isSelected ? '#FFFFFF' : '#111C18'};
       border: 1px solid ${isSelected ? '#084739' : 'rgba(17, 28, 24, 0.14)'};
@@ -165,17 +166,8 @@ function createEstablishmentMarkerNode(
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       margin-bottom: 8px;
     `;
-    const codeTag = document.createElement('span');
-    codeTag.style.cssText = `
-      font-family: "JetBrains Mono", monospace; font-size: 11px;
-      opacity: ${isSelected ? '0.9' : '0.72'}; margin-right: 4px;
-    `;
-    codeTag.textContent = est.codigo;
-    const nameText = document.createElement('span');
-    nameText.textContent = est.nombre;
-    pill.appendChild(codeTag);
-    pill.appendChild(nameText);
-    root.appendChild(pill);
+    label.textContent = est.nombre;
+    root.appendChild(label);
   }
 
   return root;
@@ -190,7 +182,7 @@ function createClusterNode(count: number): HTMLElement {
     border: 3px solid #FFFFFF;
     box-shadow: 0 3px 10px rgba(17, 28, 24, 0.28);
     display: flex; align-items: center; justify-content: center;
-    font-family: "JetBrains Mono", monospace; font-weight: 600; font-size: 13px;
+    font-variant-numeric: tabular-nums; font-weight: 600; font-size: 13px;
     cursor: pointer;
   `;
   el.textContent = String(count);
@@ -201,12 +193,16 @@ interface CartographicMapProps {
   establishments: PublicEstablishment[];
   pendingCount: number;
   demoMode: boolean;
+  comunaCodigo: string;
+  barrioCodigo: string;
 }
 
 export function CartographicMap({
   establishments,
   pendingCount,
   demoMode,
+  comunaCodigo,
+  barrioCodigo,
 }: CartographicMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -231,6 +227,7 @@ export function CartographicMap({
   const [tileError, setTileError] = useState(false);
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
+  const [territoryVisible, setTerritoryVisible] = useState(true);
 
   const clusterIndex = useMemo(
     () => buildClusterIndex(establishments),
@@ -288,6 +285,14 @@ export function CartographicMap({
       userLayerRef.current = null;
     };
   }, []);
+
+  const territory = useTerritorialBoundaries(mapRef, {
+    enabled: territoryVisible,
+    zoom,
+    comunaCodigo,
+    barrioCodigo,
+    hasSelectedEstablishment: Boolean(selectedId),
+  });
 
   // Fly to center target when selected from list or detail (offset upward on mobile so sheet never hides the pin)
   useEffect(() => {
@@ -415,7 +420,7 @@ export function CartographicMap({
       const marker = L.marker(p.latlng, {
         icon,
         zIndexOffset: isSelected ? 1000 : isHovered ? 600 : 100,
-        title: `${p.est.codigo} · ${p.est.nombre}`,
+        title: p.est.codigo === 'PEND' ? p.est.nombre : `${p.est.codigo} · ${p.est.nombre}`,
       });
 
       marker.on('click', () => {
@@ -471,61 +476,63 @@ export function CartographicMap({
       />
 
       {/* Top-Right Desktop/Tablet Action Bar */}
-      <div className="pointer-events-none absolute left-4 right-4 top-4 z-[900] hidden flex-wrap items-center justify-end gap-2 md:flex">
-        {demoMode && (
-          <span className="pointer-events-auto inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-status-pending/30 bg-status-pending-bg px-3 py-1.5 text-xs font-semibold text-status-pending shadow-float">
-            <Layers className="h-3.5 w-3.5" />
-            <span>Demo</span>
-          </span>
-        )}
+      <div className="pointer-events-none absolute left-4 right-4 top-4 z-[900] hidden justify-end md:flex">
+        <div role="group" aria-label="Acciones del mapa" className="pointer-events-auto flex min-w-0 flex-wrap items-center justify-end gap-1 rounded-lg bg-surface p-1 shadow-float">
+          {demoMode && (
+            <span className="inline-flex items-center gap-1.5 px-2 text-xs font-semibold text-ink-secondary">
+              <Layers className="h-3.5 w-3.5" />
+              <span>Demo</span>
+            </span>
+          )}
 
-        {pendingCount > 0 && (
+          {pendingCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setSyncDrawerOpen(true)}
+              className="geo-press inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-sm font-semibold text-status-pending hover:bg-status-pending-bg"
+            >
+              <Clock className="h-4 w-4" />
+              <span>{pendingCount} por enviar</span>
+            </button>
+          )}
+
+          {authSession?.user.rol === 'administrador' ? (
+            <button
+              type="button"
+              onClick={() => setViewMode('admin')}
+              className="geo-press inline-flex min-h-[40px] min-w-0 items-center gap-1.5 rounded-md px-2 text-sm font-semibold text-ink-primary hover:bg-muted"
+            >
+              <ShieldCheck className="h-4 w-4 text-accent" />
+              <span>Administración</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setLoginModalOpen(true)}
+              className="geo-press inline-flex min-h-[40px] min-w-0 items-center gap-1.5 rounded-md px-2 text-sm font-semibold text-ink-primary hover:bg-muted"
+            >
+              <ShieldCheck className="h-4 w-4 text-ink-secondary" />
+              <span className="hidden max-w-44 truncate lg:inline">{authSession ? authSession.user.nombre : 'Acceso institucional'}</span>
+              <span className="max-w-24 truncate lg:hidden">{authSession ? authSession.user.nombre : 'Acceso'}</span>
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={() => setSyncDrawerOpen(true)}
-            className="pointer-events-auto inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-status-pending/30 bg-surface px-3 py-2 text-sm font-semibold text-status-pending shadow-float transition hover:bg-status-pending-bg"
+            onClick={() => setCreateModalOpen(true)}
+            className="geo-press inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-md bg-accent px-3 text-sm font-semibold text-white hover:bg-accent-hover"
           >
-            <Clock className="h-4 w-4" />
-            <span>Pendientes ({pendingCount})</span>
+            <Plus className="h-4 w-4 shrink-0" />
+            <span className="hidden lg:inline">Registrar establecimiento</span>
+            <span className="lg:hidden">Registrar</span>
           </button>
-        )}
-
-        {authSession?.user.rol === 'administrador' ? (
-          <button
-            type="button"
-            onClick={() => setViewMode('admin')}
-            className="pointer-events-auto inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-border-subtle bg-surface px-3 py-2 text-sm font-semibold text-ink-primary shadow-float transition hover:bg-muted"
-          >
-            <ShieldCheck className="h-4 w-4 text-accent" />
-            <span>Administración</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setLoginModalOpen(true)}
-            className="pointer-events-auto inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-border-subtle bg-surface px-3 py-2 text-sm font-semibold text-ink-primary shadow-float transition hover:bg-muted"
-          >
-            <ShieldCheck className="h-4 w-4 text-ink-secondary" />
-            <span className="hidden lg:inline">{authSession ? authSession.user.nombre : 'Acceso institucional'}</span>
-            <span className="lg:hidden">{authSession ? authSession.user.nombre : 'Acceso'}</span>
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={() => setCreateModalOpen(true)}
-          className="pointer-events-auto inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-xl bg-accent px-3.5 py-2 text-sm font-semibold text-white shadow-float transition hover:bg-accent-hover"
-        >
-          <Plus className="h-4 w-4 shrink-0" />
-          <span className="hidden lg:inline">Registrar establecimiento</span>
-          <span className="lg:hidden">Registrar</span>
-        </button>
+        </div>
       </div>
 
       {/* Tile offline notice */}
       {tileError && (
-        <div className="pointer-events-none absolute left-1/2 top-16 z-[900] -translate-x-1/2 md:top-4">
-          <div className="flex items-center gap-2 rounded-full border border-border-strong bg-surface/95 px-3.5 py-1.5 text-xs font-semibold text-ink-secondary shadow-float">
+        <div className="pointer-events-none absolute left-1/2 top-28 z-[900] -translate-x-1/2 md:top-20">
+          <div className="flex items-center gap-2 rounded-md bg-surface px-3 py-1.5 text-xs font-semibold text-ink-secondary shadow-float">
             <WifiOff className="h-3.5 w-3.5 text-status-offline" />
             <span>Cartografía base parcial sin conexión</span>
           </div>
@@ -543,10 +550,39 @@ export function CartographicMap({
 
       {/* Floating Map Controls (Bottom-Right on Desktop, above sheet on Mobile) */}
       <div
-        className="pointer-events-none absolute right-3 z-[1010] flex flex-col items-end gap-2 md:bottom-8 md:right-4"
-        style={{ bottom: 'calc(152px + var(--safe-bottom))' }}
+        className="pointer-events-none absolute right-3 z-[1010] flex flex-col items-end gap-2 bottom-[calc(152px+var(--safe-bottom))] md:bottom-8 md:right-4"
       >
-        <div className="pointer-events-auto flex flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-float">
+        <div className="pointer-events-auto rounded-md bg-surface p-0.5 shadow-float">
+          <button
+            type="button"
+            onClick={() => setTerritoryVisible((visible) => !visible)}
+            aria-label="Límites territoriales"
+            aria-pressed={territoryVisible}
+            className={`geo-press flex min-h-10 items-center gap-1.5 rounded px-2.5 text-xs font-semibold ${
+              territoryVisible ? 'bg-accent-soft text-accent hover:bg-muted' : 'text-ink-secondary hover:bg-muted'
+            }`}
+          >
+            <Layers aria-hidden="true" className="h-4 w-4" />
+            <span>Límites</span>
+          </button>
+        </div>
+
+        {territory.isLoading && (
+          <span role="status" className="rounded-md bg-surface px-2 py-1 text-xs text-ink-secondary">
+            Cargando límites…
+          </span>
+        )}
+        {territory.error && (
+          <button
+            type="button"
+            onClick={territory.retry}
+            className="pointer-events-auto max-w-44 rounded-md bg-surface px-2 py-1 text-right text-xs font-semibold text-status-error shadow-float"
+          >
+            Límites no disponibles · Reintentar
+          </button>
+        )}
+
+        <div className="pointer-events-auto flex flex-col rounded-md bg-surface shadow-float">
           <button
             type="button"
             onClick={() => mapRef.current?.zoomIn()}
@@ -570,7 +606,7 @@ export function CartographicMap({
           onClick={handleLocateMe}
           disabled={locating}
           aria-label="Centrar en mi ubicación actual"
-          className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-xl border border-border-subtle bg-surface text-ink-primary shadow-float transition hover:bg-muted disabled:opacity-60"
+          className="pointer-events-auto flex h-11 w-11 items-center justify-center geo-press rounded-md bg-surface text-ink-primary shadow-float hover:bg-muted disabled:opacity-60"
         >
           <Crosshair className={`h-5 w-5 ${locating ? 'animate-spin text-accent' : ''}`} />
         </button>
@@ -580,13 +616,13 @@ export function CartographicMap({
           type="button"
           onClick={() => setCreateModalOpen(true)}
           aria-label="Registrar establecimiento"
-          className="pointer-events-auto flex h-12 items-center gap-1.5 rounded-full bg-accent px-4 text-sm font-semibold text-white shadow-float transition hover:bg-accent-hover md:hidden"
+          className="pointer-events-auto flex h-12 items-center gap-1.5 geo-press rounded-md bg-accent px-4 text-sm font-semibold text-white shadow-float hover:bg-accent-hover md:hidden"
         >
           <Plus className="h-4 w-4" />
           <span>Registrar</span>
         </button>
 
-        <div className="hidden rounded-full border border-border-subtle bg-surface/95 px-2.5 py-1 font-mono text-xs font-semibold text-ink-secondary shadow-float tabular-nums md:block">
+        <div className="hidden rounded-md bg-surface px-2.5 py-1 text-xs font-semibold text-ink-secondary shadow-float tabular-nums md:block">
           Zoom {zoom}
         </div>
       </div>

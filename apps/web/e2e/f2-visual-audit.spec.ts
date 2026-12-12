@@ -14,18 +14,23 @@ const OUT_DIR = path.resolve(
 );
 
 test.describe('Auditoría visual F2 — Experiencia cartográfica', () => {
-  test.beforeAll(() => {
-    fs.mkdirSync(OUT_DIR, { recursive: true });
-  });
-
   for (const vp of VIEWPORTS) {
-    test(`captura y verifica layout en ${vp.name}`, async ({ page }) => {
+    test(`captura y verifica layout en ${vp.name}`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto('/', { waitUntil: 'domcontentloaded' });
 
       // Wait for Leaflet map & markers/clusters to render
       await expect(page.locator('.leaflet-container')).toBeVisible();
       await page.waitForTimeout(1200);
+
+      const territorialLimits = page.getByRole('button', { name: 'Límites territoriales' });
+      const comunaBoundaries = page.locator('path.geo-boundary--comunas');
+      await expect(territorialLimits).toHaveAttribute('aria-pressed', 'true');
+      await expect(comunaBoundaries).toHaveCount(21);
+      await territorialLimits.click();
+      await expect(comunaBoundaries).toHaveCount(0);
+      await territorialLimits.click();
+      await expect(comunaBoundaries).toHaveCount(21);
 
       // Assert zero horizontal overflow
       const overflowX = await page.evaluate(
@@ -34,7 +39,7 @@ test.describe('Auditoría visual F2 — Experiencia cartográfica', () => {
       expect(overflowX).toBe(false);
 
       await page.screenshot({
-        path: path.join(OUT_DIR, `${vp.name}-explore.png`),
+        path: testInfo.outputPath(`${vp.name}-explore.png`),
         fullPage: false,
       });
 
@@ -46,17 +51,17 @@ test.describe('Auditoría visual F2 — Experiencia cartográfica', () => {
         await page.waitForTimeout(350);
         await page.getByText('Café Mirador El Poblado').first().click();
         await page.waitForTimeout(700);
-        await expect(page.getByText('Información institucional restringida')).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Acceso institucional' })).toBeVisible();
         await page.screenshot({
-          path: path.join(OUT_DIR, `${vp.name}-detail.png`),
+          path: testInfo.outputPath(`${vp.name}-detail.png`),
           fullPage: false,
         });
       } else {
         await page.getByText('Café Mirador El Poblado').first().click();
         await page.waitForTimeout(700);
-        await expect(page.getByText('Información institucional restringida')).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Acceso institucional' })).toBeVisible();
         await page.screenshot({
-          path: path.join(OUT_DIR, `${vp.name}-detail.png`),
+          path: testInfo.outputPath(`${vp.name}-detail.png`),
           fullPage: false,
         });
       }

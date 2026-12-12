@@ -158,8 +158,8 @@ export function AdminDashboard() {
               <span>Explorar mapa</span>
             </button>
             <div>
-              <h1 className="text-base font-semibold text-ink-primary md:text-lg">
-                Gestión e Inventario Territorial
+              <h1 className="text-xl font-semibold tracking-tight text-ink-primary">
+                Inventario territorial
               </h1>
               <p className="text-xs text-ink-secondary">
                 Sesión: {authSession.user.nombre} ({authSession.user.rol})
@@ -203,7 +203,7 @@ export function AdminDashboard() {
 
       <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 p-4 md:p-6">
         {/* Operational KPIs */}
-        <section aria-label="Indicadores operativos" className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <section aria-label="Indicadores operativos" className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border-subtle bg-border-subtle md:grid-cols-4">
           <MetricCard
             label="Establecimientos activos"
             value={metricsQuery.data?.total_activos ?? 0}
@@ -230,7 +230,7 @@ export function AdminDashboard() {
         {/* Territory Summary Strip */}
         {(metricsQuery.data?.por_territorio?.length ?? 0) > 0 && (
           <section className="rounded-xl border border-border-subtle bg-surface p-3.5">
-            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-secondary">
+            <h2 className="mb-2 text-sm font-semibold text-ink-primary">
               Distribución por comuna o corregimiento
             </h2>
             <div className="flex flex-wrap gap-2">
@@ -266,7 +266,7 @@ export function AdminDashboard() {
 
           <Tabs.Content value="records" className="space-y-4">
             {/* Filters & View Switcher */}
-            <div className="grid gap-3 rounded-xl border border-border-subtle bg-surface p-4 md:grid-cols-12 md:items-end">
+            <div className="grid gap-3 bg-surface p-4 md:grid-cols-12 md:items-end">
               <div className="md:col-span-4">
                 <label className="mb-1 block text-xs font-semibold text-ink-secondary">
                   Buscar por código, nombre o responsable
@@ -310,7 +310,7 @@ export function AdminDashboard() {
                     onClick={() => setLayoutMode('table')}
                     aria-label="Vista en tabla"
                     className={`rounded-md p-2 ${
-                      layoutMode === 'table' ? 'bg-surface text-accent shadow-sm' : 'text-ink-secondary'
+                      layoutMode === 'table' ? 'bg-surface text-accent' : 'text-ink-secondary'
                     }`}
                   >
                     <Table2 className="h-4 w-4" />
@@ -320,7 +320,7 @@ export function AdminDashboard() {
                     onClick={() => setLayoutMode('map')}
                     aria-label="Vista en mapa"
                     className={`rounded-md p-2 ${
-                      layoutMode === 'map' ? 'bg-surface text-accent shadow-sm' : 'text-ink-secondary'
+                      layoutMode === 'map' ? 'bg-surface text-accent' : 'text-ink-secondary'
                     }`}
                   >
                     <MapIcon className="h-4 w-4" />
@@ -335,6 +335,8 @@ export function AdminDashboard() {
                   establishments={mapItems}
                   pendingCount={0}
                   demoMode={false}
+                  comunaCodigo={comuna}
+                  barrioCodigo={barrio}
                 />
               </div>
             ) : isMobile ? (
@@ -354,10 +356,10 @@ export function AdminDashboard() {
                           {row.codigo}
                         </span>
                         <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
                             row.estado === 'activo'
-                              ? 'bg-status-synced-bg text-status-synced'
-                              : 'bg-status-offline-bg text-status-offline'
+                              ? 'text-ink-secondary'
+                              : 'text-status-offline'
                           }`}
                         >
                           {row.estado}
@@ -424,10 +426,10 @@ export function AdminDashboard() {
                           </td>
                           <td className="px-3 py-3 lg:px-4">
                             <span
-                              className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                              className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
                                 row.estado === 'activo'
-                                  ? 'bg-status-synced-bg text-status-synced'
-                                  : 'bg-status-offline-bg text-status-offline'
+                                  ? 'text-ink-secondary'
+                                  : 'text-status-offline'
                               }`}
                             >
                               {row.estado}
@@ -536,7 +538,7 @@ function MetricCard({
     <div className="rounded-xl border border-border-subtle bg-surface p-4">
       <span className="block text-xs font-semibold text-ink-secondary">{label}</span>
       <span
-        className={`mt-1 block font-mono text-2xl font-semibold tabular-nums ${
+        className={`mt-1 block text-2xl font-semibold tabular-nums ${
           highlightError ? 'text-status-error' : 'text-ink-primary'
         }`}
       >

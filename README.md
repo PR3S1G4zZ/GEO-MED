@@ -11,9 +11,12 @@ Plataforma web progresiva (**PWA**) *local-first* centrada en mapa para la carac
 - **Frontend PWA (`apps/web`):** React 18 + TypeScript estricto + Vite + Tailwind CSS + Radix UI + Lucide Icons + Zustand + TanStack Query + React Hook Form + Zod.
 - **Cartografía y Georreferenciación:** Leaflet + OpenStreetMap (con atribución oficial), Supercluster con supresión de colisiones en pantalla, Web Geolocation API (`EPSG:4326`), GeoJSON y Esri JSON.
 - **Capacidades Offline (`PWA`):** `vite-plugin-pwa` + Workbox (`StaleWhileRevalidate` para mosaicos OSM y App Shell precacheado) + Dexie.js / IndexedDB (`draft`, `pending`, `syncing`, `synced`, `failed`) + sincronización resiliente por etapas con SHA-256 sin depender de Background Sync (compatible con iOS/Safari).
+- **Límites territoriales:** la PWA incluye los polígonos de las 16 comunas y los 5 corregimientos, más 249 barrios, 51 veredas y 2 cabeceras rurales. El mapa muestra el detalle desde el zoom 15 o al seleccionar un barrio.
 - **Backend (`apps/api`):** Monolito modular en Go 1.26 (`domain`, `application`, `infrastructure`, `transport/http`) + Chi Router v5 + `pgx/v5` + JWT/bcrypt + URLs firmadas HMAC-SHA256 + Rate Limiting.
 - **Persistencia Etapa 1 (`database`):** PostgreSQL 16 + PostGIS (`geometry(Point, 4326)`, índice espacial `GIST`, asignación transaccional de consecutivos `1001..9999`), almacenamiento abstraído (`LocalStorage` y adaptador `S3CompatibleStorage`).
 - **Integración Etapa 2 (`ArcGIS`):** Adaptador `RESTClient` + `Exporter` (GeoJSON RFC 7946, Esri JSON `esriGeometryPoint` wkid 4326, dominios codificados, `addFeatures`, `applyEdits`, `addAttachment` y separación de adjuntos privados).
+
+Los archivos en `apps/web/public/territorio` se descargaron el 12 de diciembre de 2026 de las capas distritales [COMUNAS_CORREGIMIENTOS](https://services1.arcgis.com/FZVaYraI7sEGQ6rF/arcgis/rest/services/COMUNAS_CORREGIMIENTOS/FeatureServer/0) y [Planeac_Barrio_Vereda_DM](https://services1.arcgis.com/FZVaYraI7sEGQ6rF/arcgis/rest/services/Planeac_Barrio_Vereda_DM/FeatureServer/0). Se solicitó GeoJSON en EPSG:4326, se conservaron los códigos y nombres territoriales y se simplificaron los contornos para visualización con tolerancias de 8 m y 3 m, respectivamente. La capa de detalle conserva `BARRIO`, `VEREDA` y `VEREDA2`. Estas copias sirven como referencia visual y se precachean al instalar la PWA.
 
 ---
 

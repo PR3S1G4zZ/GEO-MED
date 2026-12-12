@@ -20,6 +20,8 @@ coverage.out
 # Local file storage & dev databases
 storage/
 data/
+!/apps/api/internal/infrastructure/storage/
+!/apps/web/src/data/
 *.db
 *.sqlite
 

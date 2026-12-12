@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Crosshair, Loader2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Crosshair, Loader2, RefreshCw } from 'lucide-react';
 import { MIN_GPS_ACCURACY_METERS, isWithinMedellinBounds } from '../../schemas/characterizationSchema';
 
 export interface CapturedCoordinates {
@@ -32,21 +32,19 @@ export function GpsCaptureField({
 
   return (
     <div
-      className={`rounded-xl border p-3.5 ${
+      className={`border-y py-3.5 ${
         validationError || status === 'error'
-          ? 'border-status-error bg-status-error-bg/40'
-          : coordinates
-            ? 'border-status-synced/30 bg-status-synced-bg/40'
-            : 'border-border-subtle bg-canvas'
+          ? 'border-status-error'
+          : 'border-border-subtle'
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <span className="block text-sm font-semibold text-ink-primary">
-            Georreferenciación GPS (EPSG:4326) *
+            Ubicación GPS *
           </span>
           <span className="block text-xs text-ink-secondary">
-            Umbral recomendado: ±{MIN_GPS_ACCURACY_METERS} m
+            EPSG:4326 · Precisión recomendada de ±{MIN_GPS_ACCURACY_METERS} m
           </span>
         </div>
 
@@ -54,7 +52,7 @@ export function GpsCaptureField({
           type="button"
           onClick={onCapture}
           disabled={status === 'loading'}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 py-1.5 text-xs font-semibold text-ink-primary transition hover:bg-muted disabled:opacity-60"
+          className="geo-press inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-2 text-sm font-semibold text-accent hover:bg-accent-soft disabled:opacity-60"
         >
           {status === 'loading' ? (
             <>
@@ -76,25 +74,16 @@ export function GpsCaptureField({
       </div>
 
       {coordinates && (
-        <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg border border-border-subtle bg-surface p-2.5 text-xs">
-          <div>
-            <span className="block text-ink-muted">Latitud (Y) / Longitud (X)</span>
-            <span className="font-mono font-semibold text-ink-primary tabular-nums">
-              {coordinates.latitud.toFixed(6)}, {coordinates.longitud.toFixed(6)}
-            </span>
-          </div>
-          <div>
-            <span className="block text-ink-muted">Precisión estimada</span>
-            <span
-              className={`inline-flex items-center gap-1 font-mono font-semibold tabular-nums ${
-                highAccuracyWarning ? 'text-status-pending' : 'text-status-synced'
-              }`}
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              ±{Math.round(coordinates.precision_gps)} m
-            </span>
-          </div>
-        </div>
+        <dl className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 text-[13px] tabular-nums">
+          <dt className="text-ink-secondary">Latitud</dt>
+          <dd className="text-right font-semibold">{coordinates.latitud.toFixed(6)}°</dd>
+          <dt className="text-ink-secondary">Longitud</dt>
+          <dd className="text-right font-semibold">{coordinates.longitud.toFixed(6)}°</dd>
+          <dt className="text-ink-secondary">Precisión estimada</dt>
+          <dd className={`text-right font-semibold ${highAccuracyWarning ? 'text-status-pending' : ''}`}>
+            ±{Math.round(coordinates.precision_gps)} m
+          </dd>
+        </dl>
       )}
 
       {highAccuracyWarning && (

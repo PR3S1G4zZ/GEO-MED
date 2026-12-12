@@ -22,7 +22,7 @@ export function EstablishmentListItem({
 
   useEffect(() => {
     if (isSelected && ref.current && typeof ref.current.scrollIntoView === 'function') {
-      ref.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      ref.current.scrollIntoView({ block: 'nearest' });
     }
   }, [isSelected]);
 
@@ -33,14 +33,14 @@ export function EstablishmentListItem({
       onClick={onSelect}
       onMouseEnter={() => onHover?.(true)}
       onMouseLeave={() => onHover?.(false)}
-      className={`flex w-full items-start gap-3 rounded-xl border p-2.5 text-left transition ${
+      className={`geo-press flex w-full items-center gap-3 p-2.5 text-left ${
         isSelected
-          ? 'border-accent bg-accent-soft'
-          : 'border-border-subtle bg-surface hover:border-border-strong hover:bg-muted/60'
+          ? 'bg-accent-soft'
+          : 'hover:bg-muted'
       }`}
     >
       <div
-        className={`relative shrink-0 overflow-hidden rounded-lg border border-border-subtle bg-muted ${
+        className={`relative shrink-0 overflow-hidden rounded-md bg-muted ${
           compact ? 'h-12 w-12' : 'h-14 w-14'
         }`}
       >
@@ -53,20 +53,14 @@ export function EstablishmentListItem({
             className="h-full w-full object-cover"
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center bg-accent-soft text-accent">
+          <div className="flex h-full w-full items-center justify-center text-ink-secondary">
             <Store className="h-5 w-5" />
           </div>
         )}
       </div>
 
       <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-xs font-semibold text-accent tabular-nums">
-            {establishment.codigo}
-          </span>
-          <SyncBadge state={establishment.sync_state} compact={compact} />
-        </div>
-        <h3 className="mt-0.5 truncate text-sm font-semibold text-ink-primary">
+        <h3 className="break-words text-sm font-semibold leading-snug text-ink-primary">
           {establishment.nombre}
         </h3>
         <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-ink-secondary">
@@ -76,6 +70,12 @@ export function EstablishmentListItem({
             {establishment.barrio_nombre ? ` · ${establishment.barrio_nombre}` : ''}
           </span>
         </p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {establishment.codigo !== 'PEND' && (
+            <span className="font-mono text-xs text-ink-secondary">{establishment.codigo}</span>
+          )}
+          <SyncBadge state={establishment.sync_state} compact={compact && establishment.sync_state === 'synced'} />
+        </div>
       </div>
     </button>
   );

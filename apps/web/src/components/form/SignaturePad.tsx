@@ -130,7 +130,7 @@ export function SignaturePad({ onChange, error }: SignaturePadProps) {
             <button
               type="button"
               onClick={() => setShowPreview((v) => !v)}
-              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-ink-secondary hover:bg-muted"
+              className="geo-press inline-flex min-h-[36px] items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-ink-secondary hover:bg-muted"
             >
               <Eye className="h-3.5 w-3.5" />
               <span>{showPreview ? 'Editar trazo' : 'Vista previa'}</span>
@@ -148,7 +148,7 @@ export function SignaturePad({ onChange, error }: SignaturePadProps) {
       </div>
 
       <div
-        className={`relative overflow-hidden rounded-xl border bg-surface ${
+        className={`relative overflow-hidden rounded-md border bg-surface ${
           error ? 'border-status-error' : 'border-border-strong'
         }`}
       >

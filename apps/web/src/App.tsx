@@ -210,7 +210,6 @@ export function App() {
                 : 'No fue posible conectar con el servidor.'
               : null
           }
-          pendingCount={pendingCount}
           isSyncing={isSyncing}
           onRetry={() => void query.refetch()}
         />
@@ -221,6 +220,8 @@ export function App() {
           establishments={filteredEstablishments}
           pendingCount={pendingCount}
           demoMode={demoModeEnabled}
+          comunaCodigo={comunaFilter}
+          barrioCodigo={barrioFilter}
         />
       </main>
 

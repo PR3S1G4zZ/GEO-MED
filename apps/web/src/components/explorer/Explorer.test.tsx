@@ -24,7 +24,6 @@ describe('DesktopExplorerRail y Panel de Detalle', () => {
         establishments={DEMO_ESTABLISHMENTS}
         isLoading={false}
         errorMessage={null}
-        pendingCount={0}
         isSyncing={false}
         onRetry={() => {}}
       />
@@ -36,7 +35,7 @@ describe('DesktopExplorerRail y Panel de Detalle', () => {
     await user.click(screen.getByText('Tienda Agroecológica Santa Elena'));
 
     expect(useAppStore.getState().selectedId).toBe(DEMO_ESTABLISHMENTS[3]!.id);
-    expect(screen.getByText('Información institucional restringida')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Acceso institucional' })).toBeInTheDocument();
     expect(screen.getByText(/Sin barrio urbano oficial en catálogo/)).toBeInTheDocument();
   });
 });

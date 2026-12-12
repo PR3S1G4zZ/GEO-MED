@@ -1,12 +1,12 @@
 :root {
   /* RGB channels for Tailwind <alpha-value> modifier support */
-  --rgb-bg-canvas: 246 247 244;
+  --rgb-bg-canvas: 245 247 245;
   --rgb-bg-surface: 255 255 255;
   --rgb-bg-muted: 238 241 236;
 
   --rgb-ink-primary: 17 28 24;
   --rgb-ink-secondary: 68 84 77;
-  --rgb-ink-muted: 99 115 108;
+  --rgb-ink-muted: 91 106 98;
 
   --rgb-border-subtle: 216 223 216;
   --rgb-border-strong: 184 197 188;
@@ -58,6 +58,7 @@
   --radius-control: 8px;
   --radius-panel: 12px;
   --radius-pill: 9999px;
+  --ease-ui-out: cubic-bezier(0.23, 1, 0.32, 1);
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);

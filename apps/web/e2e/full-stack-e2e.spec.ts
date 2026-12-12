@@ -1,10 +1,4 @@
 import { test, expect, type Page } from '@playwright/test';
-import fs from 'node:fs';
-import path from 'node:path';
-
-const OUT_DIR = path.resolve(
-  'C:/Users/USUARIO/.gemini/antigravity-cli/brain/df7203d2-08d3-450c-9699-1179a2a0a6f8/scratch/ui-reviews/f8'
-);
 
 // Minimal valid 1x1 PNG bytes for reliable camera/gallery upload tests
 const TINY_PNG_BASE64 =
@@ -31,13 +25,9 @@ async function loginThroughDialog(page: Page, email: string, password: string) {
 }
 
 test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
-  test.beforeAll(() => {
-    fs.mkdirSync(OUT_DIR, { recursive: true });
-  });
-
   test('flujo completo online, offline Santa Elena, recarga, privacidad, administración y auditoría visual', async ({
     browser,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(120_000);
     const context = await browser.newContext({
       viewport: { width: 1440, height: 900 },
@@ -66,8 +56,8 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
 
     // 3. Online registration in El Poblado -> Manila (code 1001)
     await page.getByRole('button', { name: /Registrar establecimiento/i }).click();
-    await page.getByLabel(/2\. Nombre del establecimiento/i).fill('Café Poblado E2E');
-    await page.getByLabel(/3\. Persona responsable/i).fill('Lucía Restrepo Privada');
+    await page.getByLabel(/Nombre del establecimiento/i).fill('Café Poblado E2E');
+    await page.getByLabel(/Persona responsable/i).fill('Lucía Restrepo Privada');
 
     await page.getByTestId('photo-gallery-input').setInputFiles({
       name: 'fachada.png',
@@ -81,12 +71,13 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
     await page.getByRole('option', { name: /Manila/i }).click();
 
     await page.getByRole('button', { name: /Capturar ubicación GPS/i }).click();
-    await expect(page.getByText(/6\.210400, -75\.571200/)).toBeVisible();
+    await expect(page.getByText('6.210400°')).toBeVisible();
+    await expect(page.getByText('-75.571200°')).toBeVisible();
 
     await page.locator('#derechos-checkbox').click();
     await drawSignature(page);
 
-    await page.screenshot({ path: path.join(OUT_DIR, 'form-desktop-1440x900.png') });
+    await page.screenshot({ path: testInfo.outputPath('form-desktop-1440x900.png') });
     await page.getByRole('button', { name: /Guardar caracterización/i }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
@@ -106,8 +97,8 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
     await page.getByRole('button', { name: /Registrar establecimiento/i }).click();
     await expect(page.getByText(/Pendiente de asignación \(sin conexión\)/i)).toBeVisible();
 
-    await page.getByLabel(/2\. Nombre del establecimiento/i).fill('Finca Café Santa Elena');
-    await page.getByLabel(/3\. Persona responsable/i).fill('Pedro Ospina Privado');
+    await page.getByLabel(/Nombre del establecimiento/i).fill('Finca Café Santa Elena');
+    await page.getByLabel(/Persona responsable/i).fill('Pedro Ospina Privado');
     await page.getByTestId('photo-gallery-input').setInputFiles({
       name: 'santa-elena.png',
       mimeType: 'image/png',
@@ -119,7 +110,8 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
     await expect(page.getByText(/no tiene barrios urbanos oficiales en el catálogo base/i)).toBeVisible();
 
     await page.getByRole('button', { name: /Capturar ubicación GPS/i }).click();
-    await expect(page.getByText(/6\.208900, -75\.499500/)).toBeVisible();
+    await expect(page.getByText('6.208900°')).toBeVisible();
+    await expect(page.getByText('-75.499500°')).toBeVisible();
 
     await page.locator('#derechos-checkbox').click();
     await drawSignature(page);
@@ -141,8 +133,8 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
 
     // Capture Sync Queue drawer screenshot
     await reopenedPage.getByRole('button', { name: /Pendientes/i }).click();
-    await expect(reopenedPage.getByText(/Registros locales y sincronización/i)).toBeVisible();
-    await reopenedPage.screenshot({ path: path.join(OUT_DIR, 'sync-queue-drawer.png') });
+    await expect(reopenedPage.getByText(/Registros locales/i)).toBeVisible();
+    await reopenedPage.screenshot({ path: testInfo.outputPath('sync-queue-drawer.png') });
     await reopenedPage.getByRole('button', { name: /Cerrar cola de sincronización/i }).click();
 
     // 5. Restore network -> Sync assigns 1002 without duplicates
@@ -167,7 +159,7 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
     const pubPage = await publicCtx.newPage();
     await pubPage.goto('/', { waitUntil: 'domcontentloaded' });
     await pubPage.getByText('Finca Café Santa Elena').first().click({ timeout: 10_000 });
-    await expect(pubPage.getByText('Información institucional restringida')).toBeVisible();
+    await expect(pubPage.getByRole('heading', { name: 'Acceso institucional' })).toBeVisible();
     await expect(pubPage.getByText('Pedro Ospina Privado')).toHaveCount(0);
     await publicCtx.close();
 
@@ -176,7 +168,7 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
     await reopenedPage.waitForTimeout(300);
     await reopenedPage.getByRole('button', { name: /Registrar establecimiento/i }).click();
     await reopenedPage.waitForTimeout(300);
-    await reopenedPage.screenshot({ path: path.join(OUT_DIR, 'form-mobile-390x844.png') });
+    await reopenedPage.screenshot({ path: testInfo.outputPath('form-mobile-390x844.png') });
     await reopenedPage.getByRole('button', { name: /Cerrar formulario/i }).click();
 
     // 8. Login as Administrator -> Open Admin Module -> Inspect, Edit, Deactivate, Export & Capture 4 viewports
@@ -186,22 +178,22 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
     await loginThroughDialog(reopenedPage, 'admin.demo@medellin.local', 'AdminGeo2026!');
 
     await reopenedPage.getByRole('button', { name: /Administración/i }).click();
-    await expect(reopenedPage.getByText('Gestión e Inventario Territorial')).toBeVisible();
+    await expect(reopenedPage.getByText('Inventario territorial')).toBeVisible();
     await expect(reopenedPage.getByText('Pedro Ospina Privado')).toBeVisible();
 
-    await reopenedPage.screenshot({ path: path.join(OUT_DIR, 'admin-desktop-1440x900.png') });
+    await reopenedPage.screenshot({ path: testInfo.outputPath('admin-desktop-1440x900.png') });
 
     await reopenedPage.setViewportSize({ width: 1920, height: 1080 });
     await reopenedPage.waitForTimeout(200);
-    await reopenedPage.screenshot({ path: path.join(OUT_DIR, 'admin-desktop-1920x1080.png') });
+    await reopenedPage.screenshot({ path: testInfo.outputPath('admin-desktop-1920x1080.png') });
 
     await reopenedPage.setViewportSize({ width: 768, height: 1024 });
     await reopenedPage.waitForTimeout(200);
-    await reopenedPage.screenshot({ path: path.join(OUT_DIR, 'admin-tablet-768x1024.png') });
+    await reopenedPage.screenshot({ path: testInfo.outputPath('admin-tablet-768x1024.png') });
 
     await reopenedPage.setViewportSize({ width: 390, height: 844 });
     await reopenedPage.waitForTimeout(200);
-    await reopenedPage.screenshot({ path: path.join(OUT_DIR, 'admin-mobile-390x844.png') });
+    await reopenedPage.screenshot({ path: testInfo.outputPath('admin-mobile-390x844.png') });
 
     await reopenedPage.setViewportSize({ width: 1440, height: 900 });
 

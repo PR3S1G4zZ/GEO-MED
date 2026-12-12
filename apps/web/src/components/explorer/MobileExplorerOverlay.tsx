@@ -5,6 +5,7 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
+  Store,
   X,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -57,7 +58,7 @@ export function MobileExplorerOverlay({
         className="pointer-events-none fixed inset-x-0 top-0 z-[1050] px-3 pt-3 md:hidden"
         style={{ paddingTop: 'calc(12px + var(--safe-top))' }}
       >
-        <div className="pointer-events-auto flex items-center gap-1.5 rounded-2xl border border-border-subtle bg-surface p-1.5 shadow-float">
+        <div className="pointer-events-auto flex items-center gap-1.5 rounded-lg bg-surface p-1 shadow-float">
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
@@ -67,7 +68,7 @@ export function MobileExplorerOverlay({
             <Menu className="h-5 w-5" />
           </button>
 
-          <div className="relative flex-1">
+          <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <input
               type="search"
@@ -107,7 +108,10 @@ export function MobileExplorerOverlay({
         </div>
 
         {/* Compact Status Row */}
-        <div className="pointer-events-auto mt-2 flex items-center justify-between px-1">
+        <div className="pointer-events-auto mt-1 flex items-center justify-between gap-1 rounded-md bg-surface pl-2.5 pr-1 shadow-float">
+          <h1 className="min-w-0 text-[15px] font-semibold leading-tight tracking-tight text-ink-primary">
+            GeoEstablecimientos
+          </h1>
           <ConnectivityPill
             isOnline={isOnline}
             pendingCount={pendingCount}
@@ -121,10 +125,11 @@ export function MobileExplorerOverlay({
       <MobileBottomSheet
         snap={mobileSheetSnap}
         onSnapChange={setMobileSheetSnap}
+        hasSelection={Boolean(selectedEstablishment)}
         title={
           selectedEstablishment
-            ? `${selectedEstablishment.codigo} · ${selectedEstablishment.nombre}`
-            : `${establishments.length} establecimientos`
+            ? mobileSheetSnap === 'peek' ? selectedEstablishment.nombre : 'Ficha del establecimiento'
+            : `${establishments.length} ${establishments.length === 1 ? 'establecimiento' : 'establecimientos'}`
         }
       >
         {selectedEstablishment ? (
@@ -134,6 +139,7 @@ export function MobileExplorerOverlay({
               selectEstablishment(null);
               setMobileSheetSnap('peek');
             }}
+            onCenterMap={() => setMobileSheetSnap('peek')}
             onOpenAdminAction={() => setViewMode('admin')}
           />
         ) : mobileSheetSnap === 'peek' ? (
@@ -150,30 +156,30 @@ export function MobileExplorerOverlay({
                   });
                   setMobileSheetSnap('half');
                 }}
-                className="flex w-52 shrink-0 items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas p-2 text-left"
+                className="flex w-52 shrink-0 items-center gap-2.5 geo-press rounded-md bg-canvas p-2 text-left"
               >
                 <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-muted">
                   {est.miniatura_url ? (
                     <img src={est.miniatura_url} alt="" className="h-full w-full object-cover" />
                   ) : (
-                    <div className="flex h-full w-full items-center justify-center bg-accent-soft font-mono text-xs font-semibold text-accent">
-                      {est.codigo}
+                    <div className="flex h-full w-full items-center justify-center text-ink-secondary">
+                      <Store aria-hidden="true" className="h-4 w-4" />
                     </div>
                   )}
                 </div>
                 <div className="min-w-0">
-                  <span className="block font-mono text-xs font-semibold text-accent">
-                    {est.codigo}
-                  </span>
-                  <span className="block truncate text-xs font-semibold text-ink-primary">
+                  <span className="block truncate text-sm font-semibold text-ink-primary">
                     {est.nombre}
+                  </span>
+                  <span className="block truncate text-xs text-ink-secondary">
+                    {est.barrio_nombre || est.comuna_nombre}
                   </span>
                 </div>
               </button>
             ))}
           </div>
         ) : (
-          <div className="space-y-2 bg-canvas p-3">
+          <div className="divide-y divide-border-subtle px-3">
             {establishments.length === 0 ? (
               <div className="rounded-xl border border-border-subtle bg-surface p-4 text-center text-sm text-ink-secondary">
                 Sin establecimientos con estos filtros.
@@ -206,7 +212,7 @@ export function MobileExplorerOverlay({
           <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/40" />
           <Dialog.Content className="fixed inset-x-3 top-1/2 z-[1510] -translate-y-1/2 rounded-2xl border border-border-subtle bg-surface p-4 shadow-float">
             <div className="mb-3 flex items-center justify-between">
-              <Dialog.Title className="text-base font-semibold text-ink-primary">
+              <Dialog.Title className="text-xl font-semibold tracking-tight text-ink-primary">
                 Filtrar por territorio
               </Dialog.Title>
               <Dialog.Close asChild>
@@ -286,7 +292,7 @@ export function MobileExplorerOverlay({
                   Cola de sincronización
                 </span>
                 {pendingCount > 0 && (
-                  <span className="rounded-full bg-status-pending-bg px-2 py-0.5 text-xs text-status-pending">
+                  <span className="text-xs font-semibold text-status-pending tabular-nums">
                     {pendingCount}
                   </span>
                 )}

@@ -41,10 +41,10 @@ export function TerritoryFilters({
         >
           <Select.Trigger
             aria-label="Filtrar por comuna o corregimiento"
-            className="flex min-h-[40px] w-full items-center justify-between gap-2 overflow-hidden rounded-lg border border-border-strong bg-surface px-3 py-2 text-left text-sm text-ink-primary transition hover:border-ink-secondary"
+            className="flex min-h-[40px] w-full items-center justify-between gap-2 overflow-hidden rounded-md border border-border-strong bg-surface px-3 py-2 text-left text-sm text-ink-primary transition hover:border-ink-secondary"
           >
             <span className="truncate">
-              <Select.Value placeholder="Todos los territorios" />
+              <Select.Value placeholder="Toda el área" />
             </span>
             <Select.Icon>
               <ChevronDown className="h-4 w-4 shrink-0 text-ink-secondary" />
@@ -57,7 +57,7 @@ export function TerritoryFilters({
               className="z-[2000] max-h-72 w-[var(--radix-select-trigger-width)] min-w-[240px] overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-float"
             >
               <Select.Viewport className="p-1">
-                <SelectItem value={ALL_VALUE}>Todos los territorios</SelectItem>
+                <SelectItem value={ALL_VALUE}>Toda el área</SelectItem>
                 {COMUNAS_CORREGIMIENTOS.map((t) => (
                   <SelectItem key={t.codigo} value={t.codigo}>
                     {t.codigo} · {t.nombre}

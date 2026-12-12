@@ -256,7 +256,7 @@ export function CharacterizationFormDialog({
         <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/45" />
         <Dialog.Content
           aria-describedby="char-form-desc"
-          className="fixed inset-0 z-[1520] flex flex-col bg-surface md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[90dvh] md:w-full md:max-w-2xl md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border md:border-border-subtle md:shadow-float"
+          className="fixed inset-0 z-[1520] flex flex-col bg-surface md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[90dvh] md:w-full md:max-w-2xl md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-lg md:shadow-float"
         >
           {/* Header */}
           <div
@@ -264,7 +264,7 @@ export function CharacterizationFormDialog({
             style={{ paddingTop: 'max(14px, var(--safe-top))' }}
           >
             <div>
-              <Dialog.Title className="text-lg font-semibold text-ink-primary">
+              <Dialog.Title className="text-xl font-semibold tracking-tight text-ink-primary">
                 Caracterizar establecimiento
               </Dialog.Title>
               <p id="char-form-desc" className="text-xs text-ink-secondary">
@@ -290,21 +290,21 @@ export function CharacterizationFormDialog({
           >
             <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4 md:px-6">
               {/* 1. Código automático del formulario */}
-              <div className="rounded-xl border border-border-subtle bg-canvas p-3">
+              <div className="border-b border-border-subtle pb-3">
                 <span className="block text-xs font-semibold text-ink-secondary">
-                  1. Código automático del formulario
+                  Código automático del formulario
                 </span>
                 <div className="mt-1 flex items-center justify-between gap-2">
-                  <span className="font-mono text-sm font-semibold text-ink-primary">
+                  <span className="text-sm font-semibold text-ink-primary">
                     {isOnline
                       ? 'Asignación automática (1001–9999)'
                       : 'Pendiente de asignación (sin conexión)'}
                   </span>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                    className={`shrink-0 text-xs font-semibold ${
                       isOnline
-                        ? 'bg-status-synced-bg text-status-synced'
-                        : 'bg-status-pending-bg text-status-pending'
+                        ? 'text-ink-secondary'
+                        : 'text-status-pending'
                     }`}
                   >
                     {isOnline ? 'En línea' : 'Modo local'}
@@ -319,7 +319,7 @@ export function CharacterizationFormDialog({
                     htmlFor="est-nombre"
                     className="mb-1.5 block text-sm font-semibold text-ink-primary"
                   >
-                    2. Nombre del establecimiento *
+                    Nombre del establecimiento *
                   </label>
                   <input
                     id="est-nombre"
@@ -340,7 +340,7 @@ export function CharacterizationFormDialog({
                     htmlFor="est-responsable"
                     className="mb-1.5 block text-sm font-semibold text-ink-primary"
                   >
-                    3. Persona responsable *
+                    Persona responsable *
                   </label>
                   <input
                     id="est-responsable"
@@ -360,7 +360,7 @@ export function CharacterizationFormDialog({
               {/* 4. Fotografía del establecimiento */}
               <div>
                 <span className="mb-1.5 block text-sm font-semibold text-ink-primary">
-                  4. Fotografía del establecimiento *
+                  Fotografía del establecimiento *
                 </span>
                 <input
                   ref={cameraInputRef}
@@ -447,7 +447,7 @@ export function CharacterizationFormDialog({
               <div className="grid gap-4 md:grid-cols-2">
                 <div>
                   <label className="mb-1.5 block text-sm font-semibold text-ink-primary">
-                    5. Comuna o corregimiento *
+                    Comuna o corregimiento *
                   </label>
                   <Controller
                     control={form.control}
@@ -507,7 +507,7 @@ export function CharacterizationFormDialog({
 
                 <div>
                   <label className="mb-1.5 block text-sm font-semibold text-ink-primary">
-                    6. Barrio {isCorregimientoSinBarrios ? '(no aplica)' : '*'}
+                    Barrio {isCorregimientoSinBarrios ? '(no aplica)' : '*'}
                   </label>
                   <Controller
                     control={form.control}
@@ -592,9 +592,9 @@ export function CharacterizationFormDialog({
               <div className="rounded-xl border border-border-subtle bg-canvas p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-ink-primary">
-                    7. Aceptación de derechos de autor *
+                    Aceptación de derechos de autor *
                   </span>
-                  <span className="rounded-full bg-status-pending-bg px-2 py-0.5 font-mono text-[11px] font-semibold text-status-pending">
+                  <span className="text-xs font-semibold text-status-pending">
                     {CURRENT_CONSENT_TERMS.version}
                   </span>
                 </div>
@@ -645,7 +645,7 @@ export function CharacterizationFormDialog({
               {/* 8. Firma manuscrita electrónica */}
               <div>
                 <span className="mb-1.5 block text-sm font-semibold text-ink-primary">
-                  8. Firma manuscrita electrónica *
+                  Firma manuscrita electrónica *
                 </span>
                 <SignaturePad
                   onChange={({ hasSignature, blob, previewUrl }) => {

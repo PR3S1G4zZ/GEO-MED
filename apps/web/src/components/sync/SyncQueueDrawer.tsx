@@ -63,12 +63,12 @@ export function SyncQueueDrawer({
         <Dialog.Content className="fixed inset-y-0 right-0 z-[1520] flex w-full max-w-md flex-col border-l border-border-subtle bg-surface shadow-float">
           <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
             <div>
-              <Dialog.Title className="text-base font-semibold text-ink-primary">
-                Registros locales y sincronización
+              <Dialog.Title className="text-xl font-semibold tracking-tight text-ink-primary">
+                Registros locales
               </Dialog.Title>
-              <p className="text-xs text-ink-secondary">
-                Persistencia en IndexedDB (local-first)
-              </p>
+              <Dialog.Description className="mt-1 text-[13px] text-ink-secondary">
+                Registros guardados en este dispositivo.
+              </Dialog.Description>
             </div>
             <Dialog.Close asChild>
               <button
@@ -83,16 +83,16 @@ export function SyncQueueDrawer({
 
           <div className="flex-1 space-y-4 overflow-y-auto p-4">
             {/* Sync Action & Auth Guard */}
-            <div className="rounded-xl border border-border-subtle bg-canvas p-3.5 space-y-3">
+            <div className="space-y-3 border-b border-border-subtle pb-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-ink-primary">
-                  Cola pendiente ({pendingOrFailed.length})
+                  {pendingOrFailed.length} por sincronizar
                 </span>
                 <button
                   type="button"
                   disabled={!isOnline || isSyncing || pendingOrFailed.length === 0 || !isAuthenticated}
                   onClick={() => void onSyncAll()}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-accent px-3.5 text-xs font-semibold text-white transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 geo-press rounded-md bg-accent px-3.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                   <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar ahora'}</span>
@@ -127,27 +127,24 @@ export function SyncQueueDrawer({
 
             {/* Records List */}
             {records.length === 0 ? (
-              <div className="rounded-xl border border-border-subtle bg-surface p-6 text-center">
+              <div className="py-3">
                 <p className="text-sm font-semibold text-ink-primary">
-                  No hay registros locales pendientes
+                  No hay registros en este dispositivo
                 </p>
                 <p className="mt-1 text-xs text-ink-secondary">
                   Cuando captures un establecimiento con o sin señal, aparecerá aquí con su estado de envío.
                 </p>
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="divide-y divide-border-subtle">
                 {records.map((rec) => (
                   <div
                     key={rec.id}
-                    className="rounded-xl border border-border-subtle bg-surface p-3 space-y-2"
+                    className="space-y-2 py-3"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="font-mono text-xs font-semibold text-accent">
-                          {rec.codigo}
-                        </span>
-                        <h3 className="truncate text-sm font-semibold text-ink-primary">
+                        <h3 className="break-words text-sm font-semibold text-ink-primary">
                           {rec.nombre}
                         </h3>
                         <p className="text-xs text-ink-secondary">

@@ -7,27 +7,27 @@ const STATE_CONFIG: Record<
 > = {
   synced: {
     label: 'Sincronizado',
-    classes: 'bg-status-synced-bg text-status-synced border-status-synced/20',
+    classes: 'text-ink-secondary',
     icon: CheckCircle2,
   },
   pending: {
-    label: 'Pendiente',
-    classes: 'bg-status-pending-bg text-status-pending border-status-pending/20',
+    label: 'Pendiente de envío',
+    classes: 'text-status-pending',
     icon: Clock,
   },
   syncing: {
     label: 'Sincronizando',
-    classes: 'bg-status-syncing-bg text-status-syncing border-status-syncing/20',
+    classes: 'text-status-syncing',
     icon: RefreshCw,
   },
   failed: {
     label: 'Error de envío',
-    classes: 'bg-status-error-bg text-status-error border-status-error/20',
+    classes: 'text-status-error',
     icon: AlertCircle,
   },
   draft: {
     label: 'Borrador local',
-    classes: 'bg-status-offline-bg text-status-offline border-status-offline/20',
+    classes: 'text-status-offline',
     icon: FileEdit,
   },
 };
@@ -37,58 +37,49 @@ export function SyncBadge({ state, compact = false }: { state: SyncState; compac
   const Icon = cfg.icon;
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${cfg.classes}`}
+      className={`inline-flex items-center gap-1.5 text-xs font-semibold ${cfg.classes}`}
+      title={compact ? cfg.label : undefined}
     >
-      <Icon className={`h-3 w-3 shrink-0 ${state === 'syncing' ? 'animate-spin' : ''}`} />
-      {!compact && <span>{cfg.label}</span>}
+      <Icon aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 ${state === 'syncing' ? 'animate-spin' : ''}`} />
+      <span className={compact ? 'sr-only' : undefined}>{cfg.label}</span>
     </span>
   );
 }
 
 export function ConnectivityPill({
   isOnline,
-  pendingCount,
+  pendingCount = 0,
   isSyncing,
   onClick,
 }: {
   isOnline: boolean;
-  pendingCount: number;
+  pendingCount?: number;
   isSyncing?: boolean;
   onClick?: () => void;
 }) {
-  const label = !isOnline
-    ? pendingCount > 0
-      ? `Sin conexión · ${pendingCount} pend.`
-      : 'Sin conexión'
-    : isSyncing
-      ? 'Sincronizando...'
-      : pendingCount > 0
-        ? `En línea · ${pendingCount} pend.`
-        : 'En línea';
-
-  const tone = !isOnline
-    ? 'bg-status-offline-bg text-status-offline border-border-strong'
-    : isSyncing
-      ? 'bg-status-syncing-bg text-status-syncing border-status-syncing/25'
-      : pendingCount > 0
-        ? 'bg-status-pending-bg text-status-pending border-status-pending/25'
-        : 'bg-status-synced-bg text-status-synced border-status-synced/25';
+  const label = !isOnline ? 'Sin conexión' : isSyncing ? 'Enviando' : 'En línea';
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition hover:opacity-90 ${tone}`}
+      className="geo-press inline-flex min-h-[36px] shrink-0 flex-wrap items-center justify-end gap-x-1.5 rounded-md px-2 text-xs font-semibold text-ink-secondary hover:bg-muted"
       title="Abrir estado de sincronización local"
     >
       {!isOnline ? (
-        <WifiOff className="h-3.5 w-3.5 shrink-0" />
+        <WifiOff aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
       ) : isSyncing ? (
-        <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
+        <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin text-status-syncing" />
       ) : (
-        <span className="h-2 w-2 rounded-full bg-current" aria-hidden="true" />
+        <span className="h-1.5 w-1.5 rounded-full bg-status-synced" aria-hidden="true" />
       )}
       <span>{label}</span>
+      {pendingCount > 0 && (
+        <span className="text-status-pending tabular-nums">
+          <span aria-hidden="true">· </span>
+          {pendingCount} por enviar
+        </span>
+      )}
     </button>
   );
 }

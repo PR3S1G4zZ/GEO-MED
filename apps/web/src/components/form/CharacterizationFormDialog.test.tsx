@@ -131,8 +131,8 @@ describe('Validaciones de Caracterización (F3)', () => {
 
     expect(screen.getByText(/Pendiente de asignación \(sin conexión\)/i)).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText(/2\. Nombre del establecimiento/i), 'Tienda Flores Santa Elena');
-    await user.type(screen.getByLabelText(/3\. Persona responsable/i), 'Carlos Gómez');
+    await user.type(screen.getByLabelText(/Nombre del establecimiento/i), 'Tienda Flores Santa Elena');
+    await user.type(screen.getByLabelText(/Persona responsable/i), 'Carlos Gómez');
 
     // Upload gallery image
     const file = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'fachada.jpg', {
@@ -152,7 +152,8 @@ describe('Validaciones de Caracterización (F3)', () => {
 
     // Capture GPS
     await user.click(screen.getByRole('button', { name: /Capturar ubicación GPS/i }));
-    expect(await screen.findByText(/6\.208900, -75\.499500/)).toBeInTheDocument();
+    expect(await screen.findByText('6.208900°')).toBeInTheDocument();
+    expect(screen.getByText('-75.499500°')).toBeInTheDocument();
 
     // Accept copyright consent
     await user.click(screen.getByRole('checkbox'));

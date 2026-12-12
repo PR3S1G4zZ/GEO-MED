@@ -6,6 +6,7 @@ interface MobileBottomSheetProps {
   snap: MobileSheetSnap;
   onSnapChange: (snap: MobileSheetSnap) => void;
   title: string;
+  hasSelection?: boolean;
   children: ReactNode;
 }
 
@@ -19,9 +20,11 @@ export function MobileBottomSheet({
   snap,
   onSnapChange,
   title,
+  hasSelection = false,
   children,
 }: MobileBottomSheetProps) {
   const dragStartY = useRef<number | null>(null);
+  const expandLabel = hasSelection ? 'Ver ficha' : 'Ver lista';
 
   const cycleUp = () => {
     if (snap === 'peek') onSnapChange('half');
@@ -49,7 +52,7 @@ export function MobileBottomSheet({
   return (
     <section
       aria-label="Panel inferior de establecimientos"
-      className="fixed inset-x-0 bottom-0 z-[1050] flex flex-col rounded-t-2xl border-t border-border-subtle bg-surface shadow-sheet transition-[height] duration-200 ease-out md:hidden"
+      className="fixed inset-x-0 bottom-0 z-[1050] flex flex-col rounded-t-xl border-t border-border-subtle bg-surface shadow-sheet transition-[height] duration-200 ease-[var(--ease-ui-out)] md:hidden"
       style={{
         height: `calc(${SNAP_HEIGHT[snap]} + var(--safe-bottom))`,
         paddingBottom: 'var(--safe-bottom)',
@@ -59,16 +62,17 @@ export function MobileBottomSheet({
       <div
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
+        onPointerCancel={() => { dragStartY.current = null; }}
         className="flex cursor-grab touch-none flex-col items-center border-b border-border-subtle px-4 pb-2.5 pt-2 active:cursor-grabbing"
       >
         <div className="mb-2 h-1 w-10 rounded-full bg-border-strong" aria-hidden="true" />
-        <div className="flex w-full items-center justify-between">
-          <span className="text-sm font-semibold text-ink-primary">{title}</span>
+        <div className="flex w-full items-center justify-between gap-2">
+          <span className="min-w-0 truncate text-sm font-semibold text-ink-primary">{title}</span>
           <button
             type="button"
             onClick={cycleUp}
             aria-label={snap === 'full' ? 'Contraer panel' : 'Expandir panel'}
-            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-muted px-2.5 py-1 text-xs font-semibold text-ink-secondary"
+            className="geo-press inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-md hover:bg-muted px-2.5 py-1 text-xs font-semibold text-ink-secondary"
           >
             {snap === 'full' ? (
               <>
@@ -78,7 +82,7 @@ export function MobileBottomSheet({
             ) : (
               <>
                 <ChevronUp className="h-3.5 w-3.5" />
-                <span>{snap === 'peek' ? 'Ver lista' : 'Expandir'}</span>
+                <span>{snap === 'peek' ? expandLabel : 'Expandir'}</span>
               </>
             )}
           </button>

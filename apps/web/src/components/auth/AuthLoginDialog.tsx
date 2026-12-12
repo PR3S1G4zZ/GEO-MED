@@ -40,15 +40,15 @@ export function AuthLoginDialog({ open, onOpenChange }: AuthLoginDialogProps) {
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[1550] bg-ink-primary/45" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[1560] w-[calc(100%-24px)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border-subtle bg-surface p-5 shadow-float">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[1560] w-[calc(100%-24px)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-5 shadow-float">
           <div className="flex items-center justify-between border-b border-border-subtle pb-3">
             <div>
-              <Dialog.Title className="text-base font-semibold text-ink-primary">
+              <Dialog.Title className="text-xl font-semibold tracking-tight text-ink-primary">
                 Acceso institucional
               </Dialog.Title>
-              <p className="text-xs text-ink-secondary">
-                Autenticación requerida para sincronización, firmas y administración
-              </p>
+              <Dialog.Description className="mt-1 text-sm leading-snug text-ink-secondary">
+                Ingresa con tu cuenta institucional para enviar registros y acceder a las funciones de tu rol.
+              </Dialog.Description>
             </div>
             <Dialog.Close asChild>
               <button
@@ -102,7 +102,7 @@ export function AuthLoginDialog({ open, onOpenChange }: AuthLoginDialogProps) {
             <button
               type="submit"
               disabled={loading}
-              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-60"
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 geo-press rounded-md bg-accent px-4 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-60"
             >
               <LogIn className="h-4 w-4" />
               <span>{loading ? 'Verificando...' : 'Ingresar'}</span>

@@ -31,10 +31,26 @@
   font-variant-numeric: tabular-nums;
 }
 
+.geo-press {
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms var(--ease-ui-out);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .geo-press:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+}
+
 /* Custom Leaflet overrides for clean cartographic controls and custom markers */
 .leaflet-container {
   font-family: "Public Sans", system-ui, -apple-system, sans-serif;
   background-color: #E7ECE8;
+}
+
+@media (min-width: 768px) {
+  .leaflet-bottom.leaflet-right {
+    right: 16px;
+  }
 }
 
 @media (max-width: 767px) {
