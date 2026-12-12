@@ -1,24 +1,55 @@
 package http
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
+	"github.com/google/uuid"
+	"github.com/medellin-pilot/establecimientos-api/internal/application"
 	"github.com/medellin-pilot/establecimientos-api/internal/config"
 	"github.com/medellin-pilot/establecimientos-api/internal/domain"
 )
 
-// NewRouter builds the base HTTP router. Extended in F5, F6, F7.
-func NewRouter(cfg config.Config) http.Handler {
+const provisionalTermsText = "TEXTO PROVISIONAL DE DESARROLLO (sujeto a aprobación jurídica institucional): " +
+	"En calidad de persona responsable o autorizada del establecimiento caracterizado, " +
+	"autorizo el registro georreferenciado de la ubicación, la toma fotográfica exterior " +
+	"del establecimiento y su uso con fines exclusivamente institucionales de inventario, " +
+	"planeación territorial y consulta geográfica en Medellín y el corregimiento de Santa Elena. " +
+	"La firma manuscrita capturada en pantalla constituye evidencia gráfica de aceptación y no " +
+	"constituye por sí sola una firma digital certificada."
+
+// RouterDeps groups injected application services and adapters.
+type RouterDeps struct {
+	Config         config.Config
+	Repo           domain.GeospatialRepository
+	Storage        domain.FileStorage
+	Auth           *application.AuthService
+	Sync           *application.SyncService
+	Establishments *application.EstablishmentService
+	Admin          *application.AdminService
+}
+
+// NewRouter builds the complete REST API router.
+func NewRouter(deps RouterDeps) http.Handler {
 	r := chi.NewRouter()
+	limiter := NewRateLimiter(25, 60)
+
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
+	r.Use(SecurityHeaders)
+	r.Use(limiter.Middleware)
 	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   cfg.CORSAllowedOrigins,
+		AllowedOrigins:   deps.Config.CORSAllowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-File-SHA256"},
 		AllowCredentials: true,
@@ -29,15 +60,71 @@ func NewRouter(cfg config.Config) http.Handler {
 		api.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": "establecimientos-api"})
 		})
-		api.Get("/catalogs/territories", func(w http.ResponseWriter, r *http.Request) {
-			comunas, barrios, err := domain.OfficialMedellinCatalog()
-			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+
+		api.Get("/readyz", func(w http.ResponseWriter, r *http.Request) {
+			if deps.Repo == nil {
+				writeError(w, http.StatusServiceUnavailable, "DB_NOT_READY", "Repositorio no inicializado")
 				return
 			}
-			writeJSON(w, http.StatusOK, map[string]any{
-				"comunas_corregimientos": comunas,
-				"barrios":                barrios,
+			if err := deps.Repo.Ping(r.Context()); err != nil {
+				writeError(w, http.StatusServiceUnavailable, "DB_UNAVAILABLE", "Base de datos no disponible")
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"status": "ready"})
+		})
+
+		api.Post("/auth/login", handleLogin(deps.Auth))
+
+		api.Get("/catalogs/territories", handleGetTerritories(deps.Repo))
+		api.Get("/catalogs/consent-terms/current", handleCurrentTerms)
+
+		// Public exploration endpoints (strictly omit responsable, consent, signature)
+		api.Get("/establishments", handleListPublic(deps.Establishments))
+		api.Get("/establishments/{id}/public", handleGetPublic(deps.Establishments))
+		api.Get("/files/public/{archivoId}", handleGetPublicFile(deps.Repo, deps.Storage))
+
+		// Signed or administrator-authenticated private signature download
+		api.Get("/files/private/{archivoId}", handleGetPrivateFile(deps.Auth, deps.Repo, deps.Storage))
+
+		// Authenticated routes (Recolector + Administrador)
+		api.Group(func(authGroup chi.Router) {
+			authGroup.Use(RequireAuth(deps.Auth))
+
+			authGroup.Get("/auth/me", func(w http.ResponseWriter, r *http.Request) {
+				claims := ClaimsFromContext(r.Context())
+				writeJSON(w, http.StatusOK, map[string]any{
+					"id":     claims.UserID,
+					"email":  claims.Email,
+					"nombre": claims.Nombre,
+					"rol":    claims.Rol,
+				})
+			})
+
+			// Sync endpoints
+			authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador)).Put(
+				"/sync/establishments/{id}/staging",
+				handleUpsertStaging(deps.Sync),
+			)
+			authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador)).Put(
+				"/sync/establishments/{id}/files/{tipo}",
+				handleUploadStagedFile(deps.Sync, deps.Config.MaxUploadBytes),
+			)
+			authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador)).Post(
+				"/sync/establishments/{id}/commit",
+				handleCommitStaging(deps.Sync),
+			)
+
+			// Strict Administrator-only routes
+			authGroup.Route("/admin", func(adminGroup chi.Router) {
+				adminGroup.Use(RequireRole(domain.RoleAdministrador))
+				adminGroup.Get("/metrics", handleAdminMetrics(deps.Admin))
+				adminGroup.Get("/establishments", handleAdminList(deps.Establishments))
+				adminGroup.Get("/establishments/{id}", handleAdminDetail(deps.Establishments))
+				adminGroup.Patch("/establishments/{id}", handleAdminPatch(deps.Establishments))
+				adminGroup.Get("/arcgis/jobs", handleAdminListJobs(deps.Admin))
+				adminGroup.Post("/arcgis/jobs/{jobId}/retry", handleAdminRetryJob(deps.Admin))
+				adminGroup.Get("/export/geojson", handleExportGeoJSON(deps.Admin))
+				adminGroup.Get("/export/esri-json", handleExportEsriJSON(deps.Admin))
 			})
 		})
 	})
@@ -45,8 +132,461 @@ func NewRouter(cfg config.Config) http.Handler {
 	return r
 }
 
+func handleLogin(auth *application.AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Email    string `json:"email"`
+			Password string `json:"password"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_JSON", "Cuerpo de solicitud inválido")
+			return
+		}
+		token, user, err := auth.Login(r.Context(), req.Email, req.Password)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"token": token,
+			"user":  user,
+		})
+	}
+}
+
+func handleGetTerritories(repo domain.GeospatialRepository) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if repo != nil {
+			comunas, barrios, err := repo.GetCatalog(r.Context())
+			if err == nil && len(comunas) > 0 {
+				writeJSON(w, http.StatusOK, map[string]any{
+					"comunas_corregimientos": comunas,
+					"barrios":                barrios,
+				})
+				return
+			}
+		}
+		comunas, barrios, err := domain.OfficialMedellinCatalog()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "CATALOG_ERROR", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"comunas_corregimientos": comunas,
+			"barrios":                barrios,
+		})
+	}
+}
+
+func handleCurrentTerms(w http.ResponseWriter, _ *http.Request) {
+	sum := sha256.Sum256([]byte(provisionalTermsText))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"version":        "v1.0-provisional",
+		"is_provisional": true,
+		"text":           provisionalTermsText,
+		"hash_contenido": hex.EncodeToString(sum[:]),
+	})
+}
+
+func handleListPublic(svc *application.EstablishmentService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		filter, err := parseFilter(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_FILTER", err.Error())
+			return
+		}
+		items, total, err := svc.ListPublic(r.Context(), filter)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
+	}
+}
+
+func handleGetPublic(svc *application.EstablishmentService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador UUID inválido")
+			return
+		}
+		item, err := svc.GetPublicByID(r.Context(), id)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, item)
+	}
+}
+
+func handleUpsertStaging(syncSvc *application.SyncService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador UUID inválido")
+			return
+		}
+		var payload domain.SyncStagingPayload
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&payload); err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_JSON", "Payload inválido")
+			return
+		}
+		payload.EstablecimientoID = id
+		claims := ClaimsFromContext(r.Context())
+		var actorID *uuid.UUID
+		if claims != nil {
+			actorID = &claims.UserID
+		}
+		res, err := syncSvc.UpsertStaging(r.Context(), payload, actorID)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+func handleUploadStagedFile(syncSvc *application.SyncService, maxBytes int64) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador UUID inválido")
+			return
+		}
+		tipo := chi.URLParam(r, "tipo")
+		expectedSHA := strings.TrimSpace(r.Header.Get("X-File-SHA256"))
+
+		r.Body = http.MaxBytesReader(w, r.Body, maxBytes+1024*1024)
+		if err := r.ParseMultipartForm(maxBytes + 512*1024); err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_MULTIPART", "Archivo demasiado grande o formulario inválido")
+			return
+		}
+		file, _, err := r.FormFile("file")
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "FILE_REQUIRED", "Campo 'file' obligatorio")
+			return
+		}
+		defer file.Close()
+
+		info, err := syncSvc.UploadStagedFile(r.Context(), id, tipo, expectedSHA, file)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+	}
+}
+
+func handleCommitStaging(syncSvc *application.SyncService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador UUID inválido")
+			return
+		}
+		claims := ClaimsFromContext(r.Context())
+		var actorID *uuid.UUID
+		if claims != nil {
+			actorID = &claims.UserID
+		}
+		est, idempotent, err := syncSvc.Commit(r.Context(), id, actorID)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		status := http.StatusCreated
+		if idempotent {
+			status = http.StatusOK
+		}
+		writeJSON(w, status, map[string]any{
+			"establishment": est,
+			"idempotent":    idempotent,
+		})
+	}
+}
+
+func handleGetPublicFile(repo domain.GeospatialRepository, store domain.FileStorage) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "archivoId"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "ID inválido")
+			return
+		}
+		f, err := repo.GetFileByID(r.Context(), id)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		if f.EsPrivado || f.Tipo == domain.TipoFirma {
+			writeError(w, http.StatusForbidden, "PRIVATE_FILE", "La evidencia de firma es privada y no puede consultarse públicamente")
+			return
+		}
+		streamFile(w, r, store, f)
+	}
+}
+
+func handleGetPrivateFile(auth *application.AuthService, repo domain.GeospatialRepository, store domain.FileStorage) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "archivoId"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "ID inválido")
+			return
+		}
+
+		authorized := false
+		exp := r.URL.Query().Get("exp")
+		sig := r.URL.Query().Get("sig")
+		if exp != "" && sig != "" && auth.VerifyPrivateFileSignature(id, exp, sig) {
+			authorized = true
+		} else if header := r.Header.Get("Authorization"); strings.HasPrefix(header, "Bearer ") {
+			claims, err := auth.VerifyToken(strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
+			if err != nil {
+				writeError(w, http.StatusUnauthorized, "INVALID_TOKEN", "Autenticación requerida")
+				return
+			}
+			if claims.Rol != domain.RoleAdministrador {
+				writeError(w, http.StatusForbidden, "FORBIDDEN", "Solo personal administrador puede acceder a firmas privadas")
+				return
+			}
+			authorized = true
+		}
+
+		if !authorized {
+			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Acceso restringido a usuarios autorizados o URL firmada válida")
+			return
+		}
+
+		f, err := repo.GetFileByID(r.Context(), id)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		streamFile(w, r, store, f)
+	}
+}
+
+func streamFile(w http.ResponseWriter, r *http.Request, store domain.FileStorage, f *domain.Archivo) {
+	rc, err := store.Open(r.Context(), f.StorageKey)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "FILE_NOT_FOUND", "Archivo no disponible en almacenamiento")
+		return
+	}
+	defer rc.Close()
+
+	w.Header().Set("Content-Type", f.MimeType)
+	if f.EsPrivado {
+		w.Header().Set("Cache-Control", "private, no-store")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, rc)
+}
+
+func handleAdminMetrics(svc *application.AdminService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		m, err := svc.GetMetrics(r.Context())
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, m)
+	}
+}
+
+func handleAdminList(svc *application.EstablishmentService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		filter, err := parseFilter(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_FILTER", err.Error())
+			return
+		}
+		items, total, err := svc.ListAdmin(r.Context(), filter)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
+	}
+}
+
+func handleAdminDetail(svc *application.EstablishmentService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "UUID inválido")
+			return
+		}
+		item, audit, err := svc.GetAdminByID(r.Context(), id)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"establishment": item,
+			"audit":         audit,
+		})
+	}
+}
+
+func handleAdminPatch(svc *application.EstablishmentService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "UUID inválido")
+			return
+		}
+		var patch domain.EstablishmentUpdate
+		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&patch); err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_JSON", "Cuerpo inválido")
+			return
+		}
+		claims := ClaimsFromContext(r.Context())
+		updated, err := svc.UpdateAdmin(r.Context(), id, patch, claims.UserID)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, updated)
+	}
+}
+
+func handleAdminListJobs(svc *application.AdminService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		jobs, err := svc.ListSyncJobs(r.Context(), 100)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": jobs})
+	}
+}
+
+func handleAdminRetryJob(svc *application.AdminService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		jobID, err := uuid.Parse(chi.URLParam(r, "jobId"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "UUID inválido")
+			return
+		}
+		job, err := svc.RetrySyncJob(r.Context(), jobID)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, job)
+	}
+}
+
+func handleExportGeoJSON(svc *application.AdminService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		filter, err := parseFilter(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_FILTER", err.Error())
+			return
+		}
+		data, err := svc.ExportGeoJSON(r.Context(), filter)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/geo+json; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="establecimientos-medellin.geojson"`)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+	}
+}
+
+func handleExportEsriJSON(svc *application.AdminService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		filter, err := parseFilter(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_FILTER", err.Error())
+			return
+		}
+		data, err := svc.ExportEsriJSON(r.Context(), filter)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="establecimientos-medellin.esri.json"`)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+	}
+}
+
+func parseFilter(r *http.Request) (domain.EstablishmentFilter, error) {
+	q := r.URL.Query()
+	filter := domain.EstablishmentFilter{
+		Query:        strings.TrimSpace(q.Get("q")),
+		ComunaCodigo: strings.TrimSpace(q.Get("comuna")),
+		BarrioCodigo: strings.TrimSpace(q.Get("barrio")),
+		Estado:       strings.TrimSpace(q.Get("estado")),
+	}
+	if lim := q.Get("limit"); lim != "" {
+		n, err := strconv.Atoi(lim)
+		if err != nil {
+			return filter, errors.New("limit inválido")
+		}
+		filter.Limit = n
+	}
+	if off := q.Get("offset"); off != "" {
+		n, err := strconv.Atoi(off)
+		if err != nil || n < 0 {
+			return filter, errors.New("offset inválido")
+		}
+		filter.Offset = n
+	}
+	if bboxStr := strings.TrimSpace(q.Get("bbox")); bboxStr != "" {
+		parts := strings.Split(bboxStr, ",")
+		if len(parts) != 4 {
+			return filter, errors.New("bbox debe tener 4 valores: minLng,minLat,maxLng,maxLat")
+		}
+		var box [4]float64
+		for i, p := range parts {
+			v, err := strconv.ParseFloat(strings.TrimSpace(p), 64)
+			if err != nil {
+				return filter, errors.New("bbox contiene coordenadas inválidas")
+			}
+			box[i] = v
+		}
+		filter.BBox = &box
+	}
+	return filter, nil
+}
+
+func mapDomainError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, domain.ErrUnauthorized):
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", err.Error())
+	case errors.Is(err, domain.ErrForbidden):
+		writeError(w, http.StatusForbidden, "FORBIDDEN", err.Error())
+	case errors.Is(err, domain.ErrNotFound):
+		writeError(w, http.StatusNotFound, "NOT_FOUND", err.Error())
+	case errors.Is(err, domain.ErrCodeRangeExhausted):
+		writeError(w, http.StatusConflict, "CODE_RANGE_EXHAUSTED", err.Error())
+	case errors.Is(err, domain.ErrIncompleteUpload):
+		writeError(w, http.StatusConflict, "INCOMPLETE_UPLOAD", err.Error())
+	case errors.Is(err, domain.ErrChecksumMismatch):
+		writeError(w, http.StatusUnprocessableEntity, "CHECKSUM_MISMATCH", err.Error())
+	case errors.Is(err, domain.ErrInvalidTerritory), errors.Is(err, domain.ErrValidation):
+		writeError(w, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Error interno del servidor")
+	}
+}
+
 func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]any{
+		"code":  code,
+		"error": msg,
+	})
 }

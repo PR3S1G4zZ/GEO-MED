@@ -10,7 +10,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/medellin-pilot/establecimientos-api/internal/application"
 	"github.com/medellin-pilot/establecimientos-api/internal/config"
+	"github.com/medellin-pilot/establecimientos-api/internal/domain"
+	"github.com/medellin-pilot/establecimientos-api/internal/infrastructure/arcgis"
+	"github.com/medellin-pilot/establecimientos-api/internal/infrastructure/postgres"
+	"github.com/medellin-pilot/establecimientos-api/internal/infrastructure/storage"
 	httptransport "github.com/medellin-pilot/establecimientos-api/internal/transport/http"
 )
 
@@ -20,7 +26,52 @@ func main() {
 		log.Fatalf("config error: %v", err)
 	}
 
-	router := httptransport.NewRouter(cfg)
+	if cfg.DatabaseURL == "" {
+		log.Fatalf("DATABASE_URL es requerido para iniciar la API")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	cancel()
+	if err != nil {
+		log.Fatalf("database pool error: %v", err)
+	}
+	defer pool.Close()
+
+	var fileStore domain.FileStorage
+	switch cfg.StorageDriver {
+	case "s3":
+		fileStore = storage.NewS3CompatibleStorage(
+			cfg.S3Endpoint,
+			cfg.S3Bucket,
+			cfg.S3Region,
+			cfg.S3AccessKey,
+			cfg.S3SecretKey,
+		)
+	default:
+		fileStore, err = storage.NewLocalStorage(cfg.LocalStoragePath)
+		if err != nil {
+			log.Fatalf("local storage error: %v", err)
+		}
+	}
+
+	repo := postgres.NewRepository(pool)
+	authSvc := application.NewAuthService(repo, cfg.JWTSecret, cfg.FileSigningSecret, cfg.JWTTTLHours)
+	syncSvc := application.NewSyncService(repo, fileStore, cfg.MaxUploadBytes)
+	estSvc := application.NewEstablishmentService(repo, authSvc)
+	exporter := arcgis.NewExporter()
+	adminSvc := application.NewAdminService(repo, exporter)
+
+	router := httptransport.NewRouter(httptransport.RouterDeps{
+		Config:         cfg,
+		Repo:           repo,
+		Storage:        fileStore,
+		Auth:           authSvc,
+		Sync:           syncSvc,
+		Establishments: estSvc,
+		Admin:          adminSvc,
+	})
+
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           router,
@@ -31,7 +82,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("GeoEstablecimientos API listening on :%s (env=%s)", cfg.Port, cfg.Env)
+		log.Printf("GeoEstablecimientos API listening on :%s (env=%s, storage=%s)", cfg.Port, cfg.Env, cfg.StorageDriver)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server failed: %v", err)
 		}
@@ -41,9 +92,9 @@ func main() {
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	<-stop
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer shutdownCancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
 		log.Printf("graceful shutdown error: %v", err)
 	}
 }

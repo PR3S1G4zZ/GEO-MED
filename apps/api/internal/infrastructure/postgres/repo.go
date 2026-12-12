@@ -1,0 +1,642 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/medellin-pilot/establecimientos-api/internal/domain"
+)
+
+type Repository struct {
+	pool *pgxpool.Pool
+}
+
+func NewRepository(pool *pgxpool.Pool) *Repository {
+	return &Repository{pool: pool}
+}
+
+func (r *Repository) Ping(ctx context.Context) error {
+	return r.pool.Ping(ctx)
+}
+
+func (r *Repository) GetCatalog(ctx context.Context) ([]domain.ComunaCorregimiento, []domain.Barrio, error) {
+	cRows, err := r.pool.Query(ctx, `SELECT codigo, nombre, tipo, identifica FROM comunas_corregimientos ORDER BY codigo`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer cRows.Close()
+
+	var comunas []domain.ComunaCorregimiento
+	for cRows.Next() {
+		var c domain.ComunaCorregimiento
+		if err := cRows.Scan(&c.Codigo, &c.Nombre, &c.Tipo, &c.Identifica); err != nil {
+			return nil, nil, err
+		}
+		comunas = append(comunas, c)
+	}
+
+	bRows, err := r.pool.Query(ctx, `SELECT codigo, comuna_codigo, nombre, tipo_oficial FROM barrios ORDER BY codigo`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer bRows.Close()
+
+	var barrios []domain.Barrio
+	for bRows.Next() {
+		var b domain.Barrio
+		if err := bRows.Scan(&b.Codigo, &b.ComunaCodigo, &b.Nombre, &b.TipoOficial); err != nil {
+			return nil, nil, err
+		}
+		barrios = append(barrios, b)
+	}
+	return comunas, barrios, nil
+}
+
+func (r *Repository) ValidateTerritory(ctx context.Context, comunaCodigo string, barrioCodigo *string) error {
+	var exists bool
+	if err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM comunas_corregimientos WHERE codigo = $1)`, comunaCodigo).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return fmt.Errorf("%w: comuna o corregimiento '%s' no existe en catálogo", domain.ErrInvalidTerritory, comunaCodigo)
+	}
+
+	var barrioCount int
+	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM barrios WHERE comuna_codigo = $1`, comunaCodigo).Scan(&barrioCount); err != nil {
+		return err
+	}
+
+	if barrioCount == 0 {
+		if barrioCodigo != nil && *barrioCodigo != "" {
+			return fmt.Errorf("%w: este territorio corregimental no tiene barrios oficiales asignables", domain.ErrInvalidTerritory)
+		}
+		return nil
+	}
+
+	if barrioCodigo == nil || *barrioCodigo == "" {
+		return fmt.Errorf("%w: debes seleccionar un barrio oficial de la comuna", domain.ErrInvalidTerritory)
+	}
+
+	var validBarrio bool
+	if err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM barrios WHERE codigo = $1 AND comuna_codigo = $2)`, *barrioCodigo, comunaCodigo).Scan(&validBarrio); err != nil {
+		return err
+	}
+	if !validBarrio {
+		return fmt.Errorf("%w: el barrio '%s' no corresponde a '%s'", domain.ErrInvalidTerritory, *barrioCodigo, comunaCodigo)
+	}
+	return nil
+}
+
+func (r *Repository) FindByEmail(ctx context.Context, email string) (*domain.User, error) {
+	var u domain.User
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, email, nombre, password_hash, rol_codigo, activo, creado_en
+		FROM usuarios
+		WHERE LOWER(email) = LOWER($1)
+	`, email).Scan(&u.ID, &u.Email, &u.Nombre, &u.PasswordHash, &u.Rol, &u.Activo, &u.CreadoEn)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, err
+	}
+	return &u, nil
+}
+
+func (r *Repository) FindByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
+	var u domain.User
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, email, nombre, password_hash, rol_codigo, activo, creado_en
+		FROM usuarios
+		WHERE id = $1
+	`, id).Scan(&u.ID, &u.Email, &u.Nombre, &u.PasswordHash, &u.Rol, &u.Activo, &u.CreadoEn)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, err
+	}
+	return &u, nil
+}
+
+func (r *Repository) ListPublic(ctx context.Context, filter domain.EstablishmentFilter) ([]domain.Establecimiento, int, error) {
+	clauses := []string{"e.estado = 'activo'"}
+	args := []any{}
+	idx := 1
+
+	if filter.Query != "" {
+		clauses = append(clauses, fmt.Sprintf("(e.nombre ILIKE $%d OR e.codigo ILIKE $%d)", idx, idx))
+		args = append(args, "%"+filter.Query+"%")
+		idx++
+	}
+	if filter.ComunaCodigo != "" {
+		clauses = append(clauses, fmt.Sprintf("e.comuna_codigo = $%d", idx))
+		args = append(args, filter.ComunaCodigo)
+		idx++
+	}
+	if filter.BarrioCodigo != "" {
+		clauses = append(clauses, fmt.Sprintf("e.barrio_codigo = $%d", idx))
+		args = append(args, filter.BarrioCodigo)
+		idx++
+	}
+	if filter.BBox != nil {
+		clauses = append(clauses, fmt.Sprintf("e.ubicacion && ST_MakeEnvelope($%d, $%d, $%d, $%d, 4326)", idx, idx+1, idx+2, idx+3))
+		args = append(args, filter.BBox[0], filter.BBox[1], filter.BBox[2], filter.BBox[3])
+		idx += 4
+	}
+
+	whereSQL := strings.Join(clauses, " AND ")
+
+	var total int
+	if err := r.pool.QueryRow(ctx, "SELECT COUNT(*) FROM establecimientos e WHERE "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 || limit > 2000 {
+		limit = 500
+	}
+	querySQL := fmt.Sprintf(`
+		SELECT
+			e.id, e.codigo, e.nombre,
+			e.comuna_codigo, c.nombre,
+			e.barrio_codigo, b.nombre,
+			ST_X(e.ubicacion), ST_Y(e.ubicacion), e.precision_gps,
+			e.fecha_captura, e.fecha_sincronizacion, e.estado,
+			af.id, am.id
+		FROM establecimientos e
+		JOIN comunas_corregimientos c ON c.codigo = e.comuna_codigo
+		LEFT JOIN barrios b ON b.codigo = e.barrio_codigo
+		LEFT JOIN archivos af ON af.establecimiento_id = e.id AND af.tipo = 'fotografia'
+		LEFT JOIN archivos am ON am.establecimiento_id = e.id AND am.tipo = 'miniatura'
+		WHERE %s
+		ORDER BY e.codigo ASC
+		LIMIT $%d OFFSET $%d
+	`, whereSQL, idx, idx+1)
+	args = append(args, limit, filter.Offset)
+
+	rows, err := r.pool.Query(ctx, querySQL, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var out []domain.Establecimiento
+	for rows.Next() {
+		var e domain.Establecimiento
+		if err := rows.Scan(
+			&e.ID, &e.Codigo, &e.Nombre,
+			&e.ComunaCodigo, &e.ComunaNombre,
+			&e.BarrioCodigo, &e.BarrioNombre,
+			&e.Longitud, &e.Latitud, &e.PrecisionGPS,
+			&e.FechaCaptura, &e.FechaSincronizacion, &e.Estado,
+			&e.FotografiaArchivoID, &e.MiniaturaArchivoID,
+		); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, e)
+	}
+	return out, total, nil
+}
+
+func (r *Repository) GetPublicByID(ctx context.Context, id uuid.UUID) (*domain.Establecimiento, error) {
+	var e domain.Establecimiento
+	err := r.pool.QueryRow(ctx, `
+		SELECT
+			e.id, e.codigo, e.nombre,
+			e.comuna_codigo, c.nombre,
+			e.barrio_codigo, b.nombre,
+			ST_X(e.ubicacion), ST_Y(e.ubicacion), e.precision_gps,
+			e.fecha_captura, e.fecha_sincronizacion, e.estado,
+			af.id, am.id
+		FROM establecimientos e
+		JOIN comunas_corregimientos c ON c.codigo = e.comuna_codigo
+		LEFT JOIN barrios b ON b.codigo = e.barrio_codigo
+		LEFT JOIN archivos af ON af.establecimiento_id = e.id AND af.tipo = 'fotografia'
+		LEFT JOIN archivos am ON am.establecimiento_id = e.id AND am.tipo = 'miniatura'
+		WHERE e.id = $1 AND e.estado = 'activo'
+	`, id).Scan(
+		&e.ID, &e.Codigo, &e.Nombre,
+		&e.ComunaCodigo, &e.ComunaNombre,
+		&e.BarrioCodigo, &e.BarrioNombre,
+		&e.Longitud, &e.Latitud, &e.PrecisionGPS,
+		&e.FechaCaptura, &e.FechaSincronizacion, &e.Estado,
+		&e.FotografiaArchivoID, &e.MiniaturaArchivoID,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, err
+	}
+	return &e, nil
+}
+
+func (r *Repository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Establecimiento, error) {
+	var e domain.Establecimiento
+	err := r.pool.QueryRow(ctx, `
+		SELECT
+			e.id, e.codigo, e.nombre, e.responsable,
+			e.comuna_codigo, c.nombre,
+			e.barrio_codigo, b.nombre,
+			ST_X(e.ubicacion), ST_Y(e.ubicacion), e.precision_gps,
+			e.fecha_captura, e.fecha_sincronizacion, e.actualizado_en, e.estado,
+			e.arcgis_object_id, e.arcgis_global_id,
+			af.id, am.id, asig.id
+		FROM establecimientos e
+		JOIN comunas_corregimientos c ON c.codigo = e.comuna_codigo
+		LEFT JOIN barrios b ON b.codigo = e.barrio_codigo
+		LEFT JOIN archivos af ON af.establecimiento_id = e.id AND af.tipo = 'fotografia'
+		LEFT JOIN archivos am ON am.establecimiento_id = e.id AND am.tipo = 'miniatura'
+		LEFT JOIN archivos asig ON asig.establecimiento_id = e.id AND asig.tipo = 'firma'
+		WHERE e.id = $1
+	`, id).Scan(
+		&e.ID, &e.Codigo, &e.Nombre, &e.Responsable,
+		&e.ComunaCodigo, &e.ComunaNombre,
+		&e.BarrioCodigo, &e.BarrioNombre,
+		&e.Longitud, &e.Latitud, &e.PrecisionGPS,
+		&e.FechaCaptura, &e.FechaSincronizacion, &e.ActualizadoEn, &e.Estado,
+		&e.ArcGISObjectID, &e.ArcGISGlobalID,
+		&e.FotografiaArchivoID, &e.MiniaturaArchivoID, &e.FirmaArchivoID,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, err
+	}
+	return &e, nil
+}
+
+func (r *Repository) UpsertSyncStaging(ctx context.Context, payload domain.SyncStagingPayload, actorID *uuid.UUID) (*domain.SyncStagingRecord, error) {
+	payloadJSON, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	hashesJSON, err := json.Marshal(payload.ExpectedFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	var uploadedRaw []byte
+	err = r.pool.QueryRow(ctx, `
+		INSERT INTO sync_staging (establecimiento_id, payload, expected_hashes, creado_por, actualizado_en)
+		VALUES ($1, $2::jsonb, $3::jsonb, $4, NOW())
+		ON CONFLICT (establecimiento_id) DO UPDATE SET
+			payload = EXCLUDED.payload,
+			expected_hashes = EXCLUDED.expected_hashes,
+			actualizado_en = NOW()
+		RETURNING uploaded_files
+	`, payload.EstablecimientoID, payloadJSON, hashesJSON, actorID).Scan(&uploadedRaw)
+	if err != nil {
+		return nil, err
+	}
+
+	uploaded := make(map[string]domain.StagedFileInfo)
+	if len(uploadedRaw) > 0 {
+		_ = json.Unmarshal(uploadedRaw, &uploaded)
+	}
+	return &domain.SyncStagingRecord{
+		EstablecimientoID: payload.EstablecimientoID,
+		Payload:           payload,
+		UploadedFiles:     uploaded,
+		CreadoPor:         actorID,
+	}, nil
+}
+
+func (r *Repository) RecordStagedFile(ctx context.Context, establecimientoID uuid.UUID, info domain.StagedFileInfo) (*domain.SyncStagingRecord, error) {
+	patchMap := map[string]domain.StagedFileInfo{info.Tipo: info}
+	patchJSON, err := json.Marshal(patchMap)
+	if err != nil {
+		return nil, err
+	}
+
+	var payloadRaw, uploadedRaw []byte
+	err = r.pool.QueryRow(ctx, `
+		UPDATE sync_staging
+		SET uploaded_files = uploaded_files || $2::jsonb,
+		    actualizado_en = NOW()
+		WHERE establecimiento_id = $1
+		RETURNING payload, uploaded_files
+	`, establecimientoID, patchJSON).Scan(&payloadRaw, &uploadedRaw)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("%w: debes registrar primero los metadatos en staging", domain.ErrNotFound)
+		}
+		return nil, err
+	}
+
+	var payload domain.SyncStagingPayload
+	_ = json.Unmarshal(payloadRaw, &payload)
+	uploaded := make(map[string]domain.StagedFileInfo)
+	_ = json.Unmarshal(uploadedRaw, &uploaded)
+	return &domain.SyncStagingRecord{
+		EstablecimientoID: establecimientoID,
+		Payload:           payload,
+		UploadedFiles:     uploaded,
+	}, nil
+}
+
+func (r *Repository) CommitStagedEstablishment(ctx context.Context, establecimientoID uuid.UUID, actorID *uuid.UUID) (*domain.Establecimiento, bool, error) {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Serialize concurrent commits/retries for the exact same UUID
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, establecimientoID.String()); err != nil {
+		return nil, false, err
+	}
+
+	// Idempotency check inside the locked transaction
+	var existingCode string
+	err = tx.QueryRow(ctx, `SELECT codigo FROM establecimientos WHERE id = $1`, establecimientoID).Scan(&existingCode)
+	if err == nil {
+		_ = tx.Commit(ctx)
+		est, getErr := r.GetByID(ctx, establecimientoID)
+		return est, true, getErr
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, err
+	}
+
+	var payloadRaw, uploadedRaw []byte
+	var stagedActor *uuid.UUID
+	err = tx.QueryRow(ctx, `
+		SELECT payload, uploaded_files, creado_por
+		FROM sync_staging
+		WHERE establecimiento_id = $1
+	`, establecimientoID).Scan(&payloadRaw, &uploadedRaw, &stagedActor)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, false, domain.ErrNotFound
+		}
+		return nil, false, err
+	}
+
+	var payload domain.SyncStagingPayload
+	if err := json.Unmarshal(payloadRaw, &payload); err != nil {
+		return nil, false, err
+	}
+	uploaded := make(map[string]domain.StagedFileInfo)
+	if err := json.Unmarshal(uploadedRaw, &uploaded); err != nil {
+		return nil, false, err
+	}
+
+	foto, okFoto := uploaded[domain.TipoFotografia]
+	mini, okMini := uploaded[domain.TipoMiniatura]
+	firma, okFirma := uploaded[domain.TipoFirma]
+	if !okFoto || !okMini || !okFirma {
+		return nil, false, domain.ErrIncompleteUpload
+	}
+	if !strings.EqualFold(foto.Checksum, payload.ExpectedFiles.FotografiaSHA256) ||
+		!strings.EqualFold(mini.Checksum, payload.ExpectedFiles.MiniaturaSHA256) ||
+		!strings.EqualFold(firma.Checksum, payload.ExpectedFiles.FirmaSHA256) {
+		return nil, false, domain.ErrChecksumMismatch
+	}
+
+	// Atomic transactional consecutive allocation [1001..9999]
+	var nextNum int
+	err = tx.QueryRow(ctx, `
+		UPDATE secuencia_codigos
+		SET ultimo_valor = ultimo_valor + 1
+		WHERE nombre = 'establecimiento_codigo' AND ultimo_valor < 9999
+		RETURNING ultimo_valor
+	`).Scan(&nextNum)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, false, domain.ErrCodeRangeExhausted
+		}
+		return nil, false, err
+	}
+	codigo := fmt.Sprintf("%04d", nextNum)
+
+	effectiveActor := actorID
+	if effectiveActor == nil {
+		effectiveActor = stagedActor
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO establecimientos (
+			id, codigo, nombre, responsable, comuna_codigo, barrio_codigo,
+			ubicacion, precision_gps, fecha_captura, fecha_sincronizacion,
+			creado_por, actualizado_en, estado
+		) VALUES (
+			$1, $2, $3, $4, $5, $6,
+			ST_SetSRID(ST_MakePoint($7, $8), 4326), $9, $10, NOW(),
+			$11, NOW(), 'activo'
+		)
+	`,
+		establecimientoID, codigo, payload.Nombre, payload.Responsable, payload.ComunaCodigo, payload.BarrioCodigo,
+		payload.Longitud, payload.Latitud, payload.PrecisionGPS, payload.FechaCaptura,
+		effectiveActor,
+	)
+	if err != nil {
+		return nil, false, err
+	}
+
+	insertFile := func(info domain.StagedFileInfo, esPrivado bool) (uuid.UUID, error) {
+		var fid uuid.UUID
+		err := tx.QueryRow(ctx, `
+			INSERT INTO archivos (establecimiento_id, tipo, storage_key, mime_type, tamano, checksum, es_privado)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			RETURNING id
+		`, establecimientoID, info.Tipo, info.StorageKey, info.MimeType, info.Tamano, info.Checksum, esPrivado).Scan(&fid)
+		return fid, err
+	}
+
+	if _, err := insertFile(foto, false); err != nil {
+		return nil, false, err
+	}
+	if _, err := insertFile(mini, false); err != nil {
+		return nil, false, err
+	}
+	firmaID, err := insertFile(firma, true)
+	if err != nil {
+		return nil, false, err
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO consentimientos (
+			establecimiento_id, nombre_firmante, aceptado, version_terminos,
+			hash_contenido, firma_archivo_id, fecha_aceptacion
+		) VALUES ($1, $2, $3, $4, $5, $6, $7)
+	`,
+		establecimientoID, payload.Responsable, payload.Consentimiento.Aceptado,
+		payload.Consentimiento.VersionTerminos, payload.Consentimiento.HashContenido,
+		firmaID, payload.Consentimiento.FechaAceptacion,
+	)
+	if err != nil {
+		return nil, false, err
+	}
+
+	auditPayload, _ := json.Marshal(map[string]any{
+		"codigo":        codigo,
+		"nombre":        payload.Nombre,
+		"comuna_codigo": payload.ComunaCodigo,
+		"barrio_codigo": payload.BarrioCodigo,
+	})
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO auditoria (establecimiento_id, usuario_id, accion, detalle_nuevo)
+		VALUES ($1, $2, 'CREACION_SINCRONIZACION', $3::jsonb)
+	`, establecimientoID, effectiveActor, auditPayload); err != nil {
+		return nil, false, err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO trabajos_sincronizacion (establecimiento_id, destino, estado)
+		VALUES ($1, 'arcgis_online', 'pendiente')
+	`, establecimientoID); err != nil {
+		return nil, false, err
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM sync_staging WHERE establecimiento_id = $1`, establecimientoID); err != nil {
+		return nil, false, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, false, err
+	}
+
+	est, err := r.GetByID(ctx, establecimientoID)
+	return est, false, err
+}
+
+func (r *Repository) GetFileByID(ctx context.Context, archivoID uuid.UUID) (*domain.Archivo, error) {
+	var a domain.Archivo
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, establecimiento_id, tipo, storage_key, mime_type, tamano, checksum, es_privado, fecha_creacion
+		FROM archivos
+		WHERE id = $1
+	`, archivoID).Scan(
+		&a.ID, &a.EstablecimientoID, &a.Tipo, &a.StorageKey, &a.MimeType, &a.Tamano, &a.Checksum, &a.EsPrivado, &a.FechaCreacion,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, err
+	}
+	return &a, nil
+}
+
+func (r *Repository) ListAdmin(ctx context.Context, filter domain.EstablishmentFilter) ([]domain.AdminEstablecimiento, int, error) {
+	clauses := []string{"1=1"}
+	args := []any{}
+	idx := 1
+
+	if filter.Query != "" {
+		clauses = append(clauses, fmt.Sprintf("(e.nombre ILIKE $%d OR e.codigo ILIKE $%d OR e.responsable ILIKE $%d)", idx, idx, idx))
+		args = append(args, "%"+filter.Query+"%")
+		idx++
+	}
+	if filter.ComunaCodigo != "" {
+		clauses = append(clauses, fmt.Sprintf("e.comuna_codigo = $%d", idx))
+		args = append(args, filter.ComunaCodigo)
+		idx++
+	}
+	if filter.BarrioCodigo != "" {
+		clauses = append(clauses, fmt.Sprintf("e.barrio_codigo = $%d", idx))
+		args = append(args, filter.BarrioCodigo)
+		idx++
+	}
+	if filter.Estado != "" {
+		clauses = append(clauses, fmt.Sprintf("e.estado = $%d", idx))
+		args = append(args, filter.Estado)
+		idx++
+	}
+
+	whereSQL := strings.Join(clauses, " AND ")
+	var total int
+	if err := r.pool.QueryRow(ctx, "SELECT COUNT(*) FROM establecimientos e WHERE "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 || limit > 1000 {
+		limit = 200
+	}
+	querySQL := fmt.Sprintf(`
+		SELECT
+			e.id, e.codigo, e.nombre, e.responsable,
+			e.comuna_codigo, c.nombre,
+			e.barrio_codigo, b.nombre,
+			ST_X(e.ubicacion), ST_Y(e.ubicacion), e.precision_gps,
+			e.fecha_captura, e.fecha_sincronizacion, e.actualizado_en, e.estado,
+			e.arcgis_object_id, e.arcgis_global_id,
+			af.id, am.id,
+			co.id, co.nombre_firmante, co.aceptado, co.version_terminos, co.hash_contenido, co.firma_archivo_id, co.fecha_aceptacion
+		FROM establecimientos e
+		JOIN comunas_corregimientos c ON c.codigo = e.comuna_codigo
+		LEFT JOIN barrios b ON b.codigo = e.barrio_codigo
+		LEFT JOIN archivos af ON af.establecimiento_id = e.id AND af.tipo = 'fotografia'
+		LEFT JOIN archivos am ON am.establecimiento_id = e.id AND am.tipo = 'miniatura'
+		LEFT JOIN consentimientos co ON co.establecimiento_id = e.id
+		WHERE %s
+		ORDER BY e.codigo DESC
+		LIMIT $%d OFFSET $%d
+	`, whereSQL, idx, idx+1)
+	args = append(args, limit, filter.Offset)
+
+	rows, err := r.pool.Query(ctx, querySQL, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var out []domain.AdminEstablecimiento
+	for rows.Next() {
+		var item domain.AdminEstablecimiento
+		var fotoID, miniID *uuid.UUID
+		var coID, firmaID *uuid.UUID
+		var coNombre, coVersion, coHash *string
+		var coAceptado *bool
+		var coFecha *time.Time
+
+		if err := rows.Scan(
+			&item.ID, &item.Codigo, &item.Nombre, &item.Responsable,
+			&item.ComunaCodigo, &item.ComunaNombre,
+			&item.BarrioCodigo, &item.BarrioNombre,
+			&item.Longitud, &item.Latitud, &item.PrecisionGPS,
+			&item.FechaCaptura, &item.FechaSincronizacion, &item.ActualizadoEn, &item.Estado,
+			&item.ArcGISObjectID, &item.ArcGISGlobalID,
+			&fotoID, &miniID,
+			&coID, &coNombre, &coAceptado, &coVersion, &coHash, &firmaID, &coFecha,
+		); err != nil {
+			return nil, 0, err
+		}
+		if fotoID != nil {
+			u := fmt.Sprintf("/api/v1/files/public/%s", fotoID.String())
+			item.FotografiaURL = &u
+		}
+		if miniID != nil {
+			u := fmt.Sprintf("/api/v1/files/public/%s", miniID.String())
+			item.MiniaturaURL = &u
+		}
+		if coID != nil && firmaID != nil && coNombre != nil && coVersion != nil && coHash != nil && coAceptado != nil {
+			c := domain.Consentimiento{
+				ID:                *coID,
+				EstablecimientoID: item.ID,
+				NombreFirmante:    *coNombre,
+				Aceptado:          *coAceptado,
+				VersionTerminos:   *coVersion,
+				HashContenido:     *coHash,
+				FirmaArchivoID:    *firmaID,
+			}
+			if coFecha != nil {
+				c.FechaAceptacion = *coFecha
+			}
+			item.Consentimiento = &c
+		}
+		out = append(out, item)
+	}
+	return out, total, nil
+}
