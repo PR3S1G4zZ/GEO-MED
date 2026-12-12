@@ -1,0 +1,239 @@
+import type {
+  AdminEstablishment,
+  AdminMetrics,
+  AuditEntry,
+  PublicEstablishment,
+  SyncJob,
+  UserProfile,
+} from '../types/establishment';
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function requestJSON<T>(
+  path: string,
+  options: RequestInit & { token?: string } = {}
+): Promise<T> {
+  const { token, headers, ...rest } = options;
+  const mergedHeaders = new Headers(headers);
+  if (!(rest.body instanceof FormData) && !mergedHeaders.has('Content-Type')) {
+    mergedHeaders.set('Content-Type', 'application/json');
+  }
+  if (token) {
+    mergedHeaders.set('Authorization', `Bearer ${token}`);
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...rest,
+    headers: mergedHeaders,
+  });
+
+  if (!res.ok) {
+    let message = `Error HTTP ${res.status}`;
+    let code: string | undefined;
+    try {
+      const errBody = (await res.json()) as { error?: string; code?: string };
+      if (errBody.error) message = errBody.error;
+      if (errBody.code) code = errBody.code;
+    } catch {
+      // ignore non-json error bodies
+    }
+    throw new ApiError(message, res.status, code);
+  }
+
+  return (await res.json()) as T;
+}
+
+export function resolveApiAssetUrl(pathOrUrl: string | null | undefined, token?: string): string | null {
+  if (!pathOrUrl) return null;
+  if (pathOrUrl.startsWith('data:') || pathOrUrl.startsWith('blob:') || pathOrUrl.startsWith('http')) {
+    return pathOrUrl;
+  }
+  const base = API_BASE.replace(/\/api\/v1$/, '');
+  const full = `${base}${pathOrUrl}`;
+  if (token && pathOrUrl.includes('/files/private/')) {
+    const sep = full.includes('?') ? '&' : '?';
+    return `${full}${sep}token=${encodeURIComponent(token)}`;
+  }
+  return full;
+}
+
+export const apiClient = {
+  async login(email: string, password: string): Promise<{ token: string; user: UserProfile }> {
+    return requestJSON('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+  },
+
+  async fetchPublicEstablishments(params?: {
+    q?: string;
+    comuna?: string;
+    barrio?: string;
+  }): Promise<{ items: PublicEstablishment[]; total: number }> {
+    const search = new URLSearchParams();
+    if (params?.q) search.set('q', params.q);
+    if (params?.comuna) search.set('comuna', params.comuna);
+    if (params?.barrio) search.set('barrio', params.barrio);
+    const qs = search.toString() ? `?${search.toString()}` : '';
+    const data = await requestJSON<{ items: Array<Omit<PublicEstablishment, 'sync_state'>>; total: number }>(
+      `/establishments${qs}`
+    );
+    return {
+      total: data.total,
+      items: data.items.map((item) => ({
+        ...item,
+        fotografia_url: resolveApiAssetUrl(item.fotografia_url),
+        miniatura_url: resolveApiAssetUrl(item.miniatura_url),
+        sync_state: 'synced',
+      })),
+    };
+  },
+
+  async fetchCurrentConsentTerms(): Promise<{ version: string; text: string; hash_contenido: string; is_provisional: boolean }> {
+    return requestJSON('/catalogs/consent-terms/current');
+  },
+
+  async upsertStaging(
+    id: string,
+    payload: unknown,
+    token: string
+  ): Promise<{ already_synced: boolean; codigo?: string; missing_files?: string[] }> {
+    return requestJSON(`/sync/establishments/${id}/staging`, {
+      method: 'PUT',
+      token,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async uploadStagedFile(
+    id: string,
+    tipo: 'fotografia' | 'miniatura' | 'firma',
+    blob: Blob,
+    sha256: string,
+    token: string
+  ): Promise<{ tipo: string; checksum: string }> {
+    const form = new FormData();
+    const ext = blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg';
+    form.append('file', blob, `${tipo}.${ext}`);
+    return requestJSON(`/sync/establishments/${id}/files/${tipo}`, {
+      method: 'PUT',
+      token,
+      headers: { 'X-File-SHA256': sha256 },
+      body: form,
+    });
+  },
+
+  async commitStagedEstablishment(
+    id: string,
+    token: string
+  ): Promise<{ establishment: PublicEstablishment; idempotent: boolean }> {
+    const res = await requestJSON<{ establishment: PublicEstablishment; idempotent: boolean }>(
+      `/sync/establishments/${id}/commit`,
+      {
+        method: 'POST',
+        token,
+      }
+    );
+    return {
+      ...res,
+      establishment: {
+        ...res.establishment,
+        fotografia_url: resolveApiAssetUrl(res.establishment.fotografia_url),
+        miniatura_url: resolveApiAssetUrl(res.establishment.miniatura_url),
+        sync_state: 'synced',
+      },
+    };
+  },
+
+  async fetchAdminMetrics(token: string): Promise<AdminMetrics> {
+    return requestJSON('/admin/metrics', { token });
+  },
+
+  async fetchAdminEstablishments(
+    token: string,
+    params?: { q?: string; comuna?: string; barrio?: string; estado?: string }
+  ): Promise<{ items: AdminEstablishment[]; total: number }> {
+    const search = new URLSearchParams();
+    if (params?.q) search.set('q', params.q);
+    if (params?.comuna) search.set('comuna', params.comuna);
+    if (params?.barrio) search.set('barrio', params.barrio);
+    if (params?.estado) search.set('estado', params.estado);
+    const qs = search.toString() ? `?${search.toString()}` : '';
+    return requestJSON(`/admin/establishments${qs}`, { token });
+  },
+
+  async fetchAdminDetail(
+    id: string,
+    token: string
+  ): Promise<{ establishment: AdminEstablishment; audit: AuditEntry[] }> {
+    return requestJSON(`/admin/establishments/${id}`, { token });
+  },
+
+  async updateAdminEstablishment(
+    id: string,
+    patch: {
+      nombre?: string;
+      responsable?: string;
+      comuna_codigo?: string;
+      barrio_codigo?: string | null;
+      estado?: 'activo' | 'inactivo';
+    },
+    token: string
+  ): Promise<AdminEstablishment> {
+    return requestJSON(`/admin/establishments/${id}`, {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify(patch),
+    });
+  },
+
+  async fetchSyncJobs(token: string): Promise<{ items: SyncJob[] }> {
+    return requestJSON('/admin/arcgis/jobs', { token });
+  },
+
+  async retrySyncJob(jobId: string, token: string): Promise<SyncJob> {
+    return requestJSON(`/admin/arcgis/jobs/${jobId}/retry`, {
+      method: 'POST',
+      token,
+    });
+  },
+
+  async exportGeoJSON(token: string, params?: { q?: string; comuna?: string; barrio?: string; estado?: string }): Promise<Blob> {
+    return fetchExportBlob('/admin/export/geojson', token, params);
+  },
+
+  async exportEsriJSON(token: string, params?: { q?: string; comuna?: string; barrio?: string; estado?: string }): Promise<Blob> {
+    return fetchExportBlob('/admin/export/esri-json', token, params);
+  },
+};
+
+async function fetchExportBlob(
+  path: string,
+  token: string,
+  params?: { q?: string; comuna?: string; barrio?: string; estado?: string }
+): Promise<Blob> {
+  const search = new URLSearchParams();
+  if (params?.q) search.set('q', params.q);
+  if (params?.comuna) search.set('comuna', params.comuna);
+  if (params?.barrio) search.set('barrio', params.barrio);
+  if (params?.estado) search.set('estado', params.estado);
+  const qs = search.toString() ? `?${search.toString()}` : '';
+  const res = await fetch(`${API_BASE}${path}${qs}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw new ApiError(`No se pudo exportar (${res.status})`, res.status);
+  }
+  return res.blob();
+}

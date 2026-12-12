@@ -1,0 +1,65 @@
+import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const VIEWPORTS = [
+  { name: 'mobile-390x844', width: 390, height: 844, isMobile: true },
+  { name: 'tablet-768x1024', width: 768, height: 1024, isMobile: false },
+  { name: 'desktop-1440x900', width: 1440, height: 900, isMobile: false },
+  { name: 'desktop-1920x1080', width: 1920, height: 1080, isMobile: false },
+];
+
+const OUT_DIR = path.resolve(
+  'C:/Users/USUARIO/.gemini/antigravity-cli/brain/df7203d2-08d3-450c-9699-1179a2a0a6f8/scratch/ui-reviews/f2'
+);
+
+test.describe('Auditoría visual F2 — Experiencia cartográfica', () => {
+  test.beforeAll(() => {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+  });
+
+  for (const vp of VIEWPORTS) {
+    test(`captura y verifica layout en ${vp.name}`, async ({ page }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+      // Wait for Leaflet map & markers/clusters to render
+      await expect(page.locator('.leaflet-container')).toBeVisible();
+      await page.waitForTimeout(1200);
+
+      // Assert zero horizontal overflow
+      const overflowX = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth
+      );
+      expect(overflowX).toBe(false);
+
+      await page.screenshot({
+        path: path.join(OUT_DIR, `${vp.name}-explore.png`),
+        fullPage: false,
+      });
+
+      // Verify selection opens contextual detail and highlights marker
+      if (vp.isMobile) {
+        // Expand mobile bottom sheet and select an item
+        const expandBtn = page.getByRole('button', { name: /Expandir panel/i });
+        await expandBtn.click();
+        await page.waitForTimeout(350);
+        await page.getByText('Café Mirador El Poblado').first().click();
+        await page.waitForTimeout(700);
+        await expect(page.getByText('Información institucional restringida')).toBeVisible();
+        await page.screenshot({
+          path: path.join(OUT_DIR, `${vp.name}-detail.png`),
+          fullPage: false,
+        });
+      } else {
+        await page.getByText('Café Mirador El Poblado').first().click();
+        await page.waitForTimeout(700);
+        await expect(page.getByText('Información institucional restringida')).toBeVisible();
+        await page.screenshot({
+          path: path.join(OUT_DIR, `${vp.name}-detail.png`),
+          fullPage: false,
+        });
+      }
+    });
+  }
+});

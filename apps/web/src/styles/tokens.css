@@ -1,43 +1,64 @@
 :root {
-  /* Dominant 60% surfaces */
-  --color-bg-canvas: #F6F7F4;
-  --color-bg-surface: #FFFFFF;
-  --color-bg-muted: #EEF1EC;
+  /* RGB channels for Tailwind <alpha-value> modifier support */
+  --rgb-bg-canvas: 246 247 244;
+  --rgb-bg-surface: 255 255 255;
+  --rgb-bg-muted: 238 241 236;
 
-  /* Secondary 30% ink & crisp hairline borders */
-  --color-ink-primary: #111C18;
-  --color-ink-secondary: #44544D;
-  --color-ink-muted: #63736C;
-  --color-border-subtle: #D8DFD8;
-  --color-border-strong: #B8C5BC;
+  --rgb-ink-primary: 17 28 24;
+  --rgb-ink-secondary: 68 84 77;
+  --rgb-ink-muted: 99 115 108;
 
-  /* Accent 10% — strictly reserved for primary CTA, selected pin/row, active tab & focus */
-  --color-accent: #0B5D4B;
-  --color-accent-hover: #084739;
-  --color-accent-soft: #E3F1EC;
+  --rgb-border-subtle: 216 223 216;
+  --rgb-border-strong: 184 197 188;
 
-  /* Semantic operational statuses */
-  --color-status-synced: #156E46;
-  --color-status-synced-bg: #E6F4EC;
-  --color-status-pending: #9A5B00;
-  --color-status-pending-bg: #FEF3DC;
-  --color-status-syncing: #18578A;
-  --color-status-syncing-bg: #E6F0FA;
-  --color-status-error: #B42318;
-  --color-status-error-bg: #FEECEB;
-  --color-status-offline: #3E4C47;
-  --color-status-offline-bg: #E5E9E6;
+  --rgb-accent: 11 93 75;
+  --rgb-accent-hover: 8 71 57;
+  --rgb-accent-soft: 227 241 236;
 
-  /* Shadows — crisp floating cartographic elevation */
+  --rgb-status-synced: 21 110 70;
+  --rgb-status-synced-bg: 230 244 236;
+  --rgb-status-pending: 154 91 0;
+  --rgb-status-pending-bg: 254 243 220;
+  --rgb-status-syncing: 24 87 138;
+  --rgb-status-syncing-bg: 230 240 250;
+  --rgb-status-error: 180 35 24;
+  --rgb-status-error-bg: 254 236 235;
+  --rgb-status-offline: 62 76 71;
+  --rgb-status-offline-bg: 229 233 230;
+
+  /* Semantic CSS custom properties */
+  --color-bg-canvas: rgb(var(--rgb-bg-canvas));
+  --color-bg-surface: rgb(var(--rgb-bg-surface));
+  --color-bg-muted: rgb(var(--rgb-bg-muted));
+
+  --color-ink-primary: rgb(var(--rgb-ink-primary));
+  --color-ink-secondary: rgb(var(--rgb-ink-secondary));
+  --color-ink-muted: rgb(var(--rgb-ink-muted));
+  --color-border-subtle: rgb(var(--rgb-border-subtle));
+  --color-border-strong: rgb(var(--rgb-border-strong));
+
+  --color-accent: rgb(var(--rgb-accent));
+  --color-accent-hover: rgb(var(--rgb-accent-hover));
+  --color-accent-soft: rgb(var(--rgb-accent-soft));
+
+  --color-status-synced: rgb(var(--rgb-status-synced));
+  --color-status-synced-bg: rgb(var(--rgb-status-synced-bg));
+  --color-status-pending: rgb(var(--rgb-status-pending));
+  --color-status-pending-bg: rgb(var(--rgb-status-pending-bg));
+  --color-status-syncing: rgb(var(--rgb-status-syncing));
+  --color-status-syncing-bg: rgb(var(--rgb-status-syncing-bg));
+  --color-status-error: rgb(var(--rgb-status-error));
+  --color-status-error-bg: rgb(var(--rgb-status-error-bg));
+  --color-status-offline: rgb(var(--rgb-status-offline));
+  --color-status-offline-bg: rgb(var(--rgb-status-offline-bg));
+
   --shadow-float: 0 2px 10px rgba(17, 28, 24, 0.12), 0 0 0 1px rgba(17, 28, 24, 0.08);
   --shadow-sheet: 0 -4px 20px rgba(17, 28, 24, 0.14);
 
-  /* Radii & Spacing scale (4px grid) */
   --radius-control: 8px;
   --radius-panel: 12px;
   --radius-pill: 9999px;
 
-  /* iOS Safe Area insets */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
