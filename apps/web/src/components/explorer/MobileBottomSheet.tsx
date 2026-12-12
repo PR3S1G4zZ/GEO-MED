@@ -11,7 +11,7 @@ interface MobileBottomSheetProps {
 }
 
 const SNAP_HEIGHT: Record<MobileSheetSnap, string> = {
-  peek: '138px',
+  peek: '142px',
   half: '52dvh',
   full: '88dvh',
 };

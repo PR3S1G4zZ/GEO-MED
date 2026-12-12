@@ -32,13 +32,20 @@ export function SignaturePad({ onChange, error }: SignaturePadProps) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [showPreview, setShowPreview] = useState(false);
 
-  const setupCanvas = useCallback(() => {
+  const setupCanvas = useCallback((preserveExisting = false) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const width = Math.max(1, Math.round(rect.width || 320));
     const height = 160;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const prevLogicalWidth = Math.round(canvas.width / (canvasScaleRef.current || 1));
+    if (preserveExisting && Math.abs(width - prevLogicalWidth) < 2 && canvasScaleRef.current === dpr) {
+      return;
+    }
+
+    const snapshotUrl =
+      preserveExisting && hasStrokeRef.current ? canvas.toDataURL('image/png') : null;
     canvasScaleRef.current = dpr;
 
     canvas.width = width * dpr;
@@ -52,10 +59,25 @@ export function SignaturePad({ onChange, error }: SignaturePadProps) {
     ctx.lineWidth = 2.4;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+
+    if (snapshotUrl) {
+      const img = new Image();
+      img.onload = () => {
+        ctx.drawImage(img, 0, 0, width, height);
+      };
+      img.src = snapshotUrl;
+    }
   }, []);
 
   useEffect(() => {
-    setupCanvas();
+    setupCanvas(false);
+    const canvas = canvasRef.current;
+    if (!canvas || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      setupCanvas(true);
+    });
+    observer.observe(canvas);
+    return () => observer.disconnect();
   }, [setupCanvas]);
 
   const exportSignature = useCallback(() => {
@@ -124,36 +146,14 @@ export function SignaturePad({ onChange, error }: SignaturePadProps) {
   };
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 text-xs font-semibold text-ink-secondary">
-          <PenLine className="h-3.5 w-3.5 text-accent" />
-          Firma con el dedo, lápiz digital o mouse *
-        </span>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {hasStroke && previewUrl && (
-            <button
-              type="button"
-              onClick={() => setShowPreview((v) => !v)}
-              className="geo-press inline-flex min-h-[44px] items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-ink-secondary hover:bg-muted"
-            >
-              <Eye className="h-3.5 w-3.5" />
-              <span>{showPreview ? 'Editar trazo' : 'Vista previa'}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleClear}
-            className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-ink-secondary hover:bg-muted"
-          >
-            <Eraser className="h-3.5 w-3.5" />
-            <span>Limpiar firma</span>
-          </button>
-        </div>
+    <div className="min-w-0 space-y-2">
+      <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-secondary">
+        <PenLine className="h-3.5 w-3.5 shrink-0 text-accent" />
+        <span>Firma con el dedo, lápiz digital o mouse</span>
       </div>
 
       <div
-        className={`relative overflow-hidden rounded-md border bg-surface ${
+        className={`relative overflow-hidden rounded-lg border bg-surface ${
           error ? 'border-status-error' : 'border-border-strong'
         }`}
       >
@@ -182,6 +182,27 @@ export function SignaturePad({ onChange, error }: SignaturePadProps) {
             Dibuja tu firma aquí
           </div>
         )}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {hasStroke && previewUrl && (
+          <button
+            type="button"
+            onClick={() => setShowPreview((v) => !v)}
+            className="geo-press inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 text-xs font-semibold text-ink-primary hover:bg-muted"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            <span>{showPreview ? 'Editar trazo' : 'Vista previa'}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={handleClear}
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-3 text-xs font-semibold text-ink-secondary hover:bg-muted hover:text-ink-primary"
+        >
+          <Eraser className="h-3.5 w-3.5" />
+          <span>Limpiar firma</span>
+        </button>
       </div>
 
       <p className="text-xs leading-relaxed text-ink-muted">

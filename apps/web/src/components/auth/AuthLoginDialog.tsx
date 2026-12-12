@@ -40,7 +40,7 @@ export function AuthLoginDialog({ open, onOpenChange }: AuthLoginDialogProps) {
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[1550] bg-ink-primary/45" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[1560] w-[calc(100%-24px)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-5 shadow-float">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[1560] max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-float">
           <div className="flex items-center justify-between border-b border-border-subtle pb-3">
             <div>
               <Dialog.Title className="text-xl font-semibold tracking-tight text-ink-primary">

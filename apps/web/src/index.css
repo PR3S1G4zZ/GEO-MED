@@ -55,9 +55,27 @@
 
 @media (max-width: 767px) {
   .leaflet-bottom.leaflet-right {
-    bottom: calc(140px + env(safe-area-inset-bottom, 0px));
-    right: 64px;
+    bottom: calc(146px + env(safe-area-inset-bottom, 0px));
+    left: 8px;
+    right: 138px;
+    display: flex;
+    justify-content: flex-start;
   }
+
+  .leaflet-bottom.leaflet-right .leaflet-control-attribution {
+    margin: 0;
+    max-width: 100%;
+    font-size: 10px;
+    line-height: 1.25;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.86);
+  }
+}
+
+/* Keep Radix popper wrappers (Select dropdowns inside Dialogs) above modal headers/footers */
+[data-radix-popper-content-wrapper] {
+  z-index: 2000 !important;
 }
 
 .geo-marker-divicon {

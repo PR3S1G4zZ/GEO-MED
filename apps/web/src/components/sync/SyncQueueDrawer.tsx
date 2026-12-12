@@ -61,7 +61,10 @@ export function SyncQueueDrawer({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/40" />
         <Dialog.Content className="fixed inset-y-0 right-0 z-[1520] flex w-full max-w-md flex-col border-l border-border-subtle bg-surface shadow-float">
-          <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
+          <div
+            className="flex items-center justify-between gap-2 border-b border-border-subtle px-5 py-4"
+            style={{ paddingTop: 'max(16px, var(--safe-top))' }}
+          >
             <div>
               <Dialog.Title className="text-xl font-semibold tracking-tight text-ink-primary">
                 Registros locales
@@ -81,10 +84,13 @@ export function SyncQueueDrawer({
             </Dialog.Close>
           </div>
 
-          <div className="flex-1 space-y-4 overflow-y-auto p-4">
+          <div
+            className="flex-1 space-y-4 overflow-y-auto p-4"
+            style={{ paddingBottom: 'max(16px, var(--safe-bottom))' }}
+          >
             {/* Sync Action & Auth Guard */}
             <div className="space-y-3 border-b border-border-subtle pb-4">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-ink-primary">
                   {pendingOrFailed.length} por sincronizar
                 </span>

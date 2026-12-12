@@ -143,7 +143,10 @@ export function AdminDetailDrawer({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[1550] bg-ink-primary/40" />
         <Dialog.Content className="fixed inset-y-0 right-0 z-[1570] flex w-full max-w-xl flex-col border-l border-border-subtle bg-surface shadow-float">
-          <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
+          <div
+            className="flex items-center justify-between gap-2 border-b border-border-subtle px-5 py-4"
+            style={{ paddingTop: 'max(16px, var(--safe-top))' }}
+          >
             <div>
               <Dialog.Title className="text-xl font-semibold tracking-tight text-ink-primary">
                 {detail ? `${detail.codigo} · ${detail.nombre}` : 'Detalle administrativo'}
@@ -163,7 +166,10 @@ export function AdminDetailDrawer({
             </Dialog.Close>
           </div>
 
-          <div className="flex-1 space-y-5 overflow-y-auto p-5">
+          <div
+            className="flex-1 space-y-5 overflow-y-auto p-5"
+            style={{ paddingBottom: 'max(20px, var(--safe-bottom))' }}
+          >
             {loading && <p className="text-sm text-ink-secondary">Cargando evidencias e historial...</p>}
             {error && (
               <p role="alert" className="rounded-xl bg-status-error-bg p-3 text-xs font-semibold text-status-error">
@@ -243,7 +249,7 @@ export function AdminDetailDrawer({
                       value={editNombre}
                       onChange={(e) => setEditNombre(e.target.value)}
                       required
-                      className="min-h-[40px] w-full rounded-lg border border-border-strong bg-surface px-3 text-sm"
+                      className="min-h-[40px] w-full rounded-lg border border-border-strong bg-surface px-3 text-base md:text-sm"
                     />
                   </div>
 
@@ -256,12 +262,12 @@ export function AdminDetailDrawer({
                       value={editResponsable}
                       onChange={(e) => setEditResponsable(e.target.value)}
                       required
-                      className="min-h-[40px] w-full rounded-lg border border-border-strong bg-surface px-3 text-sm"
+                      className="min-h-[40px] w-full rounded-lg border border-border-strong bg-surface px-3 text-base md:text-sm"
                     />
                   </div>
 
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <div>
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <div className="min-w-0">
                       <label className="mb-1 block text-xs font-semibold text-ink-secondary">
                         Comuna / Corregimiento
                       </label>
@@ -272,15 +278,22 @@ export function AdminDetailDrawer({
                           setEditBarrio(null);
                         }}
                       >
-                        <Select.Trigger className="flex min-h-[40px] w-full items-center justify-between rounded-lg border border-border-strong bg-surface px-3 text-left text-sm">
-                          <Select.Value />
+                        <Select.Trigger className="flex min-h-[40px] w-full items-center justify-between gap-2 overflow-hidden rounded-lg border border-border-strong bg-surface px-3 text-left text-sm">
+                          <span className="min-w-0 truncate">
+                            <Select.Value />
+                          </span>
                           <Select.Icon>
-                            <ChevronDown className="h-4 w-4 text-ink-secondary" />
+                            <ChevronDown className="h-4 w-4 shrink-0 text-ink-secondary" />
                           </Select.Icon>
                         </Select.Trigger>
                         <Select.Portal>
-                          <Select.Content className="z-[2100] max-h-60 overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-float">
-                            <Select.Viewport className="p-1">
+                          <Select.Content
+                            position="popper"
+                            sideOffset={4}
+                            collisionPadding={16}
+                            className="z-[2100] flex max-h-[min(15rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-float"
+                          >
+                            <Select.Viewport className="min-h-0 flex-1 overflow-y-auto p-1">
                               {COMUNAS_CORREGIMIENTOS.map((c) => (
                                 <Select.Item
                                   key={c.codigo}
@@ -303,7 +316,7 @@ export function AdminDetailDrawer({
                       </Select.Root>
                     </div>
 
-                    <div>
+                    <div className="min-w-0">
                       <label className="mb-1 block text-xs font-semibold text-ink-secondary">
                         Barrio
                       </label>
@@ -312,21 +325,28 @@ export function AdminDetailDrawer({
                         disabled={isCorregimientoSinBarrios}
                         onValueChange={(v) => setEditBarrio(v || null)}
                       >
-                        <Select.Trigger className="flex min-h-[40px] w-full items-center justify-between rounded-lg border border-border-strong bg-surface px-3 text-left text-sm disabled:bg-muted">
-                          <Select.Value
-                            placeholder={
-                              isCorregimientoSinBarrios
-                                ? 'Sin barrio oficial'
-                                : 'Selecciona barrio...'
-                            }
-                          />
+                        <Select.Trigger className="flex min-h-[40px] w-full items-center justify-between gap-2 overflow-hidden rounded-lg border border-border-strong bg-surface px-3 text-left text-sm disabled:bg-muted">
+                          <span className="min-w-0 truncate">
+                            <Select.Value
+                              placeholder={
+                                isCorregimientoSinBarrios
+                                  ? 'Sin barrio oficial'
+                                  : 'Selecciona barrio...'
+                              }
+                            />
+                          </span>
                           <Select.Icon>
-                            <ChevronDown className="h-4 w-4 text-ink-secondary" />
+                            <ChevronDown className="h-4 w-4 shrink-0 text-ink-secondary" />
                           </Select.Icon>
                         </Select.Trigger>
                         <Select.Portal>
-                          <Select.Content className="z-[2100] max-h-60 overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-float">
-                            <Select.Viewport className="p-1">
+                          <Select.Content
+                            position="popper"
+                            sideOffset={4}
+                            collisionPadding={16}
+                            className="z-[2100] flex max-h-[min(15rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-float"
+                          >
+                            <Select.Viewport className="min-h-0 flex-1 overflow-y-auto p-1">
                               {barrios.map((b) => (
                                 <Select.Item
                                   key={b.codigo}
@@ -348,7 +368,7 @@ export function AdminDetailDrawer({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                     {detail.estado === 'activo' ? (
                       confirmDeactivate ? (
                         <div className="flex items-center gap-2">

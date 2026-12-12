@@ -8,6 +8,7 @@ import {
   Camera,
   Check,
   ChevronDown,
+  ChevronUp,
   FileWarning,
   ImagePlus,
   Info,
@@ -15,6 +16,7 @@ import {
   Save,
   X,
 } from 'lucide-react';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import {
   COMUNAS_CORREGIMIENTOS,
   getBarriosByComuna,
@@ -72,6 +74,10 @@ export function CharacterizationFormDialog({
   onSubmitRecord,
   onSaveDraft,
 }: CharacterizationFormDialogProps) {
+  const isMobile = useIsMobile();
+  const selectCollisionPadding = isMobile
+    ? { top: 92, bottom: 132, left: 16, right: 16 }
+    : 16;
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -260,22 +266,22 @@ export function CharacterizationFormDialog({
         >
           {/* Header */}
           <div
-            className="flex items-center justify-between border-b border-border-subtle px-4 py-3.5 md:px-6"
-            style={{ paddingTop: 'max(14px, var(--safe-top))' }}
+            className="flex items-center justify-between gap-3 border-b border-border-subtle px-4 py-3 md:px-6"
+            style={{ paddingTop: 'max(12px, var(--safe-top))' }}
           >
-            <div>
-              <Dialog.Title className="text-xl font-semibold tracking-tight text-ink-primary">
+            <div className="min-w-0 flex-1">
+              <Dialog.Title className="text-lg font-semibold tracking-tight text-ink-primary sm:text-xl">
                 Caracterizar establecimiento
               </Dialog.Title>
               <p id="char-form-desc" className="text-xs text-ink-secondary">
-                Captura en campo · Medellín y corregimiento de Santa Elena
+                Medellín y Santa Elena · Captura en campo
               </p>
             </div>
             <Dialog.Close asChild>
               <button
                 type="button"
                 aria-label="Cerrar formulario"
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-ink-secondary hover:bg-muted hover:text-ink-primary"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-ink-secondary hover:bg-muted hover:text-ink-primary"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -288,7 +294,7 @@ export function CharacterizationFormDialog({
             className="flex min-h-0 flex-1 flex-col"
             noValidate
           >
-            <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4 md:px-6">
+            <div className="flex-1 space-y-5 overflow-y-auto overflow-x-hidden px-4 py-4 md:px-6">
               {/* 1. Código automático del formulario */}
               <div className="border-b border-border-subtle pb-3">
                 <span className="block text-xs font-semibold text-ink-secondary">
@@ -313,8 +319,8 @@ export function CharacterizationFormDialog({
               </div>
 
               {/* 2 & 3. Nombre y Responsable */}
-              <div className="grid gap-4 md:grid-cols-2">
-                <div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="min-w-0">
                   <label
                     htmlFor="est-nombre"
                     className="mb-1.5 block text-sm font-semibold text-ink-primary"
@@ -335,7 +341,7 @@ export function CharacterizationFormDialog({
                   )}
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label
                     htmlFor="est-responsable"
                     className="mb-1.5 block text-sm font-semibold text-ink-primary"
@@ -444,8 +450,8 @@ export function CharacterizationFormDialog({
               </div>
 
               {/* 5 & 6. Comuna/Corregimiento y Barrio dependiente */}
-              <div className="grid gap-4 md:grid-cols-2">
-                <div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="min-w-0">
                   <label className="mb-1.5 block text-sm font-semibold text-ink-primary">
                     Comuna o corregimiento *
                   </label>
@@ -462,25 +468,31 @@ export function CharacterizationFormDialog({
                       >
                         <Select.Trigger
                           aria-label="Seleccionar comuna o corregimiento"
-                          className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border border-border-strong bg-surface px-3 text-left text-sm text-ink-primary"
+                          className="flex min-h-[44px] w-full items-center justify-between gap-2 overflow-hidden rounded-lg border border-border-strong bg-surface px-3 text-left text-sm text-ink-primary"
                         >
-                          <Select.Value placeholder="Selecciona territorio..." />
+                          <span className="min-w-0 truncate">
+                            <Select.Value placeholder="Selecciona territorio..." />
+                          </span>
                           <Select.Icon>
-                            <ChevronDown className="h-4 w-4 text-ink-secondary" />
+                            <ChevronDown className="h-4 w-4 shrink-0 text-ink-secondary" />
                           </Select.Icon>
                         </Select.Trigger>
                         <Select.Portal>
                           <Select.Content
                             position="popper"
                             sideOffset={4}
-                            className="z-[2000] max-h-64 w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-float"
+                            collisionPadding={selectCollisionPadding}
+                            className="z-[2000] flex max-h-[min(15rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-float"
                           >
-                            <Select.Viewport className="p-1">
+                            <Select.ScrollUpButton className="flex h-6 items-center justify-center border-b border-border-subtle bg-surface text-ink-secondary">
+                              <ChevronUp className="h-3.5 w-3.5" />
+                            </Select.ScrollUpButton>
+                            <Select.Viewport className="min-h-0 flex-1 overflow-y-auto p-1">
                               {COMUNAS_CORREGIMIENTOS.map((t) => (
                                 <Select.Item
                                   key={t.codigo}
                                   value={t.codigo}
-                                  className="relative flex cursor-pointer select-none items-center rounded-lg py-2 pl-8 pr-3 text-sm text-ink-primary outline-none data-[highlighted]:bg-accent-soft data-[highlighted]:text-accent"
+                                  className="relative flex cursor-pointer select-none items-center rounded-lg py-2.5 pl-8 pr-3 text-sm text-ink-primary outline-none data-[highlighted]:bg-accent-soft data-[highlighted]:text-accent"
                                 >
                                   <span className="absolute left-2">
                                     <Select.ItemIndicator>
@@ -493,6 +505,9 @@ export function CharacterizationFormDialog({
                                 </Select.Item>
                               ))}
                             </Select.Viewport>
+                            <Select.ScrollDownButton className="flex h-6 items-center justify-center border-t border-border-subtle bg-surface text-ink-secondary">
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            </Select.ScrollDownButton>
                           </Select.Content>
                         </Select.Portal>
                       </Select.Root>
@@ -505,7 +520,7 @@ export function CharacterizationFormDialog({
                   )}
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="mb-1.5 block text-sm font-semibold text-ink-primary">
                     Barrio {isCorregimientoSinBarrios ? '(no aplica)' : '*'}
                   </label>
@@ -520,33 +535,39 @@ export function CharacterizationFormDialog({
                       >
                         <Select.Trigger
                           aria-label="Seleccionar barrio"
-                          className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border border-border-strong bg-surface px-3 text-left text-sm text-ink-primary disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-muted"
+                          className="flex min-h-[44px] w-full items-center justify-between gap-2 overflow-hidden rounded-lg border border-border-strong bg-surface px-3 text-left text-sm text-ink-primary disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-muted"
                         >
-                          <Select.Value
-                            placeholder={
-                              !selectedComuna
-                                ? 'Elige territorio primero'
-                                : isCorregimientoSinBarrios
-                                  ? 'Sin barrio oficial en catálogo'
-                                  : 'Selecciona barrio...'
-                            }
-                          />
+                          <span className="min-w-0 truncate">
+                            <Select.Value
+                              placeholder={
+                                !selectedComuna
+                                  ? 'Elige territorio primero'
+                                  : isCorregimientoSinBarrios
+                                    ? 'Sin barrio oficial en catálogo'
+                                    : 'Selecciona barrio...'
+                              }
+                            />
+                          </span>
                           <Select.Icon>
-                            <ChevronDown className="h-4 w-4 text-ink-secondary" />
+                            <ChevronDown className="h-4 w-4 shrink-0 text-ink-secondary" />
                           </Select.Icon>
                         </Select.Trigger>
                         <Select.Portal>
                           <Select.Content
                             position="popper"
                             sideOffset={4}
-                            className="z-[2000] max-h-64 w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-float"
+                            collisionPadding={selectCollisionPadding}
+                            className="z-[2000] flex max-h-[min(15rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-float"
                           >
-                            <Select.Viewport className="p-1">
+                            <Select.ScrollUpButton className="flex h-6 items-center justify-center border-b border-border-subtle bg-surface text-ink-secondary">
+                              <ChevronUp className="h-3.5 w-3.5" />
+                            </Select.ScrollUpButton>
+                            <Select.Viewport className="min-h-0 flex-1 overflow-y-auto p-1">
                               {barriosDisponibles.map((b) => (
                                 <Select.Item
                                   key={b.codigo}
                                   value={b.codigo}
-                                  className="relative flex cursor-pointer select-none items-center rounded-lg py-2 pl-8 pr-3 text-sm text-ink-primary outline-none data-[highlighted]:bg-accent-soft data-[highlighted]:text-accent"
+                                  className="relative flex cursor-pointer select-none items-center rounded-lg py-2.5 pl-8 pr-3 text-sm text-ink-primary outline-none data-[highlighted]:bg-accent-soft data-[highlighted]:text-accent"
                                 >
                                   <span className="absolute left-2">
                                     <Select.ItemIndicator>
@@ -557,6 +578,9 @@ export function CharacterizationFormDialog({
                                 </Select.Item>
                               ))}
                             </Select.Viewport>
+                            <Select.ScrollDownButton className="flex h-6 items-center justify-center border-t border-border-subtle bg-surface text-ink-secondary">
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            </Select.ScrollDownButton>
                           </Select.Content>
                         </Select.Portal>
                       </Select.Root>
@@ -599,18 +623,20 @@ export function CharacterizationFormDialog({
                   </span>
                 </div>
 
-                <p className="text-xs leading-relaxed text-ink-secondary">
-                  {termsExpanded
-                    ? CURRENT_CONSENT_TERMS.text
-                    : `${CURRENT_CONSENT_TERMS.text.slice(0, 185)}...`}
+                <div>
+                  <p className="text-xs leading-relaxed text-ink-secondary">
+                    {termsExpanded
+                      ? CURRENT_CONSENT_TERMS.text
+                      : `${CURRENT_CONSENT_TERMS.text.slice(0, 185)}...`}
+                  </p>
                   <button
                     type="button"
                     onClick={() => setTermsExpanded((v) => !v)}
-                    className="ml-1.5 font-semibold text-accent hover:underline"
+                    className="mt-1 inline-flex min-h-[32px] items-center text-xs font-semibold text-accent hover:underline"
                   >
                     {termsExpanded ? 'Ocultar texto completo' : 'Leer texto completo'}
                   </button>
-                </p>
+                </div>
 
                 <Controller
                   control={form.control}
@@ -673,14 +699,14 @@ export function CharacterizationFormDialog({
 
             {/* Footer */}
             <div
-              className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle bg-surface px-4 py-3 md:px-6"
-              style={{ paddingBottom: 'max(12px, var(--safe-bottom))' }}
+              className="flex flex-col-reverse gap-2 border-t border-border-subtle bg-surface px-4 pt-2.5 sm:flex-row sm:items-center sm:justify-between md:px-6"
+              style={{ paddingBottom: 'max(14px, var(--safe-bottom))' }}
             >
-              <div className="flex items-center gap-2">
+              <div className="flex w-full items-center gap-2 sm:w-auto">
                 <Dialog.Close asChild>
                   <button
                     type="button"
-                    className="min-h-[44px] rounded-xl border border-border-strong px-2.5 text-sm font-semibold text-ink-primary hover:bg-muted sm:px-3.5"
+                    className="min-h-[42px] flex-1 rounded-xl border border-border-strong px-3.5 text-sm font-semibold text-ink-primary hover:bg-muted sm:min-h-[44px] sm:flex-initial"
                   >
                     Cancelar
                   </button>
@@ -723,7 +749,7 @@ export function CharacterizationFormDialog({
                       });
                       onOpenChange(false);
                     }}
-                    className="min-h-[44px] rounded-xl border border-border-subtle bg-muted px-2.5 text-sm font-semibold text-ink-secondary hover:text-ink-primary sm:px-3.5"
+                    className="min-h-[42px] flex-1 rounded-xl border border-border-subtle bg-muted px-3.5 text-sm font-semibold text-ink-secondary hover:text-ink-primary sm:min-h-[44px] sm:flex-initial"
                   >
                     Borrador
                   </button>
@@ -733,9 +759,9 @@ export function CharacterizationFormDialog({
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex min-h-[46px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent px-2.5 text-center text-sm font-semibold leading-snug text-white transition hover:bg-accent-hover disabled:opacity-60 sm:px-5 md:flex-none"
+                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 text-center text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-60 sm:w-auto sm:px-5"
               >
-                <Save aria-hidden="true" className="hidden h-4 w-4 shrink-0 min-[360px]:block" />
+                <Save aria-hidden="true" className="h-4 w-4 shrink-0" />
                 <span>
                   {submitting ? 'Guardando...' : 'Guardar caracterización'}
                 </span>

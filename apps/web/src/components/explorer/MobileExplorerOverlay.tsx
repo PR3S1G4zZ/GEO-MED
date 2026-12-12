@@ -55,10 +55,10 @@ export function MobileExplorerOverlay({
     <>
       {/* Top Floating Search & Controls Bar (iOS Safe-Area Compatible) */}
       <div
-        className="pointer-events-none fixed inset-x-0 top-0 z-[1050] px-3 pt-3 md:hidden"
+        className="pointer-events-none fixed inset-x-0 top-0 z-[1050] px-2.5 pt-3 sm:px-3 md:hidden"
         style={{ paddingTop: 'calc(12px + var(--safe-top))' }}
       >
-        <div className="pointer-events-auto flex items-center gap-1.5 rounded-lg bg-surface p-1 shadow-float">
+        <div className="pointer-events-auto flex items-center gap-1 rounded-lg bg-surface p-1 shadow-float">
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
@@ -69,14 +69,14 @@ export function MobileExplorerOverlay({
           </button>
 
           <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar comercio o código..."
+              placeholder="Nombre o código..."
               aria-label="Buscar establecimiento"
-              className="h-10 w-full rounded-lg bg-muted/70 pl-8 pr-7 text-base text-ink-primary placeholder:text-ink-muted"
+              className="h-10 w-full rounded-lg bg-muted/70 pl-7 pr-6 text-base text-ink-primary placeholder:text-ink-muted"
             />
             {searchQuery && (
               <button
@@ -143,7 +143,7 @@ export function MobileExplorerOverlay({
             onOpenAdminAction={() => setViewMode('admin')}
           />
         ) : mobileSheetSnap === 'peek' ? (
-          <div className="flex gap-2.5 overflow-x-auto px-3 pb-6 pt-2">
+          <div className="flex gap-2.5 overflow-x-auto px-3 py-2">
             {establishments.slice(0, 6).map((est) => (
               <button
                 key={est.id}
@@ -210,7 +210,7 @@ export function MobileExplorerOverlay({
       <Dialog.Root open={filterOpen} onOpenChange={setFilterOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/40" />
-          <Dialog.Content className="fixed inset-x-3 top-1/2 z-[1510] -translate-y-1/2 rounded-2xl border border-border-subtle bg-surface p-4 shadow-float">
+          <Dialog.Content className="fixed inset-x-3 top-1/2 z-[1510] max-h-[calc(100dvh-24px)] -translate-y-1/2 overflow-y-auto rounded-2xl border border-border-subtle bg-surface p-4 shadow-float">
             <div className="mb-3 flex items-center justify-between">
               <Dialog.Title className="text-xl font-semibold tracking-tight text-ink-primary">
                 Filtrar por territorio
@@ -259,7 +259,14 @@ export function MobileExplorerOverlay({
       <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/40" />
-          <Dialog.Content className="fixed inset-y-0 left-0 z-[1510] flex w-72 flex-col border-r border-border-subtle bg-surface p-4 shadow-float">
+          <Dialog.Content
+            className="fixed inset-y-0 left-0 z-[1510] flex w-72 max-w-[85vw] flex-col border-r border-border-subtle bg-surface p-4 shadow-float"
+            style={{
+              paddingTop: 'max(16px, var(--safe-top))',
+              paddingBottom: 'max(16px, var(--safe-bottom))',
+              paddingLeft: 'max(16px, var(--safe-left))',
+            }}
+          >
             <div className="flex items-center justify-between border-b border-border-subtle pb-3">
               <div>
                 <Dialog.Title className="text-base font-semibold text-ink-primary">

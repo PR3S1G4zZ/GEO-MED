@@ -155,7 +155,7 @@ function createEstablishmentMarkerNode(
   if (showLabel) {
     const label = document.createElement('div');
     label.style.cssText = `
-      max-width: 172px;
+      max-width: min(172px, 38vw);
       padding: 5px 8px;
       border-radius: 4px;
       background: ${isSelected ? '#0B5D4B' : 'rgba(255, 255, 255, 0.96)'};

@@ -146,7 +146,10 @@ export function AdminDashboard() {
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-ink-primary">
       {/* Top Bar */}
-      <header className="border-b border-border-subtle bg-surface px-4 py-3 md:px-6">
+      <header
+        className="border-b border-border-subtle bg-surface px-4 py-3 md:px-6"
+        style={{ paddingTop: 'max(12px, var(--safe-top))' }}
+      >
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
@@ -167,7 +170,7 @@ export function AdminDashboard() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={exporting}
@@ -249,7 +252,7 @@ export function AdminDashboard() {
         )}
 
         <Tabs.Root defaultValue="records" className="space-y-4">
-          <Tabs.List className="inline-flex rounded-xl border border-border-subtle bg-surface p-1">
+          <Tabs.List className="inline-flex max-w-full flex-wrap rounded-xl border border-border-subtle bg-surface p-1">
             <Tabs.Trigger
               value="records"
               className="rounded-lg px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:bg-accent data-[state=active]:text-white"
@@ -278,7 +281,7 @@ export function AdminDashboard() {
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Ej. 1001 o Café..."
-                    className="min-h-[40px] w-full rounded-lg border border-border-strong bg-surface pl-9 pr-3 text-sm"
+                    className="min-h-[40px] w-full rounded-lg border border-border-strong bg-surface pl-9 pr-3 text-base md:text-sm"
                   />
                 </div>
               </div>
@@ -292,12 +295,12 @@ export function AdminDashboard() {
                 />
               </div>
 
-              <div className="flex items-center gap-2 md:col-span-3 md:justify-end">
+              <div className="flex flex-wrap items-center gap-2 md:col-span-3 md:justify-end">
                 <select
                   aria-label="Filtrar por estado"
                   value={estadoFilter}
                   onChange={(e) => setEstadoFilter(e.target.value)}
-                  className="min-h-[40px] rounded-lg border border-border-strong bg-surface px-2.5 text-sm"
+                  className="min-h-[40px] rounded-lg border border-border-strong bg-surface px-2.5 text-base md:text-sm"
                 >
                   <option value="">Todos</option>
                   <option value="activo">Activos</option>

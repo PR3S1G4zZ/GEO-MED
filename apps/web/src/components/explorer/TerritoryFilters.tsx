@@ -1,5 +1,5 @@
 import * as Select from '@radix-ui/react-select';
-import { Check, ChevronDown, Info } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Info } from 'lucide-react';
 import {
   COMUNAS_CORREGIMIENTOS,
   getBarriosByComuna,
@@ -54,9 +54,13 @@ export function TerritoryFilters({
             <Select.Content
               position="popper"
               sideOffset={4}
-              className="z-[2000] max-h-72 w-[var(--radix-select-trigger-width)] min-w-[240px] overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-float"
+              collisionPadding={16}
+              className="z-[2000] flex max-h-[min(16rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] min-w-[200px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-float"
             >
-              <Select.Viewport className="p-1">
+              <Select.ScrollUpButton className="flex h-6 items-center justify-center border-b border-border-subtle bg-surface text-ink-secondary">
+                <ChevronUp className="h-3.5 w-3.5" />
+              </Select.ScrollUpButton>
+              <Select.Viewport className="min-h-0 flex-1 overflow-y-auto p-1">
                 <SelectItem value={ALL_VALUE}>Toda el área</SelectItem>
                 {COMUNAS_CORREGIMIENTOS.map((t) => (
                   <SelectItem key={t.codigo} value={t.codigo}>
@@ -64,6 +68,9 @@ export function TerritoryFilters({
                   </SelectItem>
                 ))}
               </Select.Viewport>
+              <Select.ScrollDownButton className="flex h-6 items-center justify-center border-t border-border-subtle bg-surface text-ink-secondary">
+                <ChevronDown className="h-3.5 w-3.5" />
+              </Select.ScrollDownButton>
             </Select.Content>
           </Select.Portal>
         </Select.Root>
@@ -101,9 +108,13 @@ export function TerritoryFilters({
             <Select.Content
               position="popper"
               sideOffset={4}
-              className="z-[2000] max-h-72 w-[var(--radix-select-trigger-width)] min-w-[220px] overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-float"
+              collisionPadding={16}
+              className="z-[2000] flex max-h-[min(16rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] min-w-[200px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-float"
             >
-              <Select.Viewport className="p-1">
+              <Select.ScrollUpButton className="flex h-6 items-center justify-center border-b border-border-subtle bg-surface text-ink-secondary">
+                <ChevronUp className="h-3.5 w-3.5" />
+              </Select.ScrollUpButton>
+              <Select.Viewport className="min-h-0 flex-1 overflow-y-auto p-1">
                 <SelectItem value={ALL_VALUE}>Todos los barrios</SelectItem>
                 {barrios.map((b) => (
                   <SelectItem key={b.codigo} value={b.codigo}>
@@ -111,6 +122,9 @@ export function TerritoryFilters({
                   </SelectItem>
                 ))}
               </Select.Viewport>
+              <Select.ScrollDownButton className="flex h-6 items-center justify-center border-t border-border-subtle bg-surface text-ink-secondary">
+                <ChevronDown className="h-3.5 w-3.5" />
+              </Select.ScrollDownButton>
             </Select.Content>
           </Select.Portal>
         </Select.Root>
