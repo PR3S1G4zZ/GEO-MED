@@ -326,7 +326,7 @@ export function CharacterizationFormDialog({
                     type="text"
                     placeholder="Ej. Café Mirador La Montaña"
                     {...form.register('nombre')}
-                    className="min-h-[44px] w-full rounded-lg border border-border-strong bg-surface px-3 text-sm text-ink-primary placeholder:text-ink-muted"
+                    className="min-h-[44px] w-full rounded-lg border border-border-strong bg-surface px-3 text-base text-ink-primary placeholder:text-ink-muted md:text-sm"
                   />
                   {form.formState.errors.nombre && (
                     <p role="alert" className="mt-1 text-xs font-semibold text-status-error">
@@ -347,7 +347,7 @@ export function CharacterizationFormDialog({
                     type="text"
                     placeholder="Nombre completo del responsable"
                     {...form.register('responsable')}
-                    className="min-h-[44px] w-full rounded-lg border border-border-strong bg-surface px-3 text-sm text-ink-primary placeholder:text-ink-muted"
+                    className="min-h-[44px] w-full rounded-lg border border-border-strong bg-surface px-3 text-base text-ink-primary placeholder:text-ink-muted md:text-sm"
                   />
                   {form.formState.errors.responsable && (
                     <p role="alert" className="mt-1 text-xs font-semibold text-status-error">
@@ -590,7 +590,7 @@ export function CharacterizationFormDialog({
 
               {/* 7. Aceptación de derechos de autor */}
               <div className="rounded-xl border border-border-subtle bg-canvas p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                   <span className="text-sm font-semibold text-ink-primary">
                     Aceptación de derechos de autor *
                   </span>
@@ -680,7 +680,7 @@ export function CharacterizationFormDialog({
                 <Dialog.Close asChild>
                   <button
                     type="button"
-                    className="min-h-[44px] rounded-xl border border-border-strong px-3.5 text-sm font-semibold text-ink-primary hover:bg-muted"
+                    className="min-h-[44px] rounded-xl border border-border-strong px-2.5 text-sm font-semibold text-ink-primary hover:bg-muted sm:px-3.5"
                   >
                     Cancelar
                   </button>
@@ -723,7 +723,7 @@ export function CharacterizationFormDialog({
                       });
                       onOpenChange(false);
                     }}
-                    className="min-h-[44px] rounded-xl border border-border-subtle bg-muted px-3.5 text-sm font-semibold text-ink-secondary hover:text-ink-primary"
+                    className="min-h-[44px] rounded-xl border border-border-subtle bg-muted px-2.5 text-sm font-semibold text-ink-secondary hover:text-ink-primary sm:px-3.5"
                   >
                     Borrador
                   </button>
@@ -733,9 +733,9 @@ export function CharacterizationFormDialog({
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-60 md:flex-none"
+                className="inline-flex min-h-[46px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent px-2.5 text-center text-sm font-semibold leading-snug text-white transition hover:bg-accent-hover disabled:opacity-60 sm:px-5 md:flex-none"
               >
-                <Save className="h-4 w-4" />
+                <Save aria-hidden="true" className="hidden h-4 w-4 shrink-0 min-[360px]:block" />
                 <span>
                   {submitting ? 'Guardando...' : 'Guardar caracterización'}
                 </span>

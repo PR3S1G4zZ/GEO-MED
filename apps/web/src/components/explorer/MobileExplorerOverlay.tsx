@@ -76,7 +76,7 @@ export function MobileExplorerOverlay({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar comercio o código..."
               aria-label="Buscar establecimiento"
-              className="h-10 w-full rounded-lg bg-muted/70 pl-8 pr-7 text-sm text-ink-primary placeholder:text-ink-muted"
+              className="h-10 w-full rounded-lg bg-muted/70 pl-8 pr-7 text-base text-ink-primary placeholder:text-ink-muted"
             />
             {searchQuery && (
               <button

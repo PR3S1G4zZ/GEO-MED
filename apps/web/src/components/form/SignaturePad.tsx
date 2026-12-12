@@ -25,6 +25,7 @@ interface SignaturePadProps {
 
 export function SignaturePad({ onChange, error }: SignaturePadProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasScaleRef = useRef(1);
   const drawingRef = useRef(false);
   const hasStrokeRef = useRef(false);
   const [hasStroke, setHasStroke] = useState(false);
@@ -35,9 +36,10 @@ export function SignaturePad({ onChange, error }: SignaturePadProps) {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const width = Math.max(280, Math.round(rect.width || 320));
+    const width = Math.max(1, Math.round(rect.width || 320));
     const height = 160;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvasScaleRef.current = dpr;
 
     canvas.width = width * dpr;
     canvas.height = height * dpr;
@@ -72,9 +74,12 @@ export function SignaturePad({ onChange, error }: SignaturePadProps) {
   const getLocalCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current!;
     const rect = canvas.getBoundingClientRect();
+    const scale = canvasScaleRef.current;
+    const width = canvas.width / scale;
+    const height = canvas.height / scale;
     return {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
+      x: (e.clientX - rect.left) * width / (rect.width || width),
+      y: (e.clientY - rect.top) * height / (rect.height || height),
     };
   };
 
@@ -120,17 +125,17 @@ export function SignaturePad({ onChange, error }: SignaturePadProps) {
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-xs font-semibold text-ink-secondary">
           <PenLine className="h-3.5 w-3.5 text-accent" />
           Firma con el dedo, lápiz digital o mouse *
         </span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {hasStroke && previewUrl && (
             <button
               type="button"
               onClick={() => setShowPreview((v) => !v)}
-              className="geo-press inline-flex min-h-[36px] items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-ink-secondary hover:bg-muted"
+              className="geo-press inline-flex min-h-[44px] items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-ink-secondary hover:bg-muted"
             >
               <Eye className="h-3.5 w-3.5" />
               <span>{showPreview ? 'Editar trazo' : 'Vista previa'}</span>
@@ -139,7 +144,7 @@ export function SignaturePad({ onChange, error }: SignaturePadProps) {
           <button
             type="button"
             onClick={handleClear}
-            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-ink-secondary hover:bg-muted"
+            className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-ink-secondary hover:bg-muted"
           >
             <Eraser className="h-3.5 w-3.5" />
             <span>Limpiar firma</span>
@@ -152,25 +157,24 @@ export function SignaturePad({ onChange, error }: SignaturePadProps) {
           error ? 'border-status-error' : 'border-border-strong'
         }`}
       >
-        {showPreview && previewUrl ? (
-          <div className="flex h-[160px] items-center justify-center bg-canvas p-2">
+        <canvas
+          ref={canvasRef}
+          aria-label="Área de firma manuscrita electrónica"
+          data-testid="signature-canvas"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          className={`block h-[160px] w-full cursor-crosshair touch-none bg-surface ${showPreview ? 'invisible' : ''}`}
+        />
+        {showPreview && previewUrl && (
+          <div className="absolute inset-0 flex items-center justify-center bg-canvas p-2">
             <img
               src={previewUrl}
               alt="Vista previa de firma manuscrita"
               className="max-h-full object-contain"
             />
           </div>
-        ) : (
-          <canvas
-            ref={canvasRef}
-            aria-label="Área de firma manuscrita electrónica"
-            data-testid="signature-canvas"
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            className="block h-[160px] w-full cursor-crosshair touch-none bg-surface"
-          />
         )}
 
         {!hasStroke && !showPreview && (

@@ -164,6 +164,11 @@ describe('Validaciones de Caracterización (F3)', () => {
     fireEvent.pointerMove(canvas, { clientX: 90, clientY: 80, pointerId: 1 });
     fireEvent.pointerUp(canvas, { clientX: 90, clientY: 80, pointerId: 1 });
 
+    await user.click(screen.getByRole('button', { name: 'Vista previa' }));
+    expect(screen.getByRole('img', { name: 'Vista previa de firma manuscrita' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Editar trazo' }));
+    expect(screen.getByTestId('signature-canvas')).toBe(canvas);
+
     // Submit
     await user.click(screen.getByRole('button', { name: /Guardar caracterización/i }));
 

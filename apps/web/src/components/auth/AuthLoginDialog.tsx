@@ -74,7 +74,7 @@ export function AuthLoginDialog({ open, onOpenChange }: AuthLoginDialogProps) {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="usuario@entidad.local"
-                className="min-h-[44px] w-full rounded-lg border border-border-strong bg-surface px-3 text-sm text-ink-primary"
+                className="min-h-[44px] w-full rounded-lg border border-border-strong bg-surface px-3 text-base text-ink-primary md:text-sm"
               />
             </div>
 
@@ -89,7 +89,7 @@ export function AuthLoginDialog({ open, onOpenChange }: AuthLoginDialogProps) {
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="min-h-[44px] w-full rounded-lg border border-border-strong bg-surface px-3 text-sm text-ink-primary"
+                className="min-h-[44px] w-full rounded-lg border border-border-strong bg-surface px-3 text-base text-ink-primary md:text-sm"
               />
             </div>
 
