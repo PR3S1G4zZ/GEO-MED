@@ -1,0 +1,38 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+build/
+.vite/
+*.tsbuildinfo
+
+# Go binaries & test outputs
+apps/api/bin/
+*.exe
+*.test
+*.out
+coverage.out
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local file storage & dev databases
+storage/
+data/
+*.db
+*.sqlite
+
+# Test & audit artifacts (never commit raw screenshots or test runs)
+playwright-report/
+test-results/
+.planning/ui-reviews/*.png
+.planning/ui-reviews/**/*.png
+apps/web/playwright-report/
+apps/web/test-results/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

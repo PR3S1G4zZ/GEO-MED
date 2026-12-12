@@ -1,0 +1,398 @@
+openapi: 3.1.0
+info:
+  title: API Caracterización Georreferenciada de Establecimientos — Medellín y Santa Elena
+  version: 0.1.0
+  description: >
+    Contrato REST del monolito modular Go (Etapa 1: PostGIS + Storage Local/S3;
+    preparado para migración Etapa 2 a ArcGIS Online).
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Desarrollo local
+tags:
+  - name: Salud
+  - name: Autenticación
+  - name: Catálogos Territoriales
+  - name: Establecimientos (Público)
+  - name: Sincronización (Recolector/Admin)
+  - name: Archivos
+  - name: Administración
+paths:
+  /healthz:
+    get:
+      tags: [Salud]
+      summary: Liveness check del servidor
+      responses:
+        "200":
+          description: Servicio activo
+  /readyz:
+    get:
+      tags: [Salud]
+      summary: Readiness check (PostgreSQL/PostGIS y Storage)
+      responses:
+        "200":
+          description: Dependencias listas
+        "503":
+          description: Base de datos o almacenamiento no disponible
+
+  /auth/login:
+    post:
+      tags: [Autenticación]
+      summary: Autenticación con correo y contraseña
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+      responses:
+        "200":
+          description: Sesión iniciada con token JWT y perfil
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Credenciales inválidas
+
+  /auth/me:
+    get:
+      tags: [Autenticación]
+      summary: Perfil autenticado actual
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Usuario autenticado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+
+  /catalogs/territories:
+    get:
+      tags: [Catálogos Territoriales]
+      summary: Catálogo oficial de comunas, corregimientos y barrios de Medellín
+      responses:
+        "200":
+          description: Lista oficial de territorios y barrios dependientes
+
+  /catalogs/consent-terms/current:
+    get:
+      tags: [Catálogos Territoriales]
+      summary: Texto y hash de versión vigente de aceptación de derechos de autor
+      responses:
+        "200":
+          description: Versión vigente de términos
+
+  /establishments:
+    get:
+      tags: [Establecimientos (Público)]
+      summary: Consulta pública georreferenciada de establecimientos activos (sin PII ni firmas)
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: comuna
+          schema: { type: string }
+        - in: query
+          name: barrio
+          schema: { type: string }
+        - in: query
+          name: bbox
+          description: "minLng,minLat,maxLng,maxLat (EPSG:4326)"
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 200, maximum: 2000 }
+      responses:
+        "200":
+          description: Lista de establecimientos públicos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PublicEstablishment"
+                  total: { type: integer }
+
+  /establishments/{id}/public:
+    get:
+      tags: [Establecimientos (Público)]
+      summary: Detalle público de un establecimiento (excluye responsable, consentimiento y firma)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Detalle público
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicEstablishment"
+        "404":
+          description: No encontrado
+
+  /sync/establishments/{id}/staging:
+    put:
+      tags: [Sincronización (Recolector/Admin)]
+      summary: Inicia o reanuda carga idempotente de un establecimiento por UUID
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncStagingRequest"
+      responses:
+        "200":
+          description: Estado de staging o confirmación si el UUID ya estaba sincronizado
+        "422":
+          description: Error de validación de campos, coordenadas o consentimiento
+
+  /sync/establishments/{id}/files/{tipo}:
+    put:
+      tags: [Sincronización (Recolector/Admin)]
+      summary: Sube de forma idempotente un archivo asociado (fotografia, miniatura o firma)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: tipo
+          required: true
+          schema: { type: string, enum: [fotografia, miniatura, firma] }
+        - in: header
+          name: X-File-SHA256
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: Archivo verificado y almacenado en staging
+
+  /sync/establishments/{id}/commit:
+    post:
+      tags: [Sincronización (Recolector/Admin)]
+      summary: Confirma atómicamente el registro, verifica archivos y asigna código consecutivo 1001..9999
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "201":
+          description: Registro persistido con código consecutivo definitivo
+        "200":
+          description: Idempotente — el UUID ya había sido sincronizado anteriormente
+        "409":
+          description: Faltan archivos en staging o se agotó el rango de códigos (9999)
+
+  /files/public/{archivoId}:
+    get:
+      tags: [Archivos]
+      summary: Descarga pública autorizada únicamente para fotografías y miniaturas de establecimientos activos
+      parameters:
+        - in: path
+          name: archivoId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Binario de imagen
+        "403":
+          description: Acceso denegado (ej. firma privada solicitada por endpoint público)
+
+  /files/private/{archivoId}:
+    get:
+      tags: [Archivos]
+      summary: Descarga privada de firmas manuscritas (solo rol administrador)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: archivoId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Binario de firma
+        "401":
+          description: No autenticado
+        "403":
+          description: Rol insuficiente
+
+  /admin/metrics:
+    get:
+      tags: [Administración]
+      summary: Indicadores operativos iniciales
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Resumen operativo
+
+  /admin/establishments:
+    get:
+      tags: [Administración]
+      summary: Listado completo administrativo incluyendo responsable y consentimientos
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Listado administrativo paginado
+
+  /admin/establishments/{id}:
+    get:
+      tags: [Administración]
+      summary: Detalle completo con responsable, consentimiento, firma e historial de auditoría
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Detalle administrativo completo
+    patch:
+      tags: [Administración]
+      summary: Edición auditada o desactivación lógica de establecimiento
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Establecimiento actualizado
+
+  /admin/export/geojson:
+    get:
+      tags: [Administración]
+      summary: Exporta registros filtrados en formato GeoJSON (RFC 7946, [lng, lat])
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: FeatureCollection GeoJSON
+
+  /admin/export/esri-json:
+    get:
+      tags: [Administración]
+      summary: Exporta registros filtrados en formato Esri JSON compatible con ArcGIS Online
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: FeatureSet Esri JSON
+
+  /admin/arcgis/jobs/{jobId}/retry:
+    post:
+      tags: [Administración]
+      summary: Reintenta un trabajo de integración ArcGIS (simulado o configurado)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: jobId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Resultado del reintento
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    UserProfile:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        nombre: { type: string }
+        rol: { type: string, enum: [recolector, administrador] }
+    AuthResponse:
+      type: object
+      properties:
+        token: { type: string }
+        user: { $ref: "#/components/schemas/UserProfile" }
+    PublicEstablishment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        codigo: { type: string }
+        nombre: { type: string }
+        comuna_codigo: { type: string }
+        comuna_nombre: { type: string }
+        barrio_codigo: { type: ["string", "null"] }
+        barrio_nombre: { type: ["string", "null"] }
+        latitud: { type: number }
+        longitud: { type: number }
+        precision_gps: { type: number }
+        fecha_captura: { type: string, format: date-time }
+        fecha_sincronizacion: { type: string, format: date-time }
+        estado: { type: string }
+        fotografia_url: { type: ["string", "null"] }
+        miniatura_url: { type: ["string", "null"] }
+    SyncStagingRequest:
+      type: object
+      required:
+        - nombre
+        - responsable
+        - comuna_codigo
+        - latitud
+        - longitud
+        - precision_gps
+        - fecha_captura
+        - consentimiento
+        - expected_files
+      properties:
+        nombre: { type: string, minLength: 2, maxLength: 255 }
+        responsable: { type: string, minLength: 2, maxLength: 255 }
+        comuna_codigo: { type: string }
+        barrio_codigo: { type: ["string", "null"] }
+        latitud: { type: number, minimum: -90, maximum: 90 }
+        longitud: { type: number, minimum: -180, maximum: 180 }
+        precision_gps: { type: number, minimum: 0 }
+        fecha_captura: { type: string, format: date-time }
+        consentimiento:
+          type: object
+          required: [aceptado, version_terminos, hash_contenido, fecha_aceptacion]
+          properties:
+            aceptado: { type: boolean, const: true }
+            version_terminos: { type: string }
+            hash_contenido: { type: string }
+            fecha_aceptacion: { type: string, format: date-time }
+        expected_files:
+          type: object
+          required: [fotografia_sha256, miniatura_sha256, firma_sha256]
+          properties:
+            fotografia_sha256: { type: string }
+            miniatura_sha256: { type: string }
+            firma_sha256: { type: string }
