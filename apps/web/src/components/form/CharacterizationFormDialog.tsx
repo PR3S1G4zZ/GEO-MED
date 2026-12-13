@@ -262,15 +262,18 @@ export function CharacterizationFormDialog({
         <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/45" />
         <Dialog.Content
           aria-describedby="char-form-desc"
-          className="fixed inset-0 z-[1520] flex flex-col bg-surface md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[90dvh] md:w-full md:max-w-2xl md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-lg md:shadow-float"
+          className="fixed inset-0 z-[1520] flex flex-col bg-surface md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[90dvh] md:w-[calc(100%-32px)] md:max-w-2xl md:-translate-x-1/2 md:-translate-y-1/2 md:overflow-hidden md:rounded-2xl md:shadow-float"
         >
+          {/* Franja superior corporativa */}
+          <div className="h-1 w-full shrink-0 bg-brand-accent" aria-hidden="true" />
+
           {/* Header */}
           <div
-            className="flex items-center justify-between gap-3 border-b border-border-subtle px-4 py-3 md:px-6"
+            className="flex items-center justify-between gap-3 border-b border-border-subtle bg-hero-soft px-4 py-3 md:px-6"
             style={{ paddingTop: 'max(12px, var(--safe-top))' }}
           >
             <div className="min-w-0 flex-1">
-              <Dialog.Title className="text-lg font-semibold tracking-tight text-ink-primary sm:text-xl">
+              <Dialog.Title className="font-display text-lg font-bold tracking-tight text-ink-primary sm:text-xl">
                 Caracterizar establecimiento
               </Dialog.Title>
               <p id="char-form-desc" className="text-xs text-ink-secondary">
@@ -281,7 +284,7 @@ export function CharacterizationFormDialog({
               <button
                 type="button"
                 aria-label="Cerrar formulario"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-ink-secondary hover:bg-muted hover:text-ink-primary"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink-secondary hover:bg-surface/80 hover:text-accent"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -403,17 +406,17 @@ export function CharacterizationFormDialog({
                         <button
                           type="button"
                           onClick={() => cameraInputRef.current?.click()}
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-border-strong bg-surface px-3 text-xs font-semibold text-ink-primary"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:text-accent sm:min-h-[38px]"
                         >
-                          <RefreshCw className="h-3.5 w-3.5" />
+                          <RefreshCw className="h-3.5 w-3.5 text-brand-blue" />
                           <span>Cámara</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => galleryInputRef.current?.click()}
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-border-strong bg-surface px-3 text-xs font-semibold text-ink-primary"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:text-accent sm:min-h-[38px]"
                         >
-                          <ImagePlus className="h-3.5 w-3.5" />
+                          <ImagePlus className="h-3.5 w-3.5 text-brand-cyan" />
                           <span>Reemplazar</span>
                         </button>
                       </div>
@@ -425,18 +428,18 @@ export function CharacterizationFormDialog({
                       type="button"
                       disabled={processingPhoto}
                       onClick={() => cameraInputRef.current?.click()}
-                      className="flex min-h-[68px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-strong bg-canvas px-3 py-3 text-xs font-semibold text-ink-primary hover:bg-muted"
+                      className="flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-strong bg-canvas px-3 py-3 text-xs font-semibold text-ink-primary transition hover:border-brand-blue hover:bg-accent-soft/50"
                     >
-                      <Camera className="h-5 w-5 text-accent" />
+                      <Camera className="h-5 w-5 text-brand-blue" />
                       <span>Tomar con cámara</span>
                     </button>
                     <button
                       type="button"
                       disabled={processingPhoto}
                       onClick={() => galleryInputRef.current?.click()}
-                      className="flex min-h-[68px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-strong bg-canvas px-3 py-3 text-xs font-semibold text-ink-primary hover:bg-muted"
+                      className="flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-strong bg-canvas px-3 py-3 text-xs font-semibold text-ink-primary transition hover:border-brand-cyan hover:bg-accent-soft/50"
                     >
-                      <ImagePlus className="h-5 w-5 text-accent" />
+                      <ImagePlus className="h-5 w-5 text-brand-cyan" />
                       <span>Elegir de galería</span>
                     </button>
                   </div>
@@ -706,7 +709,7 @@ export function CharacterizationFormDialog({
                 <Dialog.Close asChild>
                   <button
                     type="button"
-                    className="min-h-[42px] flex-1 rounded-xl border border-border-strong px-3.5 text-sm font-semibold text-ink-primary hover:bg-muted sm:min-h-[44px] sm:flex-initial"
+                    className="min-h-[42px] flex-1 rounded-full border border-border-strong px-4 text-sm font-semibold text-ink-primary hover:bg-muted sm:min-h-[44px] sm:flex-initial"
                   >
                     Cancelar
                   </button>
@@ -749,7 +752,7 @@ export function CharacterizationFormDialog({
                       });
                       onOpenChange(false);
                     }}
-                    className="min-h-[42px] flex-1 rounded-xl border border-border-subtle bg-muted px-3.5 text-sm font-semibold text-ink-secondary hover:text-ink-primary sm:min-h-[44px] sm:flex-initial"
+                    className="min-h-[42px] flex-1 rounded-full border border-border-subtle bg-muted px-4 text-sm font-semibold text-ink-secondary hover:text-ink-primary sm:min-h-[44px] sm:flex-initial"
                   >
                     Borrador
                   </button>
@@ -759,7 +762,7 @@ export function CharacterizationFormDialog({
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 text-center text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-60 sm:w-auto sm:px-5"
+                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-brand-cta px-5 text-center text-sm font-semibold text-white shadow-sm transition hover:opacity-95 disabled:opacity-60 sm:w-auto sm:px-6"
               >
                 <Save aria-hidden="true" className="h-4 w-4 shrink-0" />
                 <span>

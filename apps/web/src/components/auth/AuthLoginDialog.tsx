@@ -40,26 +40,28 @@ export function AuthLoginDialog({ open, onOpenChange }: AuthLoginDialogProps) {
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[1550] bg-ink-primary/45" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[1560] max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-float">
-          <div className="flex items-center justify-between border-b border-border-subtle pb-3">
-            <div>
-              <Dialog.Title className="text-xl font-semibold tracking-tight text-ink-primary">
-                Acceso institucional
-              </Dialog.Title>
-              <Dialog.Description className="mt-1 text-sm leading-snug text-ink-secondary">
-                Ingresa con tu cuenta institucional para enviar registros y acceder a las funciones de tu rol.
-              </Dialog.Description>
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[1560] max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-surface shadow-float">
+          <div className="h-1 w-full bg-brand-accent" aria-hidden="true" />
+          <div className="p-5">
+            <div className="flex items-start justify-between gap-2 section-underline pb-3">
+              <div>
+                <Dialog.Title className="font-display text-xl font-bold tracking-tight text-ink-primary">
+                  Acceso institucional
+                </Dialog.Title>
+                <Dialog.Description className="mt-1 text-sm leading-snug text-ink-secondary">
+                  Ingresa con tu cuenta institucional para enviar registros y acceder a las funciones de tu rol.
+                </Dialog.Description>
+              </div>
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label="Cerrar diálogo de inicio de sesión"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-secondary hover:bg-accent-soft hover:text-accent"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </Dialog.Close>
             </div>
-            <Dialog.Close asChild>
-              <button
-                type="button"
-                aria-label="Cerrar diálogo de inicio de sesión"
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-secondary hover:bg-muted"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </Dialog.Close>
-          </div>
 
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             <div>
@@ -102,12 +104,13 @@ export function AuthLoginDialog({ open, onOpenChange }: AuthLoginDialogProps) {
             <button
               type="submit"
               disabled={loading}
-              className="flex min-h-[44px] w-full items-center justify-center gap-2 geo-press rounded-md bg-accent px-4 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-60"
+              className="flex min-h-[46px] w-full items-center justify-center gap-2 geo-press rounded-full bg-brand-cta px-4 text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-60"
             >
               <LogIn className="h-4 w-4" />
               <span>{loading ? 'Verificando...' : 'Ingresar'}</span>
             </button>
           </form>
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

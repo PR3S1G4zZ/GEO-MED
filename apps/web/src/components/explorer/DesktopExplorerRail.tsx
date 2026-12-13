@@ -42,16 +42,16 @@ export function DesktopExplorerRail({
 
   if (!sidebarOpen) {
     return (
-      <div className="pointer-events-none fixed left-4 top-4 z-[950] hidden items-center gap-2 rounded-md bg-surface p-1 shadow-float md:flex">
+      <div className="pointer-events-none fixed left-4 top-4 z-[950] hidden max-w-[calc(100vw-380px)] items-center gap-1.5 rounded-full border border-border-subtle/80 bg-surface/95 p-1 shadow-float backdrop-blur-sm md:flex">
         <button
           type="button"
           onClick={() => setSidebarOpen(true)}
-          className="pointer-events-auto inline-flex geo-press min-h-[40px] items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold text-ink-primary hover:bg-muted"
+          className="pointer-events-auto inline-flex geo-press min-h-[40px] items-center gap-2 rounded-full px-3.5 py-2 text-sm font-semibold text-ink-primary hover:bg-accent-soft hover:text-accent"
         >
-          <ChevronRight className="h-4 w-4 text-accent" />
+          <ChevronRight className="h-4 w-4 text-brand-blue" />
           <span>Explorar ({establishments.length})</span>
         </button>
-        <div className="pointer-events-auto">
+        <div className="pointer-events-auto pr-1">
           <ConnectivityPill
             isOnline={isOnline}
             isSyncing={isSyncing}
@@ -65,26 +65,30 @@ export function DesktopExplorerRail({
   return (
     <aside
       aria-label="Panel de exploración cartográfica"
-      className="relative z-[950] flex h-full w-[312px] lg:w-[380px] shrink-0 flex-col border-r border-border-subtle bg-surface"
+      className="relative z-[950] flex h-full w-[288px] lg:w-[360px] xl:w-[380px] shrink-0 flex-col border-r border-border-subtle bg-surface"
     >
+      {/* Franja superior corporativa (sin escudos ni marcas oficiales) */}
+      <div className="h-1 w-full shrink-0 bg-brand-accent" aria-hidden="true" />
+
       {/* Brand Header */}
-      <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center text-accent">
+      <div className="flex items-center justify-between border-b border-border-subtle bg-hero-soft px-4 py-3.5 lg:px-5 lg:py-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-bar text-white shadow-sm">
             <MapIcon className="h-5 w-5" />
           </div>
-          <div>
-            <h1 className="text-lg font-semibold leading-tight tracking-tight text-ink-primary">
-              GeoEstablecimientos
+          <div className="min-w-0">
+            <h1 className="truncate font-display text-base font-semibold leading-tight tracking-tight text-ink-primary lg:text-lg">
+              <span className="font-bold text-accent">Geo</span>
+              <span className="font-semibold text-ink-primary">Establecimientos</span>
             </h1>
-            <p className="text-xs text-ink-secondary">Medellín y Santa Elena</p>
+            <p className="truncate text-xs text-ink-secondary">Medellín y Santa Elena</p>
           </div>
         </div>
         <button
           type="button"
           onClick={() => setSidebarOpen(false)}
           aria-label="Ocultar panel lateral"
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-secondary transition hover:bg-muted hover:text-ink-primary"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-ink-secondary transition hover:bg-surface/80 hover:text-accent"
         >
           <ChevronLeft className="h-5 w-5" />
         </button>
@@ -113,16 +117,16 @@ export function DesktopExplorerRail({
       ) : (
         <>
           {/* Search & Territorial Filters */}
-          <div className="space-y-3 border-b border-border-subtle p-5">
+          <div className="space-y-3 border-b border-border-subtle p-4 lg:p-5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-blue" />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Nombre o código"
                 aria-label="Buscar establecimiento por nombre o código"
-                className="min-h-[42px] w-full rounded-lg border border-border-strong bg-surface pl-9 pr-9 text-sm text-ink-primary placeholder:text-ink-muted"
+                className="min-h-[42px] w-full rounded-full border border-border-strong bg-canvas/60 pl-10 pr-9 text-sm text-ink-primary placeholder:text-ink-muted focus:border-brand-blue focus:bg-surface"
               />
               {searchQuery && (
                 <button

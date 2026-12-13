@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp } from 'lucide-react';
 import type { MobileSheetSnap } from '../../store/useAppStore';
 
 interface MobileBottomSheetProps {
@@ -7,11 +7,12 @@ interface MobileBottomSheetProps {
   onSnapChange: (snap: MobileSheetSnap) => void;
   title: string;
   hasSelection?: boolean;
+  onBack?: () => void;
   children: ReactNode;
 }
 
 const SNAP_HEIGHT: Record<MobileSheetSnap, string> = {
-  peek: '142px',
+  peek: '144px',
   half: '52dvh',
   full: '88dvh',
 };
@@ -21,6 +22,7 @@ export function MobileBottomSheet({
   onSnapChange,
   title,
   hasSelection = false,
+  onBack,
   children,
 }: MobileBottomSheetProps) {
   const dragStartY = useRef<number | null>(null);
@@ -52,7 +54,8 @@ export function MobileBottomSheet({
   return (
     <section
       aria-label="Panel inferior de establecimientos"
-      className="fixed inset-x-0 bottom-0 z-[1050] flex flex-col rounded-t-xl border-t border-border-subtle bg-surface shadow-sheet transition-[height] duration-200 ease-[var(--ease-ui-out)] md:hidden"
+      data-snap={snap}
+      className="geo-mobile-sheet fixed inset-x-0 bottom-0 z-[1050] flex flex-col overflow-hidden rounded-t-2xl border-t border-border-subtle bg-surface shadow-sheet transition-[height] duration-200 ease-[var(--ease-ui-out)] md:hidden"
       style={{
         height: `calc(${SNAP_HEIGHT[snap]} + var(--safe-bottom))`,
         paddingBottom: 'var(--safe-bottom)',
@@ -63,16 +66,30 @@ export function MobileBottomSheet({
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
         onPointerCancel={() => { dragStartY.current = null; }}
-        className="flex cursor-grab touch-none flex-col items-center border-b border-border-subtle px-4 pb-2.5 pt-2 active:cursor-grabbing"
+        className="flex cursor-grab touch-none flex-col items-center border-b border-border-subtle bg-surface px-3 pb-2 pt-2 active:cursor-grabbing"
       >
-        <div className="mb-2 h-1 w-10 rounded-full bg-border-strong" aria-hidden="true" />
+        <div className="mb-1.5 h-1 w-10 rounded-full bg-brand-cyan/60" aria-hidden="true" />
         <div className="flex w-full items-center justify-between gap-2">
-          <span className="min-w-0 truncate text-sm font-semibold text-ink-primary">{title}</span>
+          <div className="flex min-w-0 items-center gap-1.5">
+            {hasSelection && onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label="Volver al listado"
+                className="geo-press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-secondary hover:bg-accent-soft hover:text-accent"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+            )}
+            <span className="min-w-0 truncate font-display text-sm font-semibold text-ink-primary">
+              {title}
+            </span>
+          </div>
           <button
             type="button"
             onClick={cycleUp}
             aria-label={snap === 'full' ? 'Contraer panel' : 'Expandir panel'}
-            className="geo-press inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-md hover:bg-muted px-2.5 py-1 text-xs font-semibold text-ink-secondary"
+            className="geo-press inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full bg-accent-soft/70 px-3 py-1 text-xs font-semibold text-accent hover:bg-accent-soft"
           >
             {snap === 'full' ? (
               <>

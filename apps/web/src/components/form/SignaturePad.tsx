@@ -55,7 +55,7 @@ export function SignaturePad({ onChange, error }: SignaturePadProps) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, width, height);
-    ctx.strokeStyle = '#111C18';
+    ctx.strokeStyle = '#10202F';
     ctx.lineWidth = 2.4;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -148,12 +148,12 @@ export function SignaturePad({ onChange, error }: SignaturePadProps) {
   return (
     <div className="min-w-0 space-y-2">
       <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-secondary">
-        <PenLine className="h-3.5 w-3.5 shrink-0 text-accent" />
+        <PenLine className="h-3.5 w-3.5 shrink-0 text-brand-blue" />
         <span>Firma con el dedo, lápiz digital o mouse</span>
       </div>
 
       <div
-        className={`relative overflow-hidden rounded-lg border bg-surface ${
+        className={`relative overflow-hidden rounded-xl border bg-surface ${
           error ? 'border-status-error' : 'border-border-strong'
         }`}
       >
@@ -189,16 +189,16 @@ export function SignaturePad({ onChange, error }: SignaturePadProps) {
           <button
             type="button"
             onClick={() => setShowPreview((v) => !v)}
-            className="geo-press inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 text-xs font-semibold text-ink-primary hover:bg-muted"
+            className="geo-press inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40"
           >
-            <Eye className="h-3.5 w-3.5" />
+            <Eye className="h-3.5 w-3.5 text-brand-blue" />
             <span>{showPreview ? 'Editar trazo' : 'Vista previa'}</span>
           </button>
         )}
         <button
           type="button"
           onClick={handleClear}
-          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-3 text-xs font-semibold text-ink-secondary hover:bg-muted hover:text-ink-primary"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3.5 text-xs font-semibold text-ink-secondary hover:bg-muted hover:text-ink-primary"
         >
           <Eraser className="h-3.5 w-3.5" />
           <span>Limpiar firma</span>

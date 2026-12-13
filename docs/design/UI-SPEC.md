@@ -19,7 +19,7 @@ created: 2026-12-12
 | Preset | Custom Cartographic Civic System |
 | Component library | Radix UI (`@radix-ui/react-dialog`, `@radix-ui/react-select`, `@radix-ui/react-checkbox`, `@radix-ui/react-tabs`, `@radix-ui/react-tooltip`) |
 | Icon library | Lucide React (`lucide-react`) |
-| Font | Public Sans (`400`, `600`) + JetBrains Mono (`400`, `600`) vía `@fontsource` |
+| Font | Montserrat (`400`, `600`, `700`) + Work Sans (`400`, `600`, `700`) + JetBrains Mono (`400`, `600`) vía `@fontsource` |
 
 ## Spacing Scale
 
@@ -48,12 +48,12 @@ Exceptions: `44px × 44px` mínimo para objetivos táctiles sobre controles flot
 
 | Role | Value | Usage |
 |---|---|---|
-| Dominant (60%) | `#F6F7F4` / `#FFFFFF` | Lienzo, paneles, bottom sheet, formularios |
-| Secondary (30%) | `#111C18` / `#44544D` / `#D8DFD8` | Texto de alto contraste, bordes 1px, metadatos |
-| Accent (10%) | `#0B5D4B` | Exclusivo para CTA primario, marcador activo, foco y filtro activo |
+| Dominant (60%) | `#F4F6F9` / `#FFFFFF` | Lienzo, paneles, bottom sheet, formularios |
+| Secondary (30%) | `#10202F` / `#435263` / `#D9E2EC` | Texto de alto contraste, bordes 1px, metadatos |
+| Accent (10%) | `#004884` / `#3366CC` / `#00A7B8` | CTA primario (`#004884` / degradado AA), marcador activo, foco y barras de acento |
 | Destructive | `#B42318` | Errores de sync/GPS y botón Desactivar registro |
 
-Accent reserved for: botón `Registrar establecimiento`, botón `Guardar caracterización`, anillo y cápsula de marcador seleccionado, indicador de foco `:focus-visible`, tab/píldora activa.
+Accent reserved for: botón `Registrar establecimiento`, botón `Guardar caracterización`, anillo y cápsula de marcador seleccionado, indicador de foco `:focus-visible`, barras `.section-underline` y tab/píldora activa.
 
 ## Copywriting Contract
 

@@ -14,8 +14,8 @@ export default defineConfig({
         short_name: 'GeoEstablecimientos',
         description:
           'Caracterización georreferenciada de establecimientos en Medellín y Santa Elena (PWA local-first)',
-        theme_color: '#0B5D4B',
-        background_color: '#F6F7F4',
+        theme_color: '#004884',
+        background_color: '#F4F6F9',
         display: 'standalone',
         orientation: 'portrait-primary',
         start_url: '/',

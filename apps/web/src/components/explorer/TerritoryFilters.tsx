@@ -41,7 +41,7 @@ export function TerritoryFilters({
         >
           <Select.Trigger
             aria-label="Filtrar por comuna o corregimiento"
-            className="flex min-h-[40px] w-full items-center justify-between gap-2 overflow-hidden rounded-md border border-border-strong bg-surface px-3 py-2 text-left text-sm text-ink-primary transition hover:border-ink-secondary"
+            className="flex min-h-[42px] w-full items-center justify-between gap-2 overflow-hidden rounded-xl border border-border-strong bg-surface px-3 py-2 text-left text-sm text-ink-primary transition hover:border-brand-blue"
           >
             <span className="truncate">
               <Select.Value placeholder="Toda el área" />
@@ -87,7 +87,7 @@ export function TerritoryFilters({
         >
           <Select.Trigger
             aria-label="Filtrar por barrio"
-            className="flex min-h-[40px] w-full items-center justify-between gap-2 overflow-hidden rounded-lg border border-border-strong bg-surface px-3 py-2 text-left text-sm text-ink-primary transition hover:border-ink-secondary disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-muted"
+            className="flex min-h-[42px] w-full items-center justify-between gap-2 overflow-hidden rounded-xl border border-border-strong bg-surface px-3 py-2 text-left text-sm text-ink-primary transition hover:border-brand-blue disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-muted"
           >
             <span className="truncate">
               <Select.Value

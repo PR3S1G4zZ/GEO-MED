@@ -61,12 +61,13 @@ export function SyncQueueDrawer({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/40" />
         <Dialog.Content className="fixed inset-y-0 right-0 z-[1520] flex w-full max-w-md flex-col border-l border-border-subtle bg-surface shadow-float">
+          <div className="h-1 w-full shrink-0 bg-brand-accent" aria-hidden="true" />
           <div
-            className="flex items-center justify-between gap-2 border-b border-border-subtle px-5 py-4"
+            className="flex items-center justify-between gap-2 border-b border-border-subtle bg-hero-soft px-5 py-4"
             style={{ paddingTop: 'max(16px, var(--safe-top))' }}
           >
             <div>
-              <Dialog.Title className="text-xl font-semibold tracking-tight text-ink-primary">
+              <Dialog.Title className="font-display text-xl font-bold tracking-tight text-ink-primary">
                 Registros locales
               </Dialog.Title>
               <Dialog.Description className="mt-1 text-[13px] text-ink-secondary">
@@ -77,7 +78,7 @@ export function SyncQueueDrawer({
               <button
                 type="button"
                 aria-label="Cerrar cola de sincronización"
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-secondary hover:bg-muted"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-ink-secondary hover:bg-surface/80 hover:text-accent"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -98,7 +99,7 @@ export function SyncQueueDrawer({
                   type="button"
                   disabled={!isOnline || isSyncing || pendingOrFailed.length === 0 || !isAuthenticated}
                   onClick={() => void onSyncAll()}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 geo-press rounded-md bg-accent px-3.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center gap-1.5 geo-press rounded-full bg-brand-cta px-4 text-xs font-semibold text-white shadow-sm hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                   <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar ahora'}</span>
@@ -173,9 +174,9 @@ export function SyncQueueDrawer({
                           type="button"
                           disabled={!isOnline || isSyncing}
                           onClick={() => void onRetryOne(rec.id)}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border-strong px-2.5 text-xs font-semibold text-ink-primary hover:bg-muted disabled:opacity-50"
+                          className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-border-strong px-3.5 text-xs font-semibold text-ink-primary hover:bg-muted disabled:opacity-50 sm:min-h-[36px]"
                         >
-                          <RefreshCw className="h-3.5 w-3.5" />
+                          <RefreshCw className="h-3.5 w-3.5 text-brand-blue" />
                           <span>Reintentar</span>
                         </button>
                       )}
@@ -183,7 +184,7 @@ export function SyncQueueDrawer({
                         <button
                           type="button"
                           onClick={() => void onDeleteDraft(rec.id)}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-status-error/30 bg-status-error-bg px-2.5 text-xs font-semibold text-status-error"
+                          className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-status-error/30 bg-status-error-bg px-3.5 text-xs font-semibold text-status-error sm:min-h-[36px]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           <span>Descartar borrador</span>
@@ -220,9 +221,9 @@ export function SyncQueueDrawer({
                 <button
                   type="button"
                   onClick={() => void promptInstall()}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 font-semibold text-ink-primary hover:bg-muted"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-4 font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40"
                 >
-                  <Download className="h-3.5 w-3.5 text-accent" />
+                  <Download className="h-3.5 w-3.5 text-brand-blue" />
                   <span>Instalar aplicación en este dispositivo</span>
                 </button>
               )}

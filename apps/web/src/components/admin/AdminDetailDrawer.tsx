@@ -143,12 +143,13 @@ export function AdminDetailDrawer({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[1550] bg-ink-primary/40" />
         <Dialog.Content className="fixed inset-y-0 right-0 z-[1570] flex w-full max-w-xl flex-col border-l border-border-subtle bg-surface shadow-float">
+          <div className="h-1 w-full shrink-0 bg-brand-accent" aria-hidden="true" />
           <div
-            className="flex items-center justify-between gap-2 border-b border-border-subtle px-5 py-4"
+            className="flex items-center justify-between gap-2 border-b border-border-subtle bg-hero-soft px-5 py-4"
             style={{ paddingTop: 'max(16px, var(--safe-top))' }}
           >
             <div>
-              <Dialog.Title className="text-xl font-semibold tracking-tight text-ink-primary">
+              <Dialog.Title className="font-display text-xl font-bold tracking-tight text-ink-primary">
                 {detail ? `${detail.codigo} · ${detail.nombre}` : 'Detalle administrativo'}
               </Dialog.Title>
               <p className="text-xs text-ink-secondary">
@@ -159,7 +160,7 @@ export function AdminDetailDrawer({
               <button
                 type="button"
                 aria-label="Cerrar panel administrativo"
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-secondary hover:bg-muted"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-ink-secondary hover:bg-surface/80 hover:text-accent"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -371,19 +372,19 @@ export function AdminDetailDrawer({
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                     {detail.estado === 'activo' ? (
                       confirmDeactivate ? (
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             disabled={saving}
                             onClick={() => void handleToggleEstado()}
-                            className="min-h-[38px] rounded-lg bg-status-error px-3 text-xs font-semibold text-white"
+                            className="min-h-[44px] rounded-full bg-status-error px-4 text-xs font-semibold text-white sm:min-h-[38px]"
                           >
                             Confirmar desactivación
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeactivate(false)}
-                            className="min-h-[38px] rounded-lg border border-border-strong px-2.5 text-xs font-semibold"
+                            className="min-h-[44px] rounded-full border border-border-strong px-3.5 text-xs font-semibold sm:min-h-[38px]"
                           >
                             Cancelar
                           </button>
@@ -392,7 +393,7 @@ export function AdminDetailDrawer({
                         <button
                           type="button"
                           onClick={() => setConfirmDeactivate(true)}
-                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-status-error/30 bg-status-error-bg px-3 text-xs font-semibold text-status-error"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-status-error/30 bg-status-error-bg px-4 text-xs font-semibold text-status-error sm:min-h-[38px]"
                         >
                           <PowerOff className="h-3.5 w-3.5" />
                           <span>Desactivar</span>
@@ -403,7 +404,7 @@ export function AdminDetailDrawer({
                         type="button"
                         disabled={saving}
                         onClick={() => void handleToggleEstado()}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-status-synced/30 bg-status-synced-bg px-3 text-xs font-semibold text-status-synced"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-status-synced/30 bg-status-synced-bg px-4 text-xs font-semibold text-status-synced sm:min-h-[38px]"
                       >
                         Reactivar registro
                       </button>
@@ -412,7 +413,7 @@ export function AdminDetailDrawer({
                     <button
                       type="submit"
                       disabled={saving}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-accent px-4 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-60"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-brand-cta px-5 text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-60"
                     >
                       <Save className="h-4 w-4" />
                       <span>{saving ? 'Guardando...' : 'Guardar cambios'}</span>
