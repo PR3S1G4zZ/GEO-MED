@@ -11,8 +11,8 @@ export default defineConfig({
       includeAssets: ['favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png'],
       manifest: {
         id: '/',
-        name: 'GeoEstablecimientos Medellín',
-        short_name: 'GeoEstablecimientos',
+        name: 'GEO-MED · Medellín y Santa Elena',
+        short_name: 'GEO-MED',
         description:
           'Caracterización georreferenciada de establecimientos en Medellín y Santa Elena (PWA local-first)',
         theme_color: '#004884',

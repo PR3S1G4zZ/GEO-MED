@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import * as Checkbox from '@radix-ui/react-checkbox';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Select from '@radix-ui/react-select';
@@ -13,7 +13,6 @@ import {
   ImagePlus,
   Info,
   RefreshCw,
-  Save,
   X,
 } from 'lucide-react';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -101,6 +100,7 @@ export function CharacterizationFormDialog({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [termsExpanded, setTermsExpanded] = useState(false);
+  const termsContentId = useId();
 
   const form = useForm<CharacterizationFormValues>({
     resolver: zodResolver(characterizationSchema),
@@ -264,8 +264,6 @@ export function CharacterizationFormDialog({
           aria-describedby="char-form-desc"
           className="fixed inset-0 z-[1520] flex flex-col bg-surface md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[90dvh] md:w-[calc(100%-32px)] md:max-w-5xl md:-translate-x-1/2 md:-translate-y-1/2 md:overflow-hidden md:rounded-2xl md:shadow-float"
         >
-          {/* Franja superior corporativa */}
-
           {/* Header */}
           <div
             className="flex items-center justify-between gap-3 border-b border-border-subtle bg-surface px-4 py-3 md:px-6"
@@ -299,29 +297,6 @@ export function CharacterizationFormDialog({
             <div className="flex-1 space-y-6 overflow-y-auto overflow-x-hidden px-4 py-4 md:grid md:grid-cols-2 md:items-start md:gap-6 md:space-y-0 md:px-6">
               <section aria-label="Establecimiento" className="min-w-0 space-y-4 md:col-start-1">
                 <h3 className="border-b border-border-subtle pb-2 text-base font-semibold text-ink-primary">Establecimiento</h3>
-              {/* 1. Código automático del formulario */}
-              <div className="border-b border-border-subtle pb-3">
-                <span className="block text-xs font-semibold text-ink-secondary">
-                  Código automático del formulario
-                </span>
-                <div className="mt-1 flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-ink-primary">
-                    {isOnline
-                      ? 'Asignación automática (1001–9999)'
-                      : 'Pendiente de asignación (sin conexión)'}
-                  </span>
-                  <span
-                    className={`shrink-0 text-xs font-semibold ${
-                      isOnline
-                        ? 'text-ink-secondary'
-                        : 'text-status-pending'
-                    }`}
-                  >
-                    {isOnline ? 'En línea' : 'Modo local'}
-                  </span>
-                </div>
-              </div>
-
               {/* 2 & 3. Nombre y Responsable */}
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="min-w-0">
@@ -623,29 +598,29 @@ export function CharacterizationFormDialog({
               <section aria-label="Autorización y firma" className="min-w-0 space-y-4 md:col-start-1">
                 <h3 className="border-b border-border-subtle pb-2 text-base font-semibold text-ink-primary">Autorización y firma</h3>
               {/* 7. Aceptación de derechos de autor */}
-              <div className="rounded-xl border border-border-subtle bg-canvas p-3.5 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                  <span className="text-sm font-semibold text-ink-primary">
-                    Aceptación de derechos de autor *
-                  </span>
-                  <span className="text-xs font-semibold text-status-pending">
-                    {CURRENT_CONSENT_TERMS.version}
-                  </span>
-                </div>
-
-                <div>
-                  <p className="text-xs leading-relaxed text-ink-secondary">
-                    {termsExpanded
-                      ? CURRENT_CONSENT_TERMS.text
-                      : `${CURRENT_CONSENT_TERMS.text.slice(0, 185)}...`}
+              <div className="space-y-2.5">
+                {CURRENT_CONSENT_TERMS.isProvisional && (
+                  <p className="text-sm leading-relaxed text-ink-secondary">
+                    Texto provisional, pendiente de aprobación.
                   </p>
+                )}
+                <div>
                   <button
                     type="button"
+                    aria-expanded={termsExpanded}
+                    aria-controls={termsContentId}
                     onClick={() => setTermsExpanded((v) => !v)}
-                    className="mt-1 inline-flex min-h-[32px] items-center text-xs font-semibold text-accent hover:underline"
+                    className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline underline-offset-2"
                   >
-                    {termsExpanded ? 'Ocultar texto completo' : 'Leer texto completo'}
+                    {termsExpanded ? 'Ocultar autorización completa' : 'Leer autorización completa'}
                   </button>
+                  <div id={termsContentId} hidden={!termsExpanded}>
+                    {termsExpanded && (
+                      <p className="border-l border-border-strong pl-3 text-sm leading-relaxed text-ink-secondary">
+                        {CURRENT_CONSENT_TERMS.text}
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 <Controller
@@ -767,12 +742,16 @@ export function CharacterizationFormDialog({
                 )}
               </div>
 
+              {!isOnline && (
+                <p className="w-full text-xs text-ink-secondary sm:w-auto sm:text-right">
+                  Código pendiente de sincronización
+                </p>
+              )}
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-center text-sm font-semibold text-white shadow-sm transition hover:opacity-95 disabled:opacity-60 sm:w-auto sm:px-6"
+                className="inline-flex min-h-[46px] w-full items-center justify-center rounded-lg bg-accent px-5 text-center text-sm font-semibold text-white transition hover:opacity-95 disabled:opacity-60 sm:w-auto sm:px-6"
               >
-                <Save aria-hidden="true" className="h-4 w-4 shrink-0" />
                 <span>
                   {submitting ? 'Guardando...' : 'Guardar registro'}
                 </span>

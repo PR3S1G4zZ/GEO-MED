@@ -293,20 +293,20 @@ export function MobileExplorerOverlay({
             }}
           >
             <div
-              className="flex items-center justify-between bg-accent px-4 pb-4 text-white"
+              className="flex items-center justify-between border-b border-border-subtle bg-surface px-4 pb-3 text-ink-primary"
               style={{ paddingTop: 'max(16px, var(--safe-top))' }}
             >
               <div>
-                <Dialog.Title className="font-display text-base font-bold text-white">
-                  GeoEstablecimientos
+                <Dialog.Title className="font-display text-base font-semibold text-ink-primary">
+                  GEO-MED
                 </Dialog.Title>
-                <p className="text-xs text-white/85">Medellín y Santa Elena</p>
+                <p className="text-xs text-ink-secondary">Medellín y Santa Elena</p>
               </div>
               <Dialog.Close asChild>
                 <button
                   type="button"
                   aria-label="Cerrar menú"
-                  className="flex h-9 w-9 items-center justify-center rounded-full text-white/90 hover:bg-white/15"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-secondary hover:bg-muted"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -354,8 +354,7 @@ export function MobileExplorerOverlay({
                   }}
                   className="flex min-h-[46px] w-full items-center gap-2.5 rounded-xl border border-border-subtle px-3.5 text-sm font-semibold text-ink-primary hover:border-brand-cyan/60 hover:bg-accent-soft/50"
                 >
-                  <ShieldCheck className="h-4 w-4 text-brand-blue" />
-                  <span>{authSession ? authSession.user.nombre : 'Acceso institucional'}</span>
+                  <span>{authSession ? authSession.user.nombre : 'Acceso'}</span>
                 </button>
               )}
             </nav>

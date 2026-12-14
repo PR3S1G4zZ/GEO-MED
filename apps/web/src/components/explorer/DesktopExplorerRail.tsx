@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Map as MapIcon, RotateCcw, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RotateCcw, Search, X } from 'lucide-react';
 import type { PublicEstablishment } from '../../types/establishment';
 import { useAppStore } from '../../store/useAppStore';
 import { ConnectivityPill } from '../common/SyncBadge';
@@ -67,20 +67,12 @@ export function DesktopExplorerRail({
       aria-label="Panel de exploración cartográfica"
       className="relative z-[950] flex h-full w-[288px] lg:w-[360px] xl:w-[380px] shrink-0 flex-col border-r border-border-subtle bg-surface"
     >
-      {/* Franja superior corporativa (sin escudos ni marcas oficiales) */}
-
-      {/* Brand Header */}
       <div className="flex items-center justify-between border-b border-border-subtle bg-surface px-4 py-3.5 lg:px-5 lg:py-4">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-white shadow-sm">
-            <MapIcon className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="truncate font-display text-base font-semibold leading-tight tracking-tight text-ink-primary lg:text-lg">
-              GEO-MED
-            </h1>
-            <p className="truncate text-xs text-ink-secondary">Medellín y Santa Elena</p>
-          </div>
+        <div className="min-w-0">
+          <h1 className="truncate font-display text-base font-semibold leading-tight tracking-tight text-ink-primary lg:text-lg">
+            GEO-MED
+          </h1>
+          <p className="truncate text-xs text-ink-secondary">Medellín y Santa Elena</p>
         </div>
         <button
           type="button"

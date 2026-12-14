@@ -480,7 +480,7 @@ export function CartographicMap({
 
       {/* Top-Right Desktop/Tablet Action Bar */}
       <div className="pointer-events-none absolute left-4 right-4 top-4 z-[900] hidden justify-end md:flex">
-        <div role="group" aria-label="Acciones del mapa" className="pointer-events-auto flex min-w-0 flex-wrap items-center justify-end gap-1 rounded-full border border-border-subtle/80 bg-surface/95 p-1 shadow-float backdrop-blur-sm">
+        <div role="group" aria-label="Acciones del mapa" className="pointer-events-auto flex min-w-0 flex-wrap items-center justify-end gap-1 rounded-xl border border-border-subtle bg-surface p-1 shadow-sm">
           {demoMode && (
             <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold text-ink-secondary">
               <Layers className="h-3.5 w-3.5 text-brand-cyan" />
@@ -512,18 +512,16 @@ export function CartographicMap({
             <button
               type="button"
               onClick={() => setLoginModalOpen(true)}
-              className="geo-press inline-flex min-h-[40px] min-w-0 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-ink-primary hover:bg-muted"
+              className="geo-press inline-flex min-h-11 min-w-0 items-center rounded-lg px-3 text-sm font-medium text-ink-secondary hover:bg-muted hover:text-ink-primary"
             >
-              <ShieldCheck className="h-4 w-4 text-brand-blue" />
-              <span className="hidden max-w-44 truncate lg:inline">{authSession ? authSession.user.nombre : 'Acceso institucional'}</span>
-              <span className="max-w-24 truncate lg:hidden">{authSession ? authSession.user.nombre : 'Acceso'}</span>
+              <span className="max-w-24 truncate lg:max-w-44">{authSession ? authSession.user.nombre : 'Acceso'}</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={() => setCreateModalOpen(true)}
-            className="geo-press inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-full bg-accent px-4 text-sm font-semibold text-white shadow-sm hover:opacity-95"
+            className="geo-press inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg bg-accent px-4 text-sm font-semibold text-white hover:opacity-95"
           >
             <Plus className="h-4 w-4 shrink-0" />
             <span className="hidden lg:inline">Registrar establecimiento</span>
@@ -634,7 +632,7 @@ export function CartographicMap({
           type="button"
           onClick={() => setCreateModalOpen(true)}
           aria-label="Registrar establecimiento"
-          className="geo-map-controls-fab pointer-events-auto flex h-12 items-center gap-1.5 geo-press rounded-full bg-accent px-4 text-sm font-semibold text-white shadow-float hover:opacity-95 md:hidden"
+          className="geo-map-controls-fab pointer-events-auto flex h-12 items-center gap-1.5 geo-press rounded-lg bg-accent px-4 text-sm font-semibold text-white shadow-float hover:opacity-95 md:hidden"
         >
           <Plus className="h-4 w-4" />
           <span>Registrar</span>
