@@ -31,22 +31,10 @@
   }
 }
 
-/* Patrón corporativo de barra bicolor bajo títulos de sección */
+/* Separador discreto para los títulos de sección. */
 .section-underline {
-  position: relative;
   border-bottom: 1px solid var(--color-border-subtle);
   padding-bottom: 6px;
-}
-
-.section-underline::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  bottom: -1px;
-  width: 64px;
-  height: 3px;
-  border-radius: 9999px;
-  background: var(--gradient-brand-accent);
 }
 
 .tabular-nums {

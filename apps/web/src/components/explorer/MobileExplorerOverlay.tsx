@@ -113,8 +113,7 @@ export function MobileExplorerOverlay({
         {/* Compact Status Row */}
         <div className="pointer-events-auto mt-1.5 flex items-center justify-between gap-1 rounded-xl border border-border-subtle/80 bg-surface/95 pl-3 pr-1.5 shadow-float backdrop-blur-sm">
           <h1 className="min-w-0 font-display text-[15px] leading-tight tracking-tight">
-            <span className="font-bold text-accent">Geo</span>
-            <span className="font-semibold text-ink-primary">Establecimientos</span>
+            <span className="font-bold text-ink-primary">GEO-MED</span>
           </h1>
           <ConnectivityPill
             isOnline={isOnline}
@@ -144,7 +143,21 @@ export function MobileExplorerOverlay({
             : `${establishments.length} ${establishments.length === 1 ? 'establecimiento' : 'establecimientos'}`
         }
       >
-        {selectedEstablishment ? (
+        {selectedEstablishment && mobileSheetSnap === 'peek' ? (
+          <button type="button" onClick={() => setMobileSheetSnap('half')}
+            className="flex w-full items-center gap-3 px-3 py-2 text-left"
+            aria-label="Abrir ficha del establecimiento">
+            {selectedEstablishment.miniatura_url && (
+              <img src={selectedEstablishment.miniatura_url} alt="" className="h-12 w-14 shrink-0 rounded-md object-cover" />
+            )}
+            <span className="min-w-0 text-xs text-ink-secondary">
+              <span className="block truncate">{selectedEstablishment.barrio_nombre || selectedEstablishment.comuna_nombre}</span>
+              <span className="block">
+                {selectedEstablishment.codigo === 'PEND' ? 'Código por asignar' : `Código ${selectedEstablishment.codigo}`}
+              </span>
+            </span>
+          </button>
+        ) : selectedEstablishment ? (
           <EstablishmentDetailPanel
             establishment={selectedEstablishment}
             hideBackBar

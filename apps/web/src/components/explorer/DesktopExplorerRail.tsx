@@ -77,8 +77,7 @@ export function DesktopExplorerRail({
           </div>
           <div className="min-w-0">
             <h1 className="truncate font-display text-base font-semibold leading-tight tracking-tight text-ink-primary lg:text-lg">
-              <span className="font-bold text-accent">Geo</span>
-              <span className="font-semibold text-ink-primary">Establecimientos</span>
+              GEO-MED
             </h1>
             <p className="truncate text-xs text-ink-secondary">Medellín y Santa Elena</p>
           </div>

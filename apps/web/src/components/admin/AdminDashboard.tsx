@@ -344,7 +344,7 @@ export function AdminDashboard() {
                 />
               </div>
             ) : isMobile ? (
-              <div className="space-y-2.5">
+              <div className="divide-y divide-border-subtle border-y border-border-subtle bg-surface">
                 {items.length === 0 ? (
                   <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center text-sm text-ink-secondary">
                     No hay establecimientos que coincidan con los filtros actuales.
@@ -353,7 +353,7 @@ export function AdminDashboard() {
                   items.map((row) => (
                     <div
                       key={row.id}
-                      className="space-y-2 rounded-2xl border border-border-subtle border-b-2 border-b-brand-cyan/70 bg-surface p-3.5"
+                      className="space-y-2 px-2 py-4"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-xs font-semibold text-accent">
@@ -370,9 +370,6 @@ export function AdminDashboard() {
                         </span>
                       </div>
                       <h3 className="font-display text-sm font-semibold text-ink-primary">{row.nombre}</h3>
-                      <p className="text-xs text-ink-secondary">
-                        Responsable: <strong className="text-ink-primary">{row.responsable}</strong>
-                      </p>
                       <p className="text-xs text-ink-secondary">
                         {row.comuna_codigo} · {row.comuna_nombre}
                         {row.barrio_nombre ? ` / ${row.barrio_nombre}` : ''}

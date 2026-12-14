@@ -63,9 +63,6 @@ export function EstablishmentDetailPanel({
               : `${establishment.comuna_nombre} · Sin barrio urbano oficial en catálogo`}
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
-            <span className="rounded-full bg-accent-soft px-2.5 py-0.5 font-semibold text-accent">
-              Comuna <span className="tabular-nums">{establishment.comuna_codigo}</span>
-            </span>
             {establishment.codigo !== 'PEND' && (
               <span className="rounded-full bg-muted px-2.5 py-0.5 font-medium text-ink-primary">
                 Código <span className="font-mono font-semibold">{establishment.codigo}</span>

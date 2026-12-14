@@ -86,7 +86,7 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
     await expect(page.getByText('Sincronizado').first()).toBeVisible({ timeout: 15_000 });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(
-      page.getByRole('button', { name: /1001.*Sincronizado.*Café Poblado E2E/i })
+      page.getByRole('button', { name: /Café Poblado E2E.*1001.*Sincronizado/i })
     ).toBeVisible({ timeout: 10_000 });
 
     // 4. Go OFFLINE -> Register in Santa Elena (90, no invented barrio) -> Survive reload + reopen
@@ -132,8 +132,14 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
     });
 
     // Capture Sync Queue drawer screenshot
-    await reopenedPage.getByRole('button', { name: /Pendientes/i }).click();
-    await expect(reopenedPage.getByText(/Mis registros/i)).toBeVisible();
+    await reopenedPage.getByRole('button', { name: 'Mis registros', exact: true }).click();
+    const myRecords = reopenedPage.getByRole('dialog', { name: 'Mis registros' });
+    await expect(myRecords).toBeVisible();
+    await myRecords.getByRole('button', { name: 'Por sincronizar', exact: true }).click();
+    await expect(myRecords.getByText('Finca Café Santa Elena')).toBeVisible();
+    await myRecords.getByRole('button', { name: 'Borradores', exact: true }).click();
+    await expect(myRecords.getByText('No hay registros con este estado.')).toBeVisible();
+    await myRecords.getByRole('button', { name: 'Todos', exact: true }).click();
     await reopenedPage.screenshot({ path: testInfo.outputPath('sync-queue-drawer.png') });
     await reopenedPage.getByRole('button', { name: /Cerrar cola de sincronización/i }).click();
 
@@ -141,7 +147,7 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
     await context.setOffline(false);
     await reopenedPage.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(
-      reopenedPage.getByRole('button', { name: /1002.*Sincronizado.*Finca Café Santa Elena/i })
+      reopenedPage.getByRole('button', { name: /Finca Café Santa Elena.*1002.*Sincronizado/i })
     ).toBeVisible({ timeout: 15_000 });
 
     // Verify no duplicates on public API
