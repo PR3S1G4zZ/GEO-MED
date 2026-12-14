@@ -204,53 +204,7 @@ export function AdminDashboard() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 p-4 md:p-6">
-        {/* Operational KPIs */}
-        <section aria-label="Indicadores operativos" className="grid grid-cols-2 divide-x divide-border-subtle border-y border-border-subtle lg:grid-cols-4">
-          <MetricCard
-            label="Establecimientos activos"
-            value={metricsQuery.data?.total_activos ?? 0}
-            sub={`${metricsQuery.data?.total_inactivos ?? 0} inactivos`}
-          />
-          <MetricCard
-            label="Registros recientes (7 días)"
-            value={metricsQuery.data?.recientes_7_dias ?? 0}
-            sub="Caracterizados en campo"
-          />
-          <MetricCard
-            label="Pendientes ArcGIS"
-            value={metricsQuery.data?.pendientes_arcgis ?? 0}
-            sub="Etapa 2 en espera"
-          />
-          <MetricCard
-            label="Errores de integración"
-            value={metricsQuery.data?.errores_sync ?? 0}
-            sub="Requieren revisión"
-            highlightError={(metricsQuery.data?.errores_sync ?? 0) > 0}
-          />
-        </section>
-
-        {/* Territory Summary Strip */}
-        {(metricsQuery.data?.por_territorio?.length ?? 0) > 0 && (
-          <section className="rounded-2xl border border-border-subtle bg-surface p-4">
-            <h2 className="section-underline mb-3 font-display text-sm font-semibold text-ink-primary">
-              Distribución por comuna o corregimiento
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              {metricsQuery.data?.por_territorio.map((t) => (
-                <span
-                  key={t.comuna_codigo}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3 py-1 text-xs"
-                >
-                  <span className="font-mono font-semibold text-accent">{t.comuna_codigo}</span>
-                  <span className="text-ink-primary">{t.comuna_nombre}</span>
-                  <strong className="font-mono text-ink-primary">{t.cantidad}</strong>
-                </span>
-              ))}
-            </div>
-          </section>
-        )}
-
+      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 p-4 md:p-6">
         <Tabs.Root defaultValue="records" className="space-y-4">
           <Tabs.List className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl border border-border-subtle bg-surface p-1">
             <Tabs.Trigger
@@ -269,7 +223,7 @@ export function AdminDashboard() {
 
           <Tabs.Content value="records" className="space-y-4">
             {/* Filters & View Switcher */}
-            <div className="grid grid-cols-1 gap-3 rounded-2xl border border-border-subtle bg-surface p-4 md:grid-cols-2 lg:grid-cols-12 lg:items-end">
+            <div className="grid grid-cols-1 gap-3 rounded-lg border border-border-subtle bg-surface p-3 md:grid-cols-2 lg:grid-cols-12 lg:items-end">
               <div className="lg:col-span-4">
                 <label className="mb-1 block text-xs font-semibold text-ink-secondary">
                   Buscar por código, nombre o responsable
@@ -560,6 +514,52 @@ export function AdminDashboard() {
             )}
           </Tabs.Content>
         </Tabs.Root>
+        {/* Operational KPIs */}
+        <section aria-label="Indicadores operativos" className="grid grid-cols-2 md:order-first divide-x divide-border-subtle border-y border-border-subtle lg:grid-cols-4">
+          <MetricCard
+            label="Establecimientos activos"
+            value={metricsQuery.data?.total_activos ?? 0}
+            sub={`${metricsQuery.data?.total_inactivos ?? 0} inactivos`}
+          />
+          <MetricCard
+            label="Registros recientes (7 días)"
+            value={metricsQuery.data?.recientes_7_dias ?? 0}
+            sub="Caracterizados en campo"
+          />
+          <MetricCard
+            label="Pendientes ArcGIS"
+            value={metricsQuery.data?.pendientes_arcgis ?? 0}
+            sub="Etapa 2 en espera"
+          />
+          <MetricCard
+            label="Errores de integración"
+            value={metricsQuery.data?.errores_sync ?? 0}
+            sub="Requieren revisión"
+            highlightError={(metricsQuery.data?.errores_sync ?? 0) > 0}
+          />
+        </section>
+
+        {/* Territory Summary Strip */}
+        {(metricsQuery.data?.por_territorio?.length ?? 0) > 0 && (
+          <section className="rounded-2xl border border-border-subtle bg-surface p-4 md:order-first">
+            <h2 className="section-underline mb-3 font-display text-sm font-semibold text-ink-primary">
+              Distribución por comuna o corregimiento
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              {metricsQuery.data?.por_territorio.map((t) => (
+                <span
+                  key={t.comuna_codigo}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3 py-1 text-xs"
+                >
+                  <span className="font-mono font-semibold text-accent">{t.comuna_codigo}</span>
+                  <span className="text-ink-primary">{t.comuna_nombre}</span>
+                  <strong className="font-mono text-ink-primary">{t.cantidad}</strong>
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
+
       </main>
 
       <AdminDetailDrawer
