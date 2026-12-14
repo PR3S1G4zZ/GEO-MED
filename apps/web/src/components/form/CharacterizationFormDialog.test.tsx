@@ -170,7 +170,7 @@ describe('Validaciones de Caracterización (F3)', () => {
     expect(screen.getByTestId('signature-canvas')).toBe(canvas);
 
     // Submit
-    await user.click(screen.getByRole('button', { name: /Guardar caracterización/i }));
+    await user.click(screen.getByRole('button', { name: /Guardar registro/i }));
 
     await waitFor(() => {
       expect(onSubmitRecord).toHaveBeenCalledTimes(1);

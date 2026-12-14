@@ -11,7 +11,7 @@ const STATE_CONFIG: Record<
     icon: CheckCircle2,
   },
   pending: {
-    label: 'Pendiente de envío',
+    label: 'Pendiente de sincronizar',
     classes: 'text-status-pending',
     icon: Clock,
   },
@@ -26,7 +26,7 @@ const STATE_CONFIG: Record<
     icon: AlertCircle,
   },
   draft: {
-    label: 'Borrador local',
+    label: 'Borrador',
     classes: 'text-status-offline',
     icon: FileEdit,
   },

@@ -262,19 +262,18 @@ export function CharacterizationFormDialog({
         <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/45" />
         <Dialog.Content
           aria-describedby="char-form-desc"
-          className="fixed inset-0 z-[1520] flex flex-col bg-surface md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[90dvh] md:w-[calc(100%-32px)] md:max-w-2xl md:-translate-x-1/2 md:-translate-y-1/2 md:overflow-hidden md:rounded-2xl md:shadow-float"
+          className="fixed inset-0 z-[1520] flex flex-col bg-surface md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[90dvh] md:w-[calc(100%-32px)] md:max-w-5xl md:-translate-x-1/2 md:-translate-y-1/2 md:overflow-hidden md:rounded-2xl md:shadow-float"
         >
           {/* Franja superior corporativa */}
-          <div className="h-1 w-full shrink-0 bg-brand-accent" aria-hidden="true" />
 
           {/* Header */}
           <div
-            className="flex items-center justify-between gap-3 border-b border-border-subtle bg-hero-soft px-4 py-3 md:px-6"
+            className="flex items-center justify-between gap-3 border-b border-border-subtle bg-surface px-4 py-3 md:px-6"
             style={{ paddingTop: 'max(12px, var(--safe-top))' }}
           >
             <div className="min-w-0 flex-1">
               <Dialog.Title className="font-display text-lg font-bold tracking-tight text-ink-primary sm:text-xl">
-                Caracterizar establecimiento
+                Registrar establecimiento
               </Dialog.Title>
               <p id="char-form-desc" className="text-xs text-ink-secondary">
                 Medellín y Santa Elena · Captura en campo
@@ -297,7 +296,9 @@ export function CharacterizationFormDialog({
             className="flex min-h-0 flex-1 flex-col"
             noValidate
           >
-            <div className="flex-1 space-y-5 overflow-y-auto overflow-x-hidden px-4 py-4 md:px-6">
+            <div className="flex-1 space-y-6 overflow-y-auto overflow-x-hidden px-4 py-4 md:grid md:grid-cols-2 md:items-start md:gap-6 md:space-y-0 md:px-6">
+              <section aria-label="Establecimiento" className="min-w-0 space-y-4 md:col-start-1">
+                <h3 className="border-b border-border-subtle pb-2 text-base font-semibold text-ink-primary">Establecimiento</h3>
               {/* 1. Código automático del formulario */}
               <div className="border-b border-border-subtle pb-3">
                 <span className="block text-xs font-semibold text-ink-secondary">
@@ -364,92 +365,6 @@ export function CharacterizationFormDialog({
                     </p>
                   )}
                 </div>
-              </div>
-
-              {/* 4. Fotografía del establecimiento */}
-              <div>
-                <span className="mb-1.5 block text-sm font-semibold text-ink-primary">
-                  Fotografía del establecimiento *
-                </span>
-                <input
-                  ref={cameraInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  capture="environment"
-                  aria-label="Tomar fotografía con cámara"
-                  onChange={(e) => void handleFileSelected(e.target.files?.[0])}
-                  className="hidden"
-                />
-                <input
-                  ref={galleryInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  aria-label="Seleccionar fotografía de galería"
-                  data-testid="photo-gallery-input"
-                  onChange={(e) => void handleFileSelected(e.target.files?.[0])}
-                  className="hidden"
-                />
-
-                {photoState ? (
-                  <div className="space-y-2 rounded-xl border border-border-subtle bg-canvas p-3">
-                    <img
-                      src={photoState.photoDataUrl}
-                      alt="Vista previa del establecimiento"
-                      className="max-h-52 w-full rounded-lg object-cover"
-                    />
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-xs text-ink-secondary">
-                        {(photoState.photoBlob.size / 1024).toFixed(0)} KB · miniatura{' '}
-                        {(photoState.thumbnailBlob.size / 1024).toFixed(0)} KB
-                      </span>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => cameraInputRef.current?.click()}
-                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:text-accent sm:min-h-[38px]"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5 text-brand-blue" />
-                          <span>Cámara</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => galleryInputRef.current?.click()}
-                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:text-accent sm:min-h-[38px]"
-                        >
-                          <ImagePlus className="h-3.5 w-3.5 text-brand-cyan" />
-                          <span>Reemplazar</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      disabled={processingPhoto}
-                      onClick={() => cameraInputRef.current?.click()}
-                      className="flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-strong bg-canvas px-3 py-3 text-xs font-semibold text-ink-primary transition hover:border-brand-blue hover:bg-accent-soft/50"
-                    >
-                      <Camera className="h-5 w-5 text-brand-blue" />
-                      <span>Tomar con cámara</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={processingPhoto}
-                      onClick={() => galleryInputRef.current?.click()}
-                      className="flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-strong bg-canvas px-3 py-3 text-xs font-semibold text-ink-primary transition hover:border-brand-cyan hover:bg-accent-soft/50"
-                    >
-                      <ImagePlus className="h-5 w-5 text-brand-cyan" />
-                      <span>Elegir de galería</span>
-                    </button>
-                  </div>
-                )}
-
-                {(photoError || form.formState.errors.has_foto) && (
-                  <p role="alert" className="mt-1 text-xs font-semibold text-status-error">
-                    {photoError || form.formState.errors.has_foto?.message}
-                  </p>
-                )}
               </div>
 
               {/* 5 & 6. Comuna/Corregimiento y Barrio dependiente */}
@@ -606,6 +521,95 @@ export function CharacterizationFormDialog({
                 </div>
               )}
 
+              </section>
+              <section aria-label="Foto y ubicación" className="min-w-0 space-y-4 md:col-start-2 md:row-span-2 md:row-start-1">
+                <h3 className="border-b border-border-subtle pb-2 text-base font-semibold text-ink-primary">Foto y ubicación</h3>
+              {/* 4. Fotografía del establecimiento */}
+              <div>
+                <span className="mb-1.5 block text-sm font-semibold text-ink-primary">
+                  Fotografía del establecimiento *
+                </span>
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  capture="environment"
+                  aria-label="Tomar fotografía con cámara"
+                  onChange={(e) => void handleFileSelected(e.target.files?.[0])}
+                  className="hidden"
+                />
+                <input
+                  ref={galleryInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  aria-label="Seleccionar fotografía de galería"
+                  data-testid="photo-gallery-input"
+                  onChange={(e) => void handleFileSelected(e.target.files?.[0])}
+                  className="hidden"
+                />
+
+                {photoState ? (
+                  <div className="space-y-2 rounded-xl border border-border-subtle bg-canvas p-3">
+                    <img
+                      src={photoState.photoDataUrl}
+                      alt="Vista previa del establecimiento"
+                      className="max-h-52 w-full rounded-lg object-cover"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-xs text-ink-secondary">
+                        {(photoState.photoBlob.size / 1024).toFixed(0)} KB · miniatura{' '}
+                        {(photoState.thumbnailBlob.size / 1024).toFixed(0)} KB
+                      </span>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => cameraInputRef.current?.click()}
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:text-accent sm:min-h-[38px]"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5 text-brand-blue" />
+                          <span>Cámara</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => galleryInputRef.current?.click()}
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:text-accent sm:min-h-[38px]"
+                        >
+                          <ImagePlus className="h-3.5 w-3.5 text-brand-cyan" />
+                          <span>Reemplazar</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={processingPhoto}
+                      onClick={() => cameraInputRef.current?.click()}
+                      className="flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-strong bg-canvas px-3 py-3 text-xs font-semibold text-ink-primary transition hover:border-brand-blue hover:bg-accent-soft/50"
+                    >
+                      <Camera className="h-5 w-5 text-brand-blue" />
+                      <span>Tomar con cámara</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={processingPhoto}
+                      onClick={() => galleryInputRef.current?.click()}
+                      className="flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-strong bg-canvas px-3 py-3 text-xs font-semibold text-ink-primary transition hover:border-brand-cyan hover:bg-accent-soft/50"
+                    >
+                      <ImagePlus className="h-5 w-5 text-brand-cyan" />
+                      <span>Elegir de galería</span>
+                    </button>
+                  </div>
+                )}
+
+                {(photoError || form.formState.errors.has_foto) && (
+                  <p role="alert" className="mt-1 text-xs font-semibold text-status-error">
+                    {photoError || form.formState.errors.has_foto?.message}
+                  </p>
+                )}
+              </div>
+
               {/* Captura Geográfica GPS */}
               <GpsCaptureField
                 coordinates={capturedCoords}
@@ -615,6 +619,9 @@ export function CharacterizationFormDialog({
                 validationError={form.formState.errors.coordinates?.message}
               />
 
+              </section>
+              <section aria-label="Autorización y firma" className="min-w-0 space-y-4 md:col-start-1">
+                <h3 className="border-b border-border-subtle pb-2 text-base font-semibold text-ink-primary">Autorización y firma</h3>
               {/* 7. Aceptación de derechos de autor */}
               <div className="rounded-xl border border-border-subtle bg-canvas p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
@@ -689,6 +696,7 @@ export function CharacterizationFormDialog({
                 />
               </div>
 
+              </section>
               {submitError && (
                 <div
                   role="alert"
@@ -754,7 +762,7 @@ export function CharacterizationFormDialog({
                     }}
                     className="min-h-[42px] flex-1 rounded-full border border-border-subtle bg-muted px-4 text-sm font-semibold text-ink-secondary hover:text-ink-primary sm:min-h-[44px] sm:flex-initial"
                   >
-                    Borrador
+                    Guardar borrador
                   </button>
                 )}
               </div>
@@ -762,11 +770,11 @@ export function CharacterizationFormDialog({
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-brand-cta px-5 text-center text-sm font-semibold text-white shadow-sm transition hover:opacity-95 disabled:opacity-60 sm:w-auto sm:px-6"
+                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-center text-sm font-semibold text-white shadow-sm transition hover:opacity-95 disabled:opacity-60 sm:w-auto sm:px-6"
               >
                 <Save aria-hidden="true" className="h-4 w-4 shrink-0" />
                 <span>
-                  {submitting ? 'Guardando...' : 'Guardar caracterización'}
+                  {submitting ? 'Guardando...' : 'Guardar registro'}
                 </span>
               </button>
             </div>

@@ -145,7 +145,6 @@ export function AdminDashboard() {
 
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-ink-primary">
-      <div className="h-1 w-full bg-brand-accent" aria-hidden="true" />
       {/* Top Bar */}
       <header
         className="border-b border-border-subtle bg-surface px-4 py-3 md:px-6"
@@ -207,31 +206,27 @@ export function AdminDashboard() {
 
       <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 p-4 md:p-6">
         {/* Operational KPIs */}
-        <section aria-label="Indicadores operativos" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <section aria-label="Indicadores operativos" className="grid grid-cols-2 divide-x divide-border-subtle border-y border-border-subtle lg:grid-cols-4">
           <MetricCard
             label="Establecimientos activos"
             value={metricsQuery.data?.total_activos ?? 0}
             sub={`${metricsQuery.data?.total_inactivos ?? 0} inactivos`}
-            accentClass="border-t-brand-blue"
           />
           <MetricCard
             label="Registros recientes (7 días)"
             value={metricsQuery.data?.recientes_7_dias ?? 0}
             sub="Caracterizados en campo"
-            accentClass="border-t-brand-cyan"
           />
           <MetricCard
             label="Pendientes ArcGIS"
             value={metricsQuery.data?.pendientes_arcgis ?? 0}
             sub="Etapa 2 en espera"
-            accentClass="border-t-brand-orange"
           />
           <MetricCard
             label="Errores de integración"
             value={metricsQuery.data?.errores_sync ?? 0}
             sub="Requieren revisión"
             highlightError={(metricsQuery.data?.errores_sync ?? 0) > 0}
-            accentClass="border-t-brand-purple"
           />
         </section>
 
@@ -260,13 +255,13 @@ export function AdminDashboard() {
           <Tabs.List className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl border border-border-subtle bg-surface p-1">
             <Tabs.Trigger
               value="records"
-              className="rounded-xl px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:bg-brand-cta data-[state=active]:text-white"
+              className="min-h-11 border-b-2 border-transparent px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:border-accent data-[state=active]:text-accent"
             >
               Establecimientos ({items.length})
             </Tabs.Trigger>
             <Tabs.Trigger
               value="arcgis"
-              className="rounded-xl px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:bg-brand-cta data-[state=active]:text-white"
+              className="min-h-11 border-b-2 border-transparent px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:border-accent data-[state=active]:text-accent"
             >
               Integración ArcGIS ({jobsQuery.data?.items?.length ?? 0})
             </Tabs.Trigger>
@@ -585,16 +580,14 @@ function MetricCard({
   value,
   sub,
   highlightError = false,
-  accentClass = 'border-t-brand-blue',
 }: {
   label: string;
   value: number;
   sub: string;
   highlightError?: boolean;
-  accentClass?: string;
 }) {
   return (
-    <div className={`rounded-2xl border border-border-subtle border-t-4 bg-surface p-4 ${highlightError ? 'border-t-status-error' : accentClass}`}>
+    <div className="min-w-0 bg-surface px-3 py-3">
       <span className="block text-xs font-semibold text-ink-secondary">{label}</span>
       <span
         className={`mt-1 block font-display text-2xl font-bold tabular-nums ${

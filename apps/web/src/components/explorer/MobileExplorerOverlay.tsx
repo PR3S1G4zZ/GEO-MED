@@ -59,7 +59,6 @@ export function MobileExplorerOverlay({
         style={{ paddingTop: 'calc(12px + var(--safe-top))' }}
       >
         <div className="pointer-events-auto overflow-hidden rounded-2xl border border-border-subtle/80 bg-surface shadow-float">
-          <div className="h-[3px] w-full bg-brand-accent" aria-hidden="true" />
           <div className="flex items-center gap-1 p-1">
             <button
               type="button"
@@ -78,7 +77,7 @@ export function MobileExplorerOverlay({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Nombre o código"
                 aria-label="Buscar establecimiento"
-                className="h-10 w-full rounded-full bg-muted/80 pl-8 pr-6 text-base text-ink-primary placeholder:text-ink-muted"
+                className="h-10 w-full rounded-md border border-border-subtle bg-canvas pl-8 pr-6 text-base text-ink-primary placeholder:text-ink-muted"
               />
               {searchQuery && (
                 <button
@@ -96,11 +95,12 @@ export function MobileExplorerOverlay({
               type="button"
               onClick={() => setFilterOpen(true)}
               aria-label="Filtrar por comuna o barrio"
-              className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition ${
+              className={`relative flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-md px-2 text-xs font-semibold transition ${
                 activeFilterCount > 0 ? 'bg-accent-soft text-accent' : 'text-ink-primary hover:bg-accent-soft hover:text-accent'
               }`}
             >
-              <SlidersHorizontal className="h-5 w-5" />
+              <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
+              <span>Filtros</span>
               {activeFilterCount > 0 && (
                 <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-brand-purple text-[10px] font-semibold text-white">
                   {activeFilterCount}
@@ -259,7 +259,7 @@ export function MobileExplorerOverlay({
               <button
                 type="button"
                 onClick={() => setFilterOpen(false)}
-                className="min-h-[44px] flex-1 rounded-full bg-brand-cta px-4 text-sm font-semibold text-white shadow-sm hover:opacity-95"
+                className="min-h-[44px] flex-1 rounded-full bg-accent px-4 text-sm font-semibold text-white shadow-sm hover:opacity-95"
               >
                 Aplicar ({establishments.length})
               </button>
@@ -280,7 +280,7 @@ export function MobileExplorerOverlay({
             }}
           >
             <div
-              className="flex items-center justify-between bg-brand-bar px-4 pb-4 text-white"
+              className="flex items-center justify-between bg-accent px-4 pb-4 text-white"
               style={{ paddingTop: 'max(16px, var(--safe-top))' }}
             >
               <div>
@@ -311,7 +311,7 @@ export function MobileExplorerOverlay({
               >
                 <span className="flex items-center gap-2.5">
                   <Clock className="h-4 w-4 text-brand-blue" />
-                  Cola de sincronización
+                  Mis registros
                 </span>
                 {pendingCount > 0 && (
                   <span className="rounded-full bg-status-pending-bg px-2 py-0.5 text-xs font-semibold text-status-pending tabular-nums">

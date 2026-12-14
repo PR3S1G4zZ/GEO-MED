@@ -46,7 +46,7 @@ export function EstablishmentDetailPanel({
             className="geo-press -ml-2 inline-flex min-h-[44px] items-center gap-2 rounded-full px-3 text-sm font-semibold text-ink-secondary hover:bg-accent-soft hover:text-accent"
           >
             <ArrowLeft className="h-4 w-4" />
-            <span>Volver al listado</span>
+            <span>Resultados</span>
           </button>
         </div>
       )}
@@ -59,7 +59,7 @@ export function EstablishmentDetailPanel({
           </h2>
           <p className="mt-1.5 text-sm leading-snug text-ink-secondary">
             {establishment.barrio_nombre
-              ? `${establishment.barrio_nombre} · ${establishment.comuna_nombre}`
+              ? `${establishment.barrio_nombre} · Comuna ${Number(establishment.comuna_codigo)}`
               : `${establishment.comuna_nombre} · Sin barrio urbano oficial en catálogo`}
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
@@ -87,10 +87,10 @@ export function EstablishmentDetailPanel({
           <p className="text-xs text-ink-secondary">Sin fotografía disponible</p>
         )}
 
-        <section aria-label="Ubicación registrada" className="pt-1">
-          <h3 className="section-underline font-display text-base font-semibold text-ink-primary">
+        <details className="border-y border-border-subtle py-2">
+          <summary className="min-h-11 cursor-pointer py-2 font-semibold text-ink-primary">
             Ubicación registrada
-          </h3>
+          </summary>
           <dl className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 text-[13px]">
             <dt className="text-ink-secondary">Latitud</dt>
             <dd className="text-right font-semibold tabular-nums">{establishment.latitud.toFixed(5)}°</dd>
@@ -113,7 +113,7 @@ export function EstablishmentDetailPanel({
             <Crosshair className="h-4 w-4 text-brand-cyan" />
             <span>Centrar en el mapa</span>
           </button>
-        </section>
+        </details>
 
         {/* Role-gated Institutional Evidence */}
         <section aria-label="Acceso institucional" className="pt-1">

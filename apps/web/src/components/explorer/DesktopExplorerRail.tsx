@@ -68,12 +68,11 @@ export function DesktopExplorerRail({
       className="relative z-[950] flex h-full w-[288px] lg:w-[360px] xl:w-[380px] shrink-0 flex-col border-r border-border-subtle bg-surface"
     >
       {/* Franja superior corporativa (sin escudos ni marcas oficiales) */}
-      <div className="h-1 w-full shrink-0 bg-brand-accent" aria-hidden="true" />
 
       {/* Brand Header */}
-      <div className="flex items-center justify-between border-b border-border-subtle bg-hero-soft px-4 py-3.5 lg:px-5 lg:py-4">
+      <div className="flex items-center justify-between border-b border-border-subtle bg-surface px-4 py-3.5 lg:px-5 lg:py-4">
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-bar text-white shadow-sm">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-white shadow-sm">
             <MapIcon className="h-5 w-5" />
           </div>
           <div className="min-w-0">
@@ -101,7 +100,11 @@ export function DesktopExplorerRail({
           isSyncing={isSyncing}
           onClick={() => setSyncDrawerOpen(true)}
         />
-        <span className="text-xs text-ink-secondary tabular-nums">
+        <button type="button" onClick={() => setSyncDrawerOpen(true)}
+          className="min-h-11 shrink-0 px-1 text-xs font-semibold text-accent hover:underline">
+          Mis registros
+        </button>
+        <span className="text-right text-xs text-ink-secondary tabular-nums">
           {establishments.length} {establishments.length === 1 ? 'establecimiento' : 'establecimientos'}
         </span>
       </div>

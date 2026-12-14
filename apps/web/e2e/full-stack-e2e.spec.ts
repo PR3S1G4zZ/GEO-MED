@@ -78,7 +78,7 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
     await drawSignature(page);
 
     await page.screenshot({ path: testInfo.outputPath('form-desktop-1440x900.png') });
-    await page.getByRole('button', { name: /Guardar caracterización/i }).click();
+    await page.getByRole('button', { name: /Guardar registro/i }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
     // Wait for server assignment of 1001 in detail panel and synced state before reload
@@ -115,7 +115,7 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
 
     await page.locator('#derechos-checkbox').click();
     await drawSignature(page);
-    await page.getByRole('button', { name: /Guardar caracterización/i }).click();
+    await page.getByRole('button', { name: /Guardar registro/i }).click();
 
     await expect(page.getByText('Finca Café Santa Elena').first()).toBeVisible();
 
@@ -133,7 +133,7 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
 
     // Capture Sync Queue drawer screenshot
     await reopenedPage.getByRole('button', { name: /Pendientes/i }).click();
-    await expect(reopenedPage.getByText(/Registros locales/i)).toBeVisible();
+    await expect(reopenedPage.getByText(/Mis registros/i)).toBeVisible();
     await reopenedPage.screenshot({ path: testInfo.outputPath('sync-queue-drawer.png') });
     await reopenedPage.getByRole('button', { name: /Cerrar cola de sincronización/i }).click();
 

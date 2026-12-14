@@ -178,7 +178,7 @@ function createClusterNode(count: number): HTMLElement {
   const el = document.createElement('div');
   el.style.cssText = `
     width: ${size}px; height: ${size}px; border-radius: 9999px;
-    background: linear-gradient(135deg, #004884 0%, #3366CC 65%, #00A7B8 100%);
+    background: #004884;
     color: #FFFFFF;
     border: 3px solid #FFFFFF;
     box-shadow: 0 3px 12px rgba(0, 40, 85, 0.30);
@@ -326,7 +326,7 @@ export function CartographicMap({
       radius: userLocation.accuracy,
       color: '#3366CC',
       fillColor: '#00AEEF',
-      fillOpacity: 0.14,
+      fillOpacity: 0.06,
       weight: 1.5,
     }).addTo(layer);
 
@@ -523,7 +523,7 @@ export function CartographicMap({
           <button
             type="button"
             onClick={() => setCreateModalOpen(true)}
-            className="geo-press inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-full bg-brand-cta px-4 text-sm font-semibold text-white shadow-sm hover:opacity-95"
+            className="geo-press inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-full bg-accent px-4 text-sm font-semibold text-white shadow-sm hover:opacity-95"
           >
             <Plus className="h-4 w-4 shrink-0" />
             <span className="hidden lg:inline">Registrar establecimiento</span>
@@ -537,7 +537,7 @@ export function CartographicMap({
         <div className="pointer-events-none absolute left-1/2 top-28 z-[900] -translate-x-1/2 md:top-20">
           <div className="flex items-center gap-2 rounded-full border border-border-subtle bg-surface px-3.5 py-1.5 text-xs font-semibold text-ink-secondary shadow-float">
             <WifiOff className="h-3.5 w-3.5 text-status-offline" />
-            <span>Cartografía base parcial sin conexión</span>
+            <span>Mapa base no disponible o parcial. Puedes seguir registrando.</span>
           </div>
         </div>
       )}
@@ -559,7 +559,7 @@ export function CartographicMap({
             : 'bottom-[calc(16px+var(--safe-bottom))]'
         }`}
       >
-        <div className="pointer-events-auto rounded-xl border border-border-subtle/80 bg-surface p-0.5 shadow-float">
+        <div className="pointer-events-auto flex items-center gap-1 rounded-lg border border-border-subtle bg-surface p-0.5 shadow-float">
           <button
             type="button"
             onClick={() => setTerritoryVisible((visible) => !visible)}
@@ -572,8 +572,17 @@ export function CartographicMap({
             }`}
           >
             <Layers aria-hidden="true" className="h-4 w-4 text-brand-cyan" />
-            <span>Límites</span>
+            <span>Capas</span>
           </button>
+          <details className="relative border-l border-border-subtle">
+            <summary className="flex min-h-11 cursor-pointer items-center px-2 text-xs font-semibold text-ink-secondary">
+              Leyenda
+            </summary>
+            <div className="absolute bottom-full right-0 mb-2 w-44 space-y-2 rounded-md border border-border-subtle bg-surface p-3 text-xs text-ink-primary shadow-float">
+              <p><span aria-hidden="true" className="mr-2 inline-block h-2.5 w-2.5 rounded-full bg-accent" />Establecimiento</p>
+              {territoryVisible && <p><span aria-hidden="true" className="mr-2 inline-block w-3 border-t border-brand-blue align-middle" />Límites territoriales</p>}
+            </div>
+          </details>
         </div>
 
         {territory.isLoading && (
@@ -625,7 +634,7 @@ export function CartographicMap({
           type="button"
           onClick={() => setCreateModalOpen(true)}
           aria-label="Registrar establecimiento"
-          className="geo-map-controls-fab pointer-events-auto flex h-12 items-center gap-1.5 geo-press rounded-full bg-brand-cta px-4 text-sm font-semibold text-white shadow-float hover:opacity-95 md:hidden"
+          className="geo-map-controls-fab pointer-events-auto flex h-12 items-center gap-1.5 geo-press rounded-full bg-accent px-4 text-sm font-semibold text-white shadow-float hover:opacity-95 md:hidden"
         >
           <Plus className="h-4 w-4" />
           <span>Registrar</span>
