@@ -1,6 +1,4 @@
 import { test, expect } from '@playwright/test';
-import fs from 'node:fs';
-import path from 'node:path';
 
 const VIEWPORTS = [
   { name: 'mobile-390x844', width: 390, height: 844, isMobile: true },
@@ -8,10 +6,6 @@ const VIEWPORTS = [
   { name: 'desktop-1440x900', width: 1440, height: 900, isMobile: false },
   { name: 'desktop-1920x1080', width: 1920, height: 1080, isMobile: false },
 ];
-
-const OUT_DIR = path.resolve(
-  'C:/Users/USUARIO/.gemini/antigravity-cli/brain/df7203d2-08d3-450c-9699-1179a2a0a6f8/scratch/ui-reviews/f2'
-);
 
 test.describe('Auditoría visual F2 — Experiencia cartográfica', () => {
   for (const vp of VIEWPORTS) {
@@ -31,6 +25,10 @@ test.describe('Auditoría visual F2 — Experiencia cartográfica', () => {
       await expect(comunaBoundaries).toHaveCount(0);
       await territorialLimits.click();
       await expect(comunaBoundaries).toHaveCount(21);
+      const legend = page.getByText('Leyenda', { exact: true });
+      await legend.click();
+      await expect(page.locator('details[open]').getByText('Límites territoriales', { exact: true })).toBeVisible();
+      await legend.click();
 
       // Assert zero horizontal overflow
       const overflowX = await page.evaluate(
@@ -42,6 +40,8 @@ test.describe('Auditoría visual F2 — Experiencia cartográfica', () => {
         path: testInfo.outputPath(`${vp.name}-explore.png`),
         fullPage: false,
       });
+
+      if (vp.isMobile) await expect(page.getByText('Filtros', { exact: true }).first()).toBeVisible();
 
       // Verify selection opens contextual detail and highlights marker
       if (vp.isMobile) {

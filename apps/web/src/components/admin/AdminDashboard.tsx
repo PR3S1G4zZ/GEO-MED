@@ -145,7 +145,6 @@ export function AdminDashboard() {
 
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-ink-primary">
-      <div className="h-1 w-full bg-brand-accent" aria-hidden="true" />
       {/* Top Bar */}
       <header
         className="border-b border-border-subtle bg-surface px-4 py-3 md:px-6"
@@ -205,68 +204,18 @@ export function AdminDashboard() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 p-4 md:p-6">
-        {/* Operational KPIs */}
-        <section aria-label="Indicadores operativos" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <MetricCard
-            label="Establecimientos activos"
-            value={metricsQuery.data?.total_activos ?? 0}
-            sub={`${metricsQuery.data?.total_inactivos ?? 0} inactivos`}
-            accentClass="border-t-brand-blue"
-          />
-          <MetricCard
-            label="Registros recientes (7 días)"
-            value={metricsQuery.data?.recientes_7_dias ?? 0}
-            sub="Caracterizados en campo"
-            accentClass="border-t-brand-cyan"
-          />
-          <MetricCard
-            label="Pendientes ArcGIS"
-            value={metricsQuery.data?.pendientes_arcgis ?? 0}
-            sub="Etapa 2 en espera"
-            accentClass="border-t-brand-orange"
-          />
-          <MetricCard
-            label="Errores de integración"
-            value={metricsQuery.data?.errores_sync ?? 0}
-            sub="Requieren revisión"
-            highlightError={(metricsQuery.data?.errores_sync ?? 0) > 0}
-            accentClass="border-t-brand-purple"
-          />
-        </section>
-
-        {/* Territory Summary Strip */}
-        {(metricsQuery.data?.por_territorio?.length ?? 0) > 0 && (
-          <section className="rounded-2xl border border-border-subtle bg-surface p-4">
-            <h2 className="section-underline mb-3 font-display text-sm font-semibold text-ink-primary">
-              Distribución por comuna o corregimiento
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              {metricsQuery.data?.por_territorio.map((t) => (
-                <span
-                  key={t.comuna_codigo}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3 py-1 text-xs"
-                >
-                  <span className="font-mono font-semibold text-accent">{t.comuna_codigo}</span>
-                  <span className="text-ink-primary">{t.comuna_nombre}</span>
-                  <strong className="font-mono text-ink-primary">{t.cantidad}</strong>
-                </span>
-              ))}
-            </div>
-          </section>
-        )}
-
+      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 p-4 md:p-6">
         <Tabs.Root defaultValue="records" className="space-y-4">
           <Tabs.List className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl border border-border-subtle bg-surface p-1">
             <Tabs.Trigger
               value="records"
-              className="rounded-xl px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:bg-brand-cta data-[state=active]:text-white"
+              className="min-h-11 border-b-2 border-transparent px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:border-accent data-[state=active]:text-accent"
             >
               Establecimientos ({items.length})
             </Tabs.Trigger>
             <Tabs.Trigger
               value="arcgis"
-              className="rounded-xl px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:bg-brand-cta data-[state=active]:text-white"
+              className="min-h-11 border-b-2 border-transparent px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:border-accent data-[state=active]:text-accent"
             >
               Integración ArcGIS ({jobsQuery.data?.items?.length ?? 0})
             </Tabs.Trigger>
@@ -274,7 +223,7 @@ export function AdminDashboard() {
 
           <Tabs.Content value="records" className="space-y-4">
             {/* Filters & View Switcher */}
-            <div className="grid grid-cols-1 gap-3 rounded-2xl border border-border-subtle bg-surface p-4 md:grid-cols-2 lg:grid-cols-12 lg:items-end">
+            <div className="grid grid-cols-1 gap-3 rounded-lg border border-border-subtle bg-surface p-3 md:grid-cols-2 lg:grid-cols-12 lg:items-end">
               <div className="lg:col-span-4">
                 <label className="mb-1 block text-xs font-semibold text-ink-secondary">
                   Buscar por código, nombre o responsable
@@ -349,7 +298,7 @@ export function AdminDashboard() {
                 />
               </div>
             ) : isMobile ? (
-              <div className="space-y-2.5">
+              <div className="divide-y divide-border-subtle border-y border-border-subtle bg-surface">
                 {items.length === 0 ? (
                   <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center text-sm text-ink-secondary">
                     No hay establecimientos que coincidan con los filtros actuales.
@@ -358,7 +307,7 @@ export function AdminDashboard() {
                   items.map((row) => (
                     <div
                       key={row.id}
-                      className="space-y-2 rounded-2xl border border-border-subtle border-b-2 border-b-brand-cyan/70 bg-surface p-3.5"
+                      className="space-y-2 px-2 py-4"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-xs font-semibold text-accent">
@@ -375,9 +324,6 @@ export function AdminDashboard() {
                         </span>
                       </div>
                       <h3 className="font-display text-sm font-semibold text-ink-primary">{row.nombre}</h3>
-                      <p className="text-xs text-ink-secondary">
-                        Responsable: <strong className="text-ink-primary">{row.responsable}</strong>
-                      </p>
                       <p className="text-xs text-ink-secondary">
                         {row.comuna_codigo} · {row.comuna_nombre}
                         {row.barrio_nombre ? ` / ${row.barrio_nombre}` : ''}
@@ -568,6 +514,52 @@ export function AdminDashboard() {
             )}
           </Tabs.Content>
         </Tabs.Root>
+        {/* Operational KPIs */}
+        <section aria-label="Indicadores operativos" className="grid grid-cols-2 md:order-first divide-x divide-border-subtle border-y border-border-subtle lg:grid-cols-4">
+          <MetricCard
+            label="Establecimientos activos"
+            value={metricsQuery.data?.total_activos ?? 0}
+            sub={`${metricsQuery.data?.total_inactivos ?? 0} inactivos`}
+          />
+          <MetricCard
+            label="Registros recientes (7 días)"
+            value={metricsQuery.data?.recientes_7_dias ?? 0}
+            sub="Caracterizados en campo"
+          />
+          <MetricCard
+            label="Pendientes ArcGIS"
+            value={metricsQuery.data?.pendientes_arcgis ?? 0}
+            sub="Etapa 2 en espera"
+          />
+          <MetricCard
+            label="Errores de integración"
+            value={metricsQuery.data?.errores_sync ?? 0}
+            sub="Requieren revisión"
+            highlightError={(metricsQuery.data?.errores_sync ?? 0) > 0}
+          />
+        </section>
+
+        {/* Territory Summary Strip */}
+        {(metricsQuery.data?.por_territorio?.length ?? 0) > 0 && (
+          <section className="rounded-2xl border border-border-subtle bg-surface p-4 md:order-first">
+            <h2 className="section-underline mb-3 font-display text-sm font-semibold text-ink-primary">
+              Distribución por comuna o corregimiento
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              {metricsQuery.data?.por_territorio.map((t) => (
+                <span
+                  key={t.comuna_codigo}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3 py-1 text-xs"
+                >
+                  <span className="font-mono font-semibold text-accent">{t.comuna_codigo}</span>
+                  <span className="text-ink-primary">{t.comuna_nombre}</span>
+                  <strong className="font-mono text-ink-primary">{t.cantidad}</strong>
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
+
       </main>
 
       <AdminDetailDrawer
@@ -585,16 +577,14 @@ function MetricCard({
   value,
   sub,
   highlightError = false,
-  accentClass = 'border-t-brand-blue',
 }: {
   label: string;
   value: number;
   sub: string;
   highlightError?: boolean;
-  accentClass?: string;
 }) {
   return (
-    <div className={`rounded-2xl border border-border-subtle border-t-4 bg-surface p-4 ${highlightError ? 'border-t-status-error' : accentClass}`}>
+    <div className="min-w-0 bg-surface px-3 py-3">
       <span className="block text-xs font-semibold text-ink-secondary">{label}</span>
       <span
         className={`mt-1 block font-display text-2xl font-bold tabular-nums ${

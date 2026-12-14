@@ -1,3 +1,4 @@
+import { osmTilePattern } from './src/osm-tile-pattern';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -46,7 +47,7 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/[abc]\.tile\.openstreetmap\.org\/.*/i,
+            urlPattern: osmTilePattern,
             handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'osm-tiles-cache',

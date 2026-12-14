@@ -52,6 +52,11 @@ export function SyncQueueDrawer({
     void requestPersistentStorageInfo().then(setStorageInfo);
   }, [open]);
 
+  const [recordFilter, setRecordFilter] = useState<'all' | 'draft' | 'pending'>('all');
+  const visibleRecords = records.filter((record) =>
+    recordFilter === 'all' ||
+    (recordFilter === 'draft' ? record.sync_state === 'draft' : ['pending', 'failed', 'syncing'].includes(record.sync_state))
+  );
   const pendingOrFailed = records.filter(
     (r) => r.sync_state === 'pending' || r.sync_state === 'failed' || r.sync_state === 'syncing'
   );
@@ -61,14 +66,13 @@ export function SyncQueueDrawer({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/40" />
         <Dialog.Content className="fixed inset-y-0 right-0 z-[1520] flex w-full max-w-md flex-col border-l border-border-subtle bg-surface shadow-float">
-          <div className="h-1 w-full shrink-0 bg-brand-accent" aria-hidden="true" />
           <div
-            className="flex items-center justify-between gap-2 border-b border-border-subtle bg-hero-soft px-5 py-4"
+            className="flex items-center justify-between gap-2 border-b border-border-subtle bg-surface px-5 py-4"
             style={{ paddingTop: 'max(16px, var(--safe-top))' }}
           >
             <div>
               <Dialog.Title className="font-display text-xl font-bold tracking-tight text-ink-primary">
-                Registros locales
+                Mis registros
               </Dialog.Title>
               <Dialog.Description className="mt-1 text-[13px] text-ink-secondary">
                 Registros guardados en este dispositivo.
@@ -99,7 +103,7 @@ export function SyncQueueDrawer({
                   type="button"
                   disabled={!isOnline || isSyncing || pendingOrFailed.length === 0 || !isAuthenticated}
                   onClick={() => void onSyncAll()}
-                  className="inline-flex min-h-[42px] items-center gap-1.5 geo-press rounded-full bg-brand-cta px-4 text-xs font-semibold text-white shadow-sm hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center gap-1.5 geo-press rounded-full bg-accent px-4 text-xs font-semibold text-white shadow-sm hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                   <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar ahora'}</span>
@@ -127,11 +131,18 @@ export function SyncQueueDrawer({
 
               {!isOnline && (
                 <p className="text-xs text-ink-secondary">
-                  Sin conexión actualmente. Los formularios y fotografías siguen guardados de forma segura en este dispositivo y se enviarán automáticamente al recuperar Internet.
+                  Sin conexión actualmente. Los formularios y fotografías siguen guardados de forma segura en este dispositivo y se podrán sincronizar al volver a abrir la aplicación con conexión y sesión activa.
                 </p>
               )}
             </div>
 
+            <div role="group" aria-label="Filtrar mis registros" className="flex flex-wrap gap-2 border-b border-border-subtle">
+              {([['all', 'Todos'], ['draft', 'Borradores'], ['pending', 'Por sincronizar']] as const).map(([value, label]) => (
+                <button key={value} type="button" aria-pressed={recordFilter === value}
+                  className="min-h-11 border-b-2 border-transparent px-2 text-sm aria-pressed:border-accent aria-pressed:font-semibold aria-pressed:text-accent"
+                  onClick={() => setRecordFilter(value)}>{label}</button>
+              ))}
+            </div>
             {/* Records List */}
             {records.length === 0 ? (
               <div className="py-3">
@@ -142,9 +153,11 @@ export function SyncQueueDrawer({
                   Cuando captures un establecimiento con o sin señal, aparecerá aquí con su estado de envío.
                 </p>
               </div>
+            ) : visibleRecords.length === 0 ? (
+              <p className="py-3 text-sm text-ink-secondary">No hay registros con este estado.</p>
             ) : (
               <div className="divide-y divide-border-subtle">
-                {records.map((rec) => (
+                {visibleRecords.map((rec) => (
                   <div
                     key={rec.id}
                     className="space-y-2 py-3"
