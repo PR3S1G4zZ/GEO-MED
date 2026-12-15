@@ -1,21 +1,33 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { DEMO_ESTABLISHMENTS } from './data/demoEstablishments';
 import { apiClient } from './services/apiClient';
-import { localDb, requestPersistentStorageInfo } from './db/localDb';
+import { localDb, requestPersistentStorageInfo, type LocalEstablishmentRecord } from './db/localDb';
 import {
   loadLocalEstablishmentsForMap,
+  saveLocalInventoryCharacterization,
+  saveLocalInventoryDraft,
+  saveLocalInventoryEdit,
   runPendingSyncQueue,
   saveLocalCharacterization,
   saveLocalDraft,
   syncOneRecord,
 } from './services/syncEngine';
+import { loadLocalInventoryExplorerRecords } from './services/inventoryRecords';
+import { loadInventoryEditSubmission } from './services/inventoryEditLoader';
 import { useAppStore } from './store/useAppStore';
 import { useIsMobile } from './hooks/useIsMobile';
 import { CartographicMap } from './components/map/CartographicMap';
 import { DesktopExplorerRail } from './components/explorer/DesktopExplorerRail';
 import { MobileExplorerOverlay } from './components/explorer/MobileExplorerOverlay';
+import { InventoryExplorer, toInventoryViewerItem, type InventoryViewerItem } from './components/inventory/InventoryExplorer';
+import { InventoryDetailPanel } from './components/inventory/InventoryDetailPanel';
+import {
+  InventoryFormDialog,
+  type InventoryEditableRecord,
+  type InventoryResumableDraft,
+} from './components/inventory/InventoryFormDialog';
 import {
   CharacterizationFormDialog,
   type CharacterizationSubmission,
@@ -23,6 +35,7 @@ import {
 import { SyncQueueDrawer } from './components/sync/SyncQueueDrawer';
 import { AuthLoginDialog } from './components/auth/AuthLoginDialog';
 import { PilotDemo } from './components/pilot/PilotDemo';
+import type { InventoryCaptureDraft, InventoryCaptureSubmission, InventoryExplorerRecord } from './types/inventory';
 import type { PublicEstablishment } from './types/establishment';
 
 const AdminDashboard = lazy(() =>
@@ -51,6 +64,21 @@ export function App() {
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [pilotDemoOpen, setPilotDemoOpen] = useState(false);
+  const [inventoryWorkspaceOpen, setInventoryWorkspaceOpen] = useState(false);
+  const [selectedInventoryId, setSelectedInventoryId] = useState<string | null>(null);
+  const [filteredInventoryRecords, setFilteredInventoryRecords] = useState<InventoryViewerItem[] | null>(null);
+  const [inventoryFormOpen, setInventoryFormOpen] = useState(false);
+  const [inventoryInitialDraft, setInventoryInitialDraft] = useState<InventoryResumableDraft | null>(null);
+  const [inventoryInitialRecord, setInventoryInitialRecord] = useState<InventoryEditableRecord | null>(null);
+  const [inventoryEditLoading, setInventoryEditLoading] = useState(false);
+  const [inventoryEditError, setInventoryEditError] = useState<string | null>(null);
+  const inventoryEditRequestRef = useRef(0);
+
+  useEffect(() => {
+    inventoryEditRequestRef.current += 1;
+    setInventoryEditLoading(false);
+    setInventoryEditError(null);
+  }, [authSession?.token, authSession?.user.id, authSession?.user.rol]);
 
   const localRecords = useLiveQuery(
     () => localDb.establishments.orderBy('updated_at').reverse().toArray(),
@@ -62,6 +90,37 @@ export function App() {
     () => loadLocalEstablishmentsForMap(),
     [localRecords],
     [] as PublicEstablishment[]
+  );
+
+  const localInventoryRecords = useLiveQuery(
+    () => loadLocalInventoryExplorerRecords(),
+    [],
+    [] as InventoryExplorerRecord[]
+  );
+
+  const localRecordById = useMemo(
+    () => new Map(localRecords.map((record) => [record.id, record])),
+    [localRecords]
+  );
+
+  // This device only has private inventory rows. Keep them out of the viewer unless
+  // the signed-in owner or an administrator is authorized to inspect local data.
+  const inventoryViewerRecords = useMemo(() => {
+    const user = authSession?.user;
+    if (!user?.id) return [];
+
+    return localInventoryRecords.flatMap((record) => {
+      const source = localRecordById.get(record.id);
+      if (!source?.capturado_por_id) return [];
+      const isOwner = source.capturado_por_id === user.id;
+      if (!isOwner && user.rol !== 'administrador') return [];
+      return [toInventoryViewerItem(record, source.direccion ?? null)];
+    });
+  }, [authSession?.user, localInventoryRecords, localRecordById]);
+
+  const selectedInventory = useMemo(
+    () => inventoryViewerRecords.find((record) => record.id === selectedInventoryId) ?? null,
+    [inventoryViewerRecords, selectedInventoryId]
   );
 
   const pendingCount = useMemo(
@@ -90,7 +149,7 @@ export function App() {
 
   const triggerSync = useCallback(
     async (forceAll = false) => {
-      if (pilotDemoOpen || !authSession?.token || !navigator.onLine) return;
+      if (!authSession?.token || !navigator.onLine) return;
       setIsSyncing(true);
       try {
         const res = await runPendingSyncQueue(authSession.token, { forceAll });
@@ -101,13 +160,11 @@ export function App() {
         setIsSyncing(false);
       }
     },
-    [authSession?.token, pilotDemoOpen, queryClient]
+    [authSession?.token, queryClient]
   );
 
   // Request persistent storage & wire resilient Safari-safe sync triggers (online, visibilitychange, interval)
   useEffect(() => {
-    if (pilotDemoOpen) return;
-
     void requestPersistentStorageInfo();
     void triggerSync(false);
 
@@ -137,22 +194,27 @@ export function App() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(timer);
     };
-  }, [pilotDemoOpen, setIsOnline, triggerSync]);
+  }, [setIsOnline, triggerSync]);
 
   // Merge remote establishments + local unsynced/local-first records without UUID duplicates
   const mergedEstablishments = useMemo(() => {
     const mapById = new Map<string, PublicEstablishment>();
+    const inventoryIds = new Set(
+      localRecords.filter((record) => Boolean(record.sector_codigo)).map((record) => record.id)
+    );
     for (const remote of query.data ?? []) {
+      if (inventoryIds.has(remote.id)) continue;
       mapById.set(remote.id, remote);
     }
     for (const local of localMapRecords) {
+      if (inventoryIds.has(local.id)) continue;
       const existing = mapById.get(local.id);
       if (!existing || local.sync_state !== 'synced') {
         mapById.set(local.id, local);
       }
     }
     return Array.from(mapById.values());
-  }, [query.data, localMapRecords]);
+  }, [query.data, localMapRecords, localRecords]);
 
   const filteredEstablishments = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -184,6 +246,165 @@ export function App() {
     }
   };
 
+  const handleInventorySubmit = async (submission: InventoryCaptureSubmission) => {
+    await saveLocalInventoryCharacterization(submission);
+    setInventoryWorkspaceOpen(true);
+    setSelectedInventoryId(submission.id);
+    selectEstablishment(submission.id, {
+      lat: submission.gps.latitud,
+      lng: submission.gps.longitud,
+      zoom: 16,
+    });
+    if (navigator.onLine && authSession?.token) {
+      void triggerSync(true);
+    }
+  };
+
+  const handleInventorySaveDraft = async (draft: InventoryCaptureDraft & { id: string; nombre: string }) => {
+    await saveLocalInventoryDraft(draft);
+    setInventoryWorkspaceOpen(true);
+    setSelectedInventoryId(draft.id);
+    if (draft.gps) {
+      selectEstablishment(draft.id, { lat: draft.gps.latitud, lng: draft.gps.longitud, zoom: 16 });
+    }
+  };
+
+  const handleInventoryUpdate = async (submission: Parameters<typeof saveLocalInventoryEdit>[0]) => {
+    await saveLocalInventoryEdit(submission);
+    setInventoryWorkspaceOpen(true);
+    setSelectedInventoryId(submission.id);
+    if (navigator.onLine && authSession?.token) {
+      void triggerSync(true);
+    }
+  };
+
+  const handleInventoryFilteredRecordsChange = useCallback((records: InventoryViewerItem[]) => {
+    setFilteredInventoryRecords(records);
+  }, []);
+
+  const closeInventoryWorkspace = useCallback(() => {
+    inventoryEditRequestRef.current += 1;
+    setInventoryEditLoading(false);
+    setInventoryEditError(null);
+    setInventoryWorkspaceOpen(false);
+    setSelectedInventoryId(null);
+    setFilteredInventoryRecords(null);
+    selectEstablishment(null);
+  }, [selectEstablishment]);
+
+  const selectInventory = useCallback((record: InventoryViewerItem) => {
+    inventoryEditRequestRef.current += 1;
+    setInventoryEditLoading(false);
+    setInventoryEditError(null);
+    setSelectedInventoryId(record.id);
+    setInventoryWorkspaceOpen(true);
+    const gps = record.gps;
+    selectEstablishment(
+      record.id,
+      gps && Number.isFinite(gps.latitud) && Number.isFinite(gps.longitud)
+        ? { lat: gps.latitud, lng: gps.longitud, zoom: 16 }
+        : undefined
+    );
+  }, [selectEstablishment]);
+
+  const closeInventoryDetail = useCallback(() => {
+    inventoryEditRequestRef.current += 1;
+    setInventoryEditLoading(false);
+    setInventoryEditError(null);
+    setSelectedInventoryId(null);
+    selectEstablishment(null);
+  }, [selectEstablishment]);
+
+  const centerInventoryOnMap = useCallback((record: InventoryViewerItem) => {
+    const gps = record.gps;
+    if (!gps || !Number.isFinite(gps.latitud) || !Number.isFinite(gps.longitud)) return;
+    inventoryEditRequestRef.current += 1;
+    setInventoryEditLoading(false);
+    setInventoryEditError(null);
+    selectEstablishment(record.id, { lat: gps.latitud, lng: gps.longitud, zoom: 16 });
+    setSelectedInventoryId(null);
+    setInventoryWorkspaceOpen(false);
+    setFilteredInventoryRecords(null);
+  }, [selectEstablishment]);
+
+  const startInventoryCapture = useCallback(() => {
+    if (!authSession?.token) {
+      setLoginModalOpen(true);
+      return;
+    }
+    setInventoryInitialDraft(null);
+    setInventoryInitialRecord(null);
+    setInventoryFormOpen(true);
+  }, [authSession?.token, setLoginModalOpen]);
+
+  const resumeSelectedInventory = useCallback(async () => {
+    if (!selectedInventory) return;
+    const source = localRecordById.get(selectedInventory.id);
+    const user = authSession?.user;
+    if (!source || !user || !authSession?.token) return;
+    const isOwner = source.capturado_por_id === user.id;
+    const canManage = isOwner || user.rol === 'administrador';
+    if (!canManage) return;
+
+    if (
+      ['draft', 'pending', 'failed'].includes(source.sync_state) &&
+      ['BORR', 'PEND'].includes(source.codigo) &&
+      isOwner
+    ) {
+      const details = localInventoryRecords.find((record) => record.id === source.id);
+      if (!details) return;
+      setInventoryInitialRecord(null);
+      setInventoryInitialDraft(toInventoryResumableDraft(source, details));
+      setInventoryFormOpen(true);
+      return;
+    }
+
+    if (source.sync_state !== 'synced') return;
+    const requestId = ++inventoryEditRequestRef.current;
+    setInventoryEditLoading(true);
+    setInventoryEditError(null);
+    try {
+      const loadedRecord = await loadInventoryEditSubmission(
+        source.id,
+        { id: user.id, nombre: user.nombre, rol: user.rol },
+        authSession.token
+      );
+      if (inventoryEditRequestRef.current !== requestId) return;
+      setInventoryInitialDraft(null);
+      setInventoryInitialRecord(loadedRecord);
+      setInventoryFormOpen(true);
+    } catch (error) {
+      if (inventoryEditRequestRef.current === requestId) {
+        setInventoryEditError(
+          error instanceof Error
+            ? error.message
+            : 'No se pudo consultar la ficha privada en el servidor.'
+        );
+      }
+    } finally {
+      if (inventoryEditRequestRef.current === requestId) setInventoryEditLoading(false);
+    }
+  }, [selectedInventory, localRecordById, authSession, localInventoryRecords]);
+
+  const canEditSelectedInventory = (() => {
+    if (!selectedInventory || !authSession?.user.id) return false;
+    const source = localRecordById.get(selectedInventory.id);
+    if (!source?.capturado_por_id) return false;
+    const isOwner = source.capturado_por_id === authSession.user.id;
+    const canManage = isOwner || authSession.user.rol === 'administrador';
+    if (!canManage) return false;
+    if (source.sync_state === 'synced') return true;
+    return (
+      isOwner &&
+      ['draft', 'pending', 'failed'].includes(source.sync_state) &&
+      ['BORR', 'PEND'].includes(source.codigo)
+    );
+  })();
+
+  const inventoryMapRecords = inventoryWorkspaceOpen
+    ? filteredInventoryRecords ?? inventoryViewerRecords
+    : inventoryViewerRecords;
+
   if (pilotDemoOpen) {
     return <PilotDemo onClose={() => setPilotDemoOpen(false)} />;
   }
@@ -208,19 +429,50 @@ export function App() {
   return (
     <div className="relative flex h-[100dvh] w-screen overflow-hidden bg-canvas text-ink-primary">
       {!isMobile && (
-        <DesktopExplorerRail
-          establishments={filteredEstablishments}
-          isLoading={query.isLoading && mergedEstablishments.length === 0}
-          errorMessage={
-            query.isError && mergedEstablishments.length === 0
-              ? query.error instanceof Error
-                ? query.error.message
-                : 'No fue posible conectar con el servidor.'
-              : null
-          }
-          isSyncing={isSyncing}
-          onRetry={() => void query.refetch()}
-        />
+        inventoryWorkspaceOpen ? (
+          <aside className="relative z-[950] flex h-full w-[288px] shrink-0 flex-col border-r border-border-subtle bg-surface lg:w-[360px] xl:w-[380px]">
+            {selectedInventory ? (
+              <InventoryDetailWorkspace
+                record={selectedInventory}
+                onClose={closeInventoryDetail}
+                onCenterMap={() => centerInventoryOnMap(selectedInventory)}
+                onEdit={canEditSelectedInventory && !inventoryEditLoading ? resumeSelectedInventory : undefined}
+                isLoadingEdit={inventoryEditLoading}
+                editError={inventoryEditError}
+              />
+            ) : (
+              <>
+                <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4 py-3">
+                  <button type="button" onClick={closeInventoryWorkspace} className="min-h-11 rounded-full px-3 text-sm font-semibold text-ink-secondary hover:bg-muted">Volver al mapa</button>
+                  <button type="button" onClick={() => setSyncDrawerOpen(true)} className="min-h-11 rounded-full px-3 text-sm font-semibold text-accent hover:bg-accent-soft">Mis registros</button>
+                  <button type="button" onClick={startInventoryCapture} className="min-h-11 rounded-full bg-accent px-3 text-sm font-semibold text-white hover:bg-accent-hover">Nueva ficha</button>
+                </header>
+                {!authSession?.user && <p role="status" className="border-b border-border-subtle bg-canvas px-4 py-2 text-xs leading-relaxed text-ink-secondary">Inicia sesión institucional para consultar las fichas guardadas en este dispositivo.</p>}
+                <InventoryExplorer
+                  records={inventoryViewerRecords}
+                  selectedId={selectedInventoryId}
+                  onSelect={selectInventory}
+                  onCenterMap={centerInventoryOnMap}
+                  onFilteredRecordsChange={handleInventoryFilteredRecordsChange}
+                />
+              </>
+            )}
+          </aside>
+        ) : (
+          <DesktopExplorerRail
+            establishments={filteredEstablishments}
+            isLoading={query.isLoading && mergedEstablishments.length === 0}
+            errorMessage={
+              query.isError && mergedEstablishments.length === 0
+                ? query.error instanceof Error
+                  ? query.error.message
+                  : 'No fue posible conectar con el servidor.'
+                : null
+            }
+            isSyncing={isSyncing}
+            onRetry={() => void query.refetch()}
+          />
+        )
       )}
 
       <main className="relative h-full min-w-0 flex-1">
@@ -230,21 +482,63 @@ export function App() {
           demoMode={demoModeEnabled}
           comunaCodigo={comunaFilter}
           barrioCodigo={barrioFilter}
+          inventoryRecords={inventoryMapRecords}
+          onSelectInventory={selectInventory}
         />
       </main>
 
-      <div
-        className="pointer-events-none absolute right-3 z-[1100] md:right-4"
-        style={{ top: isMobile ? 'calc(116px + var(--safe-top))' : '68px' }}
-      >
-        <button
-          type="button"
-          onClick={() => setPilotDemoOpen(true)}
-          className="pointer-events-auto inline-flex min-h-10 items-center rounded-full border border-brand-cyan/50 bg-surface/95 px-3.5 text-xs font-semibold text-ink-primary shadow-float backdrop-blur-sm transition hover:border-brand-blue hover:bg-accent-soft hover:text-accent sm:text-sm"
+      {!inventoryWorkspaceOpen && (
+        <div
+          className="pointer-events-none absolute right-3 z-[1100] flex gap-2 md:right-4"
+          style={{ top: isMobile ? 'calc(116px + var(--safe-top))' : '68px' }}
         >
-          Demo piloto
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => setInventoryWorkspaceOpen(true)}
+            className="pointer-events-auto inline-flex min-h-10 items-center rounded-full border border-brand-purple/40 bg-surface/95 px-3.5 text-xs font-semibold text-ink-primary shadow-float backdrop-blur-sm transition hover:border-brand-purple hover:bg-accent-soft hover:text-accent sm:text-sm"
+          >
+            Inventario ({inventoryViewerRecords.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setPilotDemoOpen(true)}
+            className="pointer-events-auto inline-flex min-h-10 items-center rounded-full border border-brand-cyan/50 bg-surface/95 px-3.5 text-xs font-semibold text-ink-primary shadow-float backdrop-blur-sm transition hover:border-brand-blue hover:bg-accent-soft hover:text-accent sm:text-sm"
+          >
+            Demo piloto
+          </button>
+        </div>
+      )}
+
+      {isMobile && inventoryWorkspaceOpen && (
+        <aside className="fixed inset-0 z-[1200] flex min-h-0 flex-col bg-surface text-ink-primary" style={{ paddingTop: 'var(--safe-top)', paddingBottom: 'var(--safe-bottom)' }}>
+          {selectedInventory ? (
+            <InventoryDetailWorkspace
+              record={selectedInventory}
+              onClose={closeInventoryDetail}
+              onCenterMap={() => centerInventoryOnMap(selectedInventory)}
+              onEdit={canEditSelectedInventory && !inventoryEditLoading ? resumeSelectedInventory : undefined}
+              isLoadingEdit={inventoryEditLoading}
+              editError={inventoryEditError}
+            />
+          ) : (
+            <>
+              <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-3 py-2">
+                <button type="button" onClick={closeInventoryWorkspace} className="min-h-11 rounded-full px-3 text-sm font-semibold text-ink-secondary hover:bg-muted">Volver al mapa</button>
+                <button type="button" onClick={() => setSyncDrawerOpen(true)} className="min-h-11 rounded-full px-3 text-sm font-semibold text-accent hover:bg-accent-soft">Mis registros</button>
+                <button type="button" onClick={startInventoryCapture} className="min-h-11 rounded-full bg-accent px-3 text-sm font-semibold text-white hover:bg-accent-hover">Nueva ficha</button>
+              </header>
+              {!authSession?.user && <p role="status" className="border-b border-border-subtle bg-canvas px-4 py-2 text-xs leading-relaxed text-ink-secondary">Inicia sesión institucional para consultar las fichas guardadas en este dispositivo.</p>}
+              <InventoryExplorer
+                records={inventoryViewerRecords}
+                selectedId={selectedInventoryId}
+                onSelect={selectInventory}
+                onCenterMap={centerInventoryOnMap}
+                onFilteredRecordsChange={handleInventoryFilteredRecordsChange}
+              />
+            </>
+          )}
+        </aside>
+      )}
 
       {isMobile && (
         <MobileExplorerOverlay
@@ -262,6 +556,23 @@ export function App() {
         onSaveDraft={async (draft) => {
           await saveLocalDraft(draft);
         }}
+      />
+
+      <InventoryFormDialog
+        open={inventoryFormOpen}
+        isOnline={isOnline}
+        onOpenChange={(open) => {
+          setInventoryFormOpen(open);
+          if (!open) {
+            setInventoryInitialDraft(null);
+            setInventoryInitialRecord(null);
+          }
+        }}
+        initialDraft={inventoryInitialDraft}
+        initialRecord={inventoryInitialRecord}
+        onSubmitRecord={handleInventorySubmit}
+        onSaveDraft={handleInventorySaveDraft}
+        onUpdateRecord={handleInventoryUpdate}
       />
 
       <SyncQueueDrawer
@@ -293,6 +604,74 @@ export function App() {
       />
 
       <AuthLoginDialog open={loginModalOpen} onOpenChange={setLoginModalOpen} />
+    </div>
+  );
+}
+
+function toInventoryResumableDraft(
+  source: LocalEstablishmentRecord,
+  details: InventoryExplorerRecord
+): InventoryResumableDraft {
+  return {
+    id: source.id,
+    nombre: source.nombre,
+    capturado_por_id: source.capturado_por_id ?? '',
+    capturado_por_nombre: source.capturado_por_nombre ?? '',
+    ...(source.sector_codigo ? { sector_codigo: source.sector_codigo } : {}),
+    tipo: source.tipo,
+    comuna_codigo: source.comuna_codigo,
+    comuna_nombre: source.comuna_nombre,
+    barrio_codigo: source.barrio_codigo,
+    barrio_nombre: source.barrio_nombre,
+    ruta: source.ruta,
+    subruta: source.subruta,
+    descripcion: source.descripcion,
+    categoria: source.categoria,
+    direccion: source.direccion,
+    barrio_vereda_texto: source.barrio_vereda_texto,
+    contacto_privado: source.contacto_privado,
+    rnt: source.rnt,
+    operacion: source.operacion,
+    servicios: source.servicios,
+    accesibilidad: source.accesibilidad,
+    seguridad: source.seguridad,
+    sostenibilidad: source.sostenibilidad,
+    acuerdos: source.acuerdos,
+    gps: source.gps ?? null,
+    priorizacion: source.priorizacion ?? undefined,
+    version_formula: source.version_formula ?? 'v1',
+    fotografias: details.fotografias.map(({ id, orden, blob }) => ({ id, orden, blob })),
+  };
+}
+
+function InventoryDetailWorkspace({
+  record,
+  onClose,
+  onCenterMap,
+  onEdit,
+  isLoadingEdit,
+  editError,
+}: {
+  record: InventoryViewerItem;
+  onClose: () => void;
+  onCenterMap: () => void;
+  onEdit?: () => void;
+  isLoadingEdit: boolean;
+  editError: string | null;
+}) {
+  return (
+    <div className="relative min-h-0 flex-1">
+      <InventoryDetailPanel record={record} onClose={onClose} onCenterMap={onCenterMap} onEdit={onEdit} />
+      {isLoadingEdit && (
+        <p role="status" className="absolute inset-x-3 bottom-3 z-10 rounded-xl border border-border-subtle bg-surface/95 px-4 py-3 text-xs font-semibold text-ink-secondary shadow-float">
+          Consultando la ficha privada y sus fotos con tu sesión institucional…
+        </p>
+      )}
+      {editError && (
+        <p role="alert" className="absolute inset-x-3 bottom-3 z-10 rounded-xl border border-status-error/30 bg-status-error-bg px-4 py-3 text-xs font-semibold text-status-error shadow-float">
+          {editError}
+        </p>
+      )}
     </div>
   );
 }
