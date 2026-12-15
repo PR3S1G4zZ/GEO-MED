@@ -117,6 +117,9 @@ describe('InventoryExplorer', () => {
   it('explica qué está disponible si una ficha remota no tiene una foto local autorizada', () => {
     render(<InventoryExplorer records={[records[0]!]} />);
     expect(screen.getByText('Sin portada disponible')).toBeInTheDocument();
+    const cover = screen.getByText('Sin portada disponible').parentElement?.parentElement;
+    expect(cover).toHaveClass('w-full', 'max-w-full', 'self-start');
+    expect(cover).not.toHaveClass('h-full');
   });
 
   it('proyecta el inventario público solo con campos permitidos y conserva su foto remota', () => {

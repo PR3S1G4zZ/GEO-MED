@@ -267,7 +267,7 @@ export function InventoryCoverPhoto({ blob, url, alt }: { blob: Blob | null; url
   }, [blob]);
 
   return (
-    <span className="flex aspect-[4/3] h-full min-h-16 items-center justify-center overflow-hidden rounded-lg bg-muted">
+    <span className="flex aspect-[4/3] w-full max-w-full min-h-16 self-start items-center justify-center overflow-hidden rounded-lg bg-muted">
       {src || url ? <img src={src ?? url ?? undefined} alt={alt} loading="lazy" className="h-full w-full object-cover" /> : <span className="flex flex-col items-center gap-1 text-ink-muted"><Camera className="h-5 w-5" aria-hidden="true" /><span className="text-[9px]">Sin portada disponible</span></span>}
     </span>
   );
