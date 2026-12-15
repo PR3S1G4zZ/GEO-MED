@@ -10,6 +10,7 @@ import {
   type InventoryExplorerRecord as LocalInventoryExplorerRecord,
   type InventorySectorCode,
 } from '../../types/inventory';
+import type { PublicEstablishment } from '../../types/establishment';
 
 /** A deliberately public-safe view model. Address and cover are provided only when authorized. */
 export interface InventoryViewerItem {
@@ -29,6 +30,46 @@ export interface InventoryViewerItem {
   priorizacion?: InventoryPrioritizationDraftScores | null;
   priorizacion_resultado?: InventoryPrioritizationResult | null;
   foto_portada_blob?: Blob | null;
+  foto_portada_url?: string | null;
+}
+
+function isInventorySectorCode(value: unknown): value is InventorySectorCode {
+  return typeof value === 'string' && (INVENTORY_SECTOR_CODES as readonly string[]).includes(value);
+}
+
+/** Project the remote public establishment response through an explicit safe field allowlist. */
+export function toPublicInventoryViewerItem(record: PublicEstablishment): InventoryViewerItem | null {
+  if (!isInventorySectorCode(record.sector_codigo)) return null;
+
+  const hasValidCoordinates = Number.isFinite(record.latitud) && Number.isFinite(record.longitud)
+    && record.latitud >= -90 && record.latitud <= 90
+    && record.longitud >= -180 && record.longitud <= 180
+    && !(record.latitud === 0 && record.longitud === 0);
+  const hasValidCaptureDate = typeof record.fecha_captura === 'string'
+    && record.fecha_captura.trim().length > 0
+    && Number.isFinite(Date.parse(record.fecha_captura));
+  const gps = hasValidCoordinates && Number.isFinite(record.precision_gps) && record.precision_gps >= 0 && hasValidCaptureDate
+    ? {
+        latitud: record.latitud,
+        longitud: record.longitud,
+        precision_gps: record.precision_gps,
+        metodo: 'web_geolocation' as const,
+        fecha_captura: record.fecha_captura,
+      }
+    : null;
+
+  return {
+    id: record.id.toLowerCase(),
+    sector_codigo: record.sector_codigo,
+    tipo: record.tipo?.trim() || 'Ficha de inventario',
+    nombre: record.nombre,
+    ruta: record.ruta ?? null,
+    subruta: record.subruta ?? null,
+    comuna_nombre: record.comuna_nombre ?? null,
+    barrio_nombre: record.barrio_nombre ?? null,
+    gps,
+    foto_portada_url: record.miniatura_url ?? record.fotografia_url ?? null,
+  };
 }
 
 /** Maps a local record into the viewer only after the caller supplies its approved address string. */
@@ -37,7 +78,7 @@ export function toInventoryViewerItem(
   authorizedAddress: string | null
 ): InventoryViewerItem {
   return {
-    id: record.id,
+    id: record.id.toLowerCase(),
     sector_codigo: record.sector_codigo,
     ruta: record.ruta,
     subruta: record.subruta,
@@ -68,6 +109,7 @@ export function InventoryExplorer({ records, selectedId = null, onSelect, onCent
   const [query, setQuery] = useState('');
   const [sectorFilter, setSectorFilter] = useState<InventorySectorCode | ''>('');
   const [routeFilter, setRouteFilter] = useState('');
+  const [subrouteFilter, setSubrouteFilter] = useState('');
   const [minimumScore, setMinimumScore] = useState('');
 
   const routes = useMemo(
@@ -76,6 +118,19 @@ export function InventoryExplorer({ records, selectedId = null, onSelect, onCent
     [records]
   );
 
+  const subroutes = useMemo(
+    () => Array.from(new Set(records
+      .filter((record) => !routeFilter || record.ruta === routeFilter)
+      .map((record) => record.subruta?.trim())
+      .filter((subroute): subroute is string => Boolean(subroute))))
+      .sort((a, b) => a.localeCompare(b, 'es')),
+    [records, routeFilter]
+  );
+
+  useEffect(() => {
+    if (subrouteFilter && !subroutes.includes(subrouteFilter)) setSubrouteFilter('');
+  }, [subrouteFilter, subroutes]);
+
   const parsedThreshold = minimumScore.trim() ? Number(minimumScore.trim().replace(',', '.')) : null;
   const invalidThreshold = parsedThreshold !== null && (!Number.isFinite(parsedThreshold) || parsedThreshold < 0 || parsedThreshold > 100);
   const filteredRecords = useMemo(() => {
@@ -83,6 +138,7 @@ export function InventoryExplorer({ records, selectedId = null, onSelect, onCent
     return records.filter((record) => {
       if (sectorFilter && record.sector_codigo !== sectorFilter) return false;
       if (routeFilter && record.ruta !== routeFilter) return false;
+      if (subrouteFilter && record.subruta !== subrouteFilter) return false;
       const score = record.priorizacion_resultado?.puntaje_total;
       if (parsedThreshold !== null && !invalidThreshold && (score === undefined || score < parsedThreshold)) return false;
       if (normalizedQuery) {
@@ -94,7 +150,7 @@ export function InventoryExplorer({ records, selectedId = null, onSelect, onCent
       }
       return true;
     });
-  }, [records, query, sectorFilter, routeFilter, parsedThreshold, invalidThreshold]);
+  }, [records, query, sectorFilter, routeFilter, subrouteFilter, parsedThreshold, invalidThreshold]);
 
   useEffect(() => {
     onFilteredRecordsChange?.(filteredRecords);
@@ -104,9 +160,10 @@ export function InventoryExplorer({ records, selectedId = null, onSelect, onCent
     setQuery('');
     setSectorFilter('');
     setRouteFilter('');
+    setSubrouteFilter('');
     setMinimumScore('');
   };
-  const hasFilters = Boolean(query || sectorFilter || routeFilter || minimumScore);
+  const hasFilters = Boolean(query || sectorFilter || routeFilter || subrouteFilter || minimumScore);
 
   return (
     <section aria-label="Explorador de inventario territorial" className="flex min-h-0 flex-col bg-surface">
@@ -136,6 +193,13 @@ export function InventoryExplorer({ records, selectedId = null, onSelect, onCent
             <select id="inventory-filter-route" value={routeFilter} onChange={(event) => setRouteFilter(event.target.value)} className="min-h-11 w-full rounded-xl border border-border-strong bg-surface px-3 text-sm text-ink-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue">
               <option value="">Todas las rutas</option>
               {routes.map((route) => <option key={route} value={route}>{route}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="inventory-filter-subroute" className="mb-1 block text-xs font-semibold text-ink-secondary">Subruta</label>
+            <select id="inventory-filter-subroute" value={subrouteFilter} onChange={(event) => setSubrouteFilter(event.target.value)} className="min-h-11 w-full rounded-xl border border-border-strong bg-surface px-3 text-sm text-ink-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue">
+              <option value="">Todas las subrutas</option>
+              {subroutes.map((subroute) => <option key={subroute} value={subroute}>{subroute}</option>)}
             </select>
           </div>
           <div className="sm:col-span-2">
@@ -172,7 +236,7 @@ function InventoryCard({ record, selected, onSelect, onCenterMap }: { record: In
   return (
     <article className={`p-3 transition ${selected ? 'bg-accent-soft/70' : 'hover:bg-canvas'}`}>
       <button type="button" onClick={onSelect} aria-pressed={selected} className="grid min-h-24 w-full grid-cols-[88px_minmax(0,1fr)] gap-3 rounded-xl text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue">
-          <InventoryCoverPhoto blob={record.foto_portada_blob ?? null} alt={`Foto de portada de ${record.nombre}`} />
+          <InventoryCoverPhoto blob={record.foto_portada_blob ?? null} url={record.foto_portada_url ?? null} alt={`Foto de portada de ${record.nombre}`} />
         <span className="min-w-0 py-1">
           <span className="block truncate text-sm font-semibold text-ink-primary">{record.nombre}</span>
           <span className="mt-0.5 block text-xs text-ink-secondary">{record.tipo}{record.categoria ? ` · ${record.categoria}` : ''}</span>
@@ -190,7 +254,7 @@ function InventoryCard({ record, selected, onSelect, onCenterMap }: { record: In
   );
 }
 
-export function InventoryCoverPhoto({ blob, alt }: { blob: Blob | null; alt: string }) {
+export function InventoryCoverPhoto({ blob, url, alt }: { blob: Blob | null; url?: string | null; alt: string }) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     if (!blob || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
@@ -204,7 +268,7 @@ export function InventoryCoverPhoto({ blob, alt }: { blob: Blob | null; alt: str
 
   return (
     <span className="flex aspect-[4/3] h-full min-h-16 items-center justify-center overflow-hidden rounded-lg bg-muted">
-      {src ? <img src={src} alt={alt} loading="lazy" className="h-full w-full object-cover" /> : <span className="flex flex-col items-center gap-1 text-ink-muted"><Camera className="h-5 w-5" aria-hidden="true" /><span className="text-[9px]">Sin portada local</span></span>}
+      {src || url ? <img src={src ?? url ?? undefined} alt={alt} loading="lazy" className="h-full w-full object-cover" /> : <span className="flex flex-col items-center gap-1 text-ink-muted"><Camera className="h-5 w-5" aria-hidden="true" /><span className="text-[9px]">Sin portada disponible</span></span>}
     </span>
   );
 }

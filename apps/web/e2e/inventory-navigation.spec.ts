@@ -5,6 +5,7 @@ const OWNER_ID = '14810335-7906-4b31-8479-4035971cd924';
 const INVENTORY_ID = 'a4cb2990-b337-47d2-9f45-4539d6bcc012';
 const OTHER_INVENTORY_ID = '706e9769-3d0e-42f4-824b-418f9e39de57';
 const LEGACY_QUEUE_ID = '2e36c102-b327-4d0b-8f57-3a7651a044fd';
+const PUBLIC_INVENTORY_B_ID = 'cf96f3a3-64e9-4c0f-9d54-763c86c0f91a';
 
 async function seedSyntheticInventory(page: Page, signedInUserId: string) {
   await page.evaluate(async ({ signedInUserId, ownerId, inventoryId, otherInventoryId }) => {
@@ -105,7 +106,35 @@ async function seedSyntheticInventory(page: Page, signedInUserId: string) {
   });
 }
 
-async function stubNetwork(page: Page) {
+function publicInventoryFixture(id: string, nombre: string, subruta: string) {
+  return {
+    id,
+    codigo: 'INV-PUBLICO',
+    nombre,
+    comuna_codigo: '90',
+    comuna_nombre: 'Corregimiento de Santa Elena',
+    barrio_codigo: null,
+    barrio_nombre: 'Vereda sintética pública',
+    latitud: 6.235,
+    longitud: -75.565,
+    precision_gps: 10,
+    fecha_captura: '2026-12-15T12:00:00.000Z',
+    fecha_sincronizacion: '2026-12-15T12:10:00.000Z',
+    estado: 'activo',
+    fotografia_url: null,
+    miniatura_url: null,
+    sector_codigo: 'DEP',
+    tipo: 'Equipamiento público sintético',
+    ruta: 'Ruta pública Santa Elena',
+    subruta,
+    // Deliberate decoys: this public response must never project these fields.
+    direccion: 'Dirección privada remota sintética',
+    contacto_privado: 'Contacto privado remoto sintético',
+    creado_por_nombre: 'Autoría privada remota sintética',
+  };
+}
+
+async function stubNetwork(page: Page, publicItems: unknown[] = []) {
   const writes: string[] = [];
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
@@ -113,7 +142,7 @@ async function stubNetwork(page: Page) {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ items: [], total: 0 }),
+      body: JSON.stringify({ items: publicItems, total: publicItems.length }),
     });
   });
   await page.route('https://tile.openstreetmap.org/**', (route) => route.abort());
@@ -197,6 +226,63 @@ async function seedSyntheticPendingLegacyRecord(page: Page) {
 }
 
 test.describe('Navegación del inventario territorial', () => {
+  test('muestra el inventario remoto por ruta y subruta sin sesión ni campos privados', async ({ page }) => {
+    const publicItems = [
+      publicInventoryFixture(INVENTORY_ID, 'Cancha remota pública alfa', 'Subruta pública alfa'),
+      publicInventoryFixture(PUBLIC_INVENTORY_B_ID, 'Cancha remota pública beta', 'Subruta pública beta'),
+    ];
+    const apiWrites = await stubNetwork(page, publicItems);
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+    await expect(page.getByRole('button', { name: /Inventario \(2\)/ })).toBeVisible();
+    await expect(page.locator(`[data-inventory-marker-id="${INVENTORY_ID}"]`)).toHaveCount(1);
+    await expect(page.locator(`[data-inventory-marker-id="${PUBLIC_INVENTORY_B_ID}"]`)).toHaveCount(1);
+    await expect(page.locator(`[data-marker-id="${INVENTORY_ID}"]`)).toHaveCount(0);
+
+    await page.getByRole('button', { name: /Inventario \(2\)/ }).click();
+    const explorer = page.getByRole('region', { name: 'Explorador de inventario territorial' });
+    await expect(explorer.getByText('Cancha remota pública alfa')).toBeVisible();
+    await page.getByLabel('Ruta', { exact: true }).selectOption('Ruta pública Santa Elena');
+    await page.getByLabel('Subruta', { exact: true }).selectOption('Subruta pública beta');
+    await expect(explorer.getByText('Cancha remota pública beta')).toBeVisible();
+    await expect(explorer.getByText('Cancha remota pública alfa')).toHaveCount(0);
+    await expect(page.locator(`[data-inventory-marker-id="${INVENTORY_ID}"]`)).toHaveCount(0);
+    await expect(page.locator(`[data-inventory-marker-id="${PUBLIC_INVENTORY_B_ID}"]`)).toHaveCount(1);
+
+    await explorer.getByRole('button', { name: /Cancha remota pública beta/ }).click();
+    await expect(page.getByRole('heading', { name: 'Ficha de inventario' })).toBeVisible();
+    await expect(page.getByText('Subruta pública beta')).toBeVisible();
+    await expect(page.getByText('Dirección privada remota sintética')).toHaveCount(0);
+    await expect(page.getByText('Contacto privado remoto sintético')).toHaveCount(0);
+    await expect(page.getByText('Autoría privada remota sintética')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Editar' })).toHaveCount(0);
+    expect(apiWrites).toEqual([]);
+  });
+
+  test('deduplica UUID público y local y conserva los campos privados solo para la persona propietaria', async ({ page }) => {
+    const remote = publicInventoryFixture(INVENTORY_ID.toUpperCase(), 'Cancha pública sincronizada', 'Subruta pública canónica');
+    const apiWrites = await stubNetwork(page, [remote]);
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await seedSyntheticInventory(page, OWNER_ID);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+
+    await expect(page.getByRole('button', { name: /Inventario \(1\)/ })).toBeVisible();
+    await expect(page.locator(`[data-inventory-marker-id="${INVENTORY_ID}"]`)).toHaveCount(1);
+    await page.getByRole('button', { name: /Inventario \(1\)/ }).click();
+    const explorer = page.getByRole('region', { name: 'Explorador de inventario territorial' });
+    await expect(explorer.getByText('Cancha pública sincronizada')).toBeVisible();
+    await expect(explorer.getByText('Cancha sintética alfa')).toHaveCount(0);
+    await page.getByLabel('Ruta', { exact: true }).selectOption('Ruta pública Santa Elena');
+    await page.getByLabel('Subruta', { exact: true }).selectOption('Subruta pública canónica');
+    await explorer.getByRole('button', { name: /Cancha pública sincronizada/ }).click();
+    await expect(page.getByRole('heading', { name: 'Ficha de inventario' })).toBeVisible();
+    await expect(page.getByText('Dirección privada sintética de QA')).toBeVisible();
+    await expect(page.getByText('Contacto ficticio que no debe mostrarse')).toHaveCount(0);
+    await expect(page.getByText('Autoría sintética que no debe mostrarse')).toHaveCount(0);
+    await expect(page.getByText('Dirección privada remota sintética')).toHaveCount(0);
+    expect(apiWrites).toEqual([]);
+  });
+
   for (const viewport of [
     { name: 'desktop', width: 1280, height: 800 },
     { name: 'mobile', width: 390, height: 844 },
@@ -259,7 +345,7 @@ test.describe('Navegación del inventario territorial', () => {
 
   test('captura una ficha sintética y la guarda localmente antes del intento de sync', async ({ page }) => {
     const apiWrites: string[] = [];
-    await page.context().grantPermissions(['geolocation'], { origin: 'http://127.0.0.1:4174' });
+    await page.context().grantPermissions(['geolocation']);
     await page.context().setGeolocation({ latitude: 6.234567, longitude: -75.56789, accuracy: 9.25 });
     await page.route('**/api/v1/**', async (route) => {
       const request = route.request();

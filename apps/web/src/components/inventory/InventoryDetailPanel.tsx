@@ -26,7 +26,7 @@ export function InventoryDetailPanel({ record, onClose, onCenterMap, onEdit }: I
       </header>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         <figure className="overflow-hidden rounded-2xl border border-border-subtle bg-muted">
-          <InventoryCoverPhoto blob={record.foto_portada_blob ?? null} alt={`Foto de portada de ${record.nombre}`} />
+          <InventoryCoverPhoto blob={record.foto_portada_blob ?? null} url={record.foto_portada_url ?? null} alt={`Foto de portada de ${record.nombre}`} />
         </figure>
         <header>
           <h3 className="break-words font-display text-xl font-bold leading-tight text-ink-primary">{record.nombre}</h3>

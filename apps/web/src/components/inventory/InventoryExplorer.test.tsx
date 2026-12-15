@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { InventoryExplorer, toInventoryViewerItem, type InventoryViewerItem } from './InventoryExplorer';
+import { InventoryExplorer, toInventoryViewerItem, toPublicInventoryViewerItem, type InventoryViewerItem } from './InventoryExplorer';
 import { InventoryDetailPanel } from './InventoryDetailPanel';
 import { calculateInventoryPrioritization } from '../../utils/inventoryPrioritization';
+import type { PublicEstablishment } from '../../types/establishment';
 
 const scores = {
   pertinencia: 4,
@@ -58,6 +59,7 @@ describe('InventoryExplorer', () => {
     expect(screen.queryByText(/contacto privado|recolector|consentimiento|firma/i)).not.toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText('Ruta'), 'Ruta sintética A');
+    await user.selectOptions(screen.getByLabelText('Subruta'), 'Subruta sintética A1');
     expect(screen.getByText('Equipamiento ficticio alfa')).toBeInTheDocument();
     expect(screen.queryByText('Equipamiento ficticio beta')).not.toBeInTheDocument();
 
@@ -114,7 +116,55 @@ describe('InventoryExplorer', () => {
 
   it('explica qué está disponible si una ficha remota no tiene una foto local autorizada', () => {
     render(<InventoryExplorer records={[records[0]!]} />);
-    expect(screen.getByText('Sin portada local')).toBeInTheDocument();
+    expect(screen.getByText('Sin portada disponible')).toBeInTheDocument();
+  });
+
+  it('proyecta el inventario público solo con campos permitidos y conserva su foto remota', () => {
+    const remote = {
+      id: 'A4CB2990-B337-47D2-9F45-4539D6BCC012',
+      codigo: 'INV-001',
+      nombre: 'Cancha pública sintética',
+      comuna_codigo: '90',
+      comuna_nombre: 'Santa Elena',
+      barrio_codigo: null,
+      barrio_nombre: 'Vereda sintética',
+      latitud: 6.235,
+      longitud: -75.565,
+      precision_gps: 10,
+      fecha_captura: '2026-12-15T12:00:00.000Z',
+      estado: 'activo',
+      fotografia_url: '/api/v1/files/public/photo-public-test',
+      miniatura_url: null,
+      sync_state: 'synced',
+      sector_codigo: 'DEP',
+      tipo: 'Equipamiento público',
+      ruta: 'Ruta pública sintética',
+      subruta: 'Subruta pública alfa',
+      direccion: 'Dirección privada enviada por error',
+      contacto_privado: 'Contacto privado enviado por error',
+      creado_por_nombre: 'Autoría privada enviada por error',
+    } as PublicEstablishment;
+    const item = toPublicInventoryViewerItem(remote);
+
+    expect(item).toMatchObject({
+      id: remote.id.toLowerCase(),
+      sector_codigo: 'DEP',
+      nombre: 'Cancha pública sintética',
+      tipo: 'Equipamiento público',
+      ruta: 'Ruta pública sintética',
+      subruta: 'Subruta pública alfa',
+      foto_portada_url: '/api/v1/files/public/photo-public-test',
+    });
+    expect(item).not.toHaveProperty('direccion');
+    expect(item).not.toHaveProperty('contacto_privado');
+    expect(item).not.toHaveProperty('creado_por_nombre');
+    expect(toPublicInventoryViewerItem({ ...remote, sector_codigo: 'UNKNOWN' } as PublicEstablishment)).toBeNull();
+
+    render(<InventoryExplorer records={[item!]} />);
+    expect(screen.getByRole('img', { name: 'Foto de portada de Cancha pública sintética' })).toHaveAttribute(
+      'src',
+      '/api/v1/files/public/photo-public-test'
+    );
   });
 
   it('muestra detalle seguro con dirección autorizada y sin evidencia de captura privada', async () => {

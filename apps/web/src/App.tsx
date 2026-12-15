@@ -21,7 +21,7 @@ import { useIsMobile } from './hooks/useIsMobile';
 import { CartographicMap } from './components/map/CartographicMap';
 import { DesktopExplorerRail } from './components/explorer/DesktopExplorerRail';
 import { MobileExplorerOverlay } from './components/explorer/MobileExplorerOverlay';
-import { InventoryExplorer, toInventoryViewerItem, type InventoryViewerItem } from './components/inventory/InventoryExplorer';
+import { InventoryExplorer, toInventoryViewerItem, toPublicInventoryViewerItem, type InventoryViewerItem } from './components/inventory/InventoryExplorer';
 import { InventoryDetailPanel } from './components/inventory/InventoryDetailPanel';
 import {
   InventoryFormDialog,
@@ -99,24 +99,67 @@ export function App() {
   );
 
   const localRecordById = useMemo(
-    () => new Map(localRecords.map((record) => [record.id, record])),
+    () => new Map(localRecords.map((record) => [record.id.toLowerCase(), record])),
     [localRecords]
   );
 
-  // This device only has private inventory rows. Keep them out of the viewer unless
-  // the signed-in owner or an administrator is authorized to inspect local data.
-  const inventoryViewerRecords = useMemo(() => {
-    const user = authSession?.user;
-    if (!user?.id) return [];
+  const query = useQuery({
+    queryKey: ['public-establishments', demoModeEnabled],
+    queryFn: async (): Promise<PublicEstablishment[]> => {
+      if (demoModeEnabled) {
+        return DEMO_ESTABLISHMENTS;
+      }
+      const res = await apiClient.fetchPublicEstablishments();
+      return res.items;
+    },
+    retry: demoModeEnabled ? false : 1,
+  });
 
-    return localInventoryRecords.flatMap((record) => {
-      const source = localRecordById.get(record.id);
-      if (!source?.capturado_por_id) return [];
-      const isOwner = source.capturado_por_id === user.id;
-      if (!isOwner && user.rol !== 'administrador') return [];
-      return [toInventoryViewerItem(record, source.direccion ?? null)];
-    });
-  }, [authSession?.user, localInventoryRecords, localRecordById]);
+  // Public inventory rows come from the public API projection. Local private fields
+  // are overlaid only when the signed-in user owns the row or is an administrator.
+  const inventoryViewerRecords = useMemo(() => {
+    const recordsById = new Map<string, InventoryViewerItem>();
+    for (const remote of query.data ?? []) {
+      const projected = toPublicInventoryViewerItem(remote);
+      if (projected) recordsById.set(projected.id, projected);
+    }
+
+    const user = authSession?.user;
+    if (user?.id) {
+      for (const record of localInventoryRecords) {
+        const source = localRecordById.get(record.id.toLowerCase());
+        if (!source?.capturado_por_id) continue;
+        const isOwner = source.capturado_por_id === user.id;
+        if (!isOwner && user.rol !== 'administrador') continue;
+
+        const local = toInventoryViewerItem(record, source.direccion ?? null);
+        const existing = recordsById.get(local.id);
+        if (!existing || record.sync_state !== 'synced') {
+          recordsById.set(local.id, local);
+          continue;
+        }
+
+        // Keep server routing, coordinates and public photo canonical for synced
+        // rows, while retaining fields available only on this authorized device.
+        recordsById.set(local.id, {
+          ...existing,
+          ruta: existing.ruta ?? local.ruta,
+          subruta: existing.subruta ?? local.subruta,
+          categoria: local.categoria,
+          descripcion: local.descripcion,
+          direccion_autorizada: local.direccion_autorizada,
+          comuna_nombre: existing.comuna_nombre ?? local.comuna_nombre,
+          barrio_nombre: existing.barrio_nombre ?? local.barrio_nombre,
+          gps: existing.gps ?? local.gps,
+          priorizacion: local.priorizacion,
+          priorizacion_resultado: local.priorizacion_resultado,
+          foto_portada_blob: local.foto_portada_blob,
+        });
+      }
+    }
+
+    return Array.from(recordsById.values());
+  }, [authSession?.user, query.data, localInventoryRecords, localRecordById]);
 
   const selectedInventory = useMemo(
     () => inventoryViewerRecords.find((record) => record.id === selectedInventoryId) ?? null,
@@ -134,18 +177,6 @@ export function App() {
       ).length,
     [localRecords]
   );
-
-  const query = useQuery({
-    queryKey: ['public-establishments', demoModeEnabled],
-    queryFn: async (): Promise<PublicEstablishment[]> => {
-      if (demoModeEnabled) {
-        return DEMO_ESTABLISHMENTS;
-      }
-      const res = await apiClient.fetchPublicEstablishments();
-      return res.items;
-    },
-    retry: demoModeEnabled ? false : 1,
-  });
 
   const triggerSync = useCallback(
     async (forceAll = false) => {
@@ -200,14 +231,14 @@ export function App() {
   const mergedEstablishments = useMemo(() => {
     const mapById = new Map<string, PublicEstablishment>();
     const inventoryIds = new Set(
-      localRecords.filter((record) => Boolean(record.sector_codigo)).map((record) => record.id)
+      localRecords.filter((record) => Boolean(record.sector_codigo)).map((record) => record.id.toLowerCase())
     );
     for (const remote of query.data ?? []) {
-      if (inventoryIds.has(remote.id)) continue;
+      if (remote.sector_codigo || inventoryIds.has(remote.id.toLowerCase())) continue;
       mapById.set(remote.id, remote);
     }
     for (const local of localMapRecords) {
-      if (inventoryIds.has(local.id)) continue;
+      if (local.sector_codigo || inventoryIds.has(local.id.toLowerCase())) continue;
       const existing = mapById.get(local.id);
       if (!existing || local.sync_state !== 'synced') {
         mapById.set(local.id, local);
@@ -339,7 +370,7 @@ export function App() {
 
   const resumeSelectedInventory = useCallback(async () => {
     if (!selectedInventory) return;
-    const source = localRecordById.get(selectedInventory.id);
+    const source = localRecordById.get(selectedInventory.id.toLowerCase());
     const user = authSession?.user;
     if (!source || !user || !authSession?.token) return;
     const isOwner = source.capturado_por_id === user.id;
@@ -388,7 +419,7 @@ export function App() {
 
   const canEditSelectedInventory = (() => {
     if (!selectedInventory || !authSession?.user.id) return false;
-    const source = localRecordById.get(selectedInventory.id);
+    const source = localRecordById.get(selectedInventory.id.toLowerCase());
     if (!source?.capturado_por_id) return false;
     const isOwner = source.capturado_por_id === authSession.user.id;
     const canManage = isOwner || authSession.user.rol === 'administrador';
