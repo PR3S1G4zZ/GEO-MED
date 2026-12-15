@@ -240,6 +240,9 @@ func TestPostgresInventoryCommitEditAndPrivatePhotoTransactions(t *testing.T) {
 	if err != nil || len(updatedDetail.Priorizaciones) != 2 {
 		t.Fatalf("editing scores should append one attributable history row: history=%d err=%v", len(updatedDetail.Priorizaciones), err)
 	}
+	if updatedDetail.Ficha.OperacionDetalle != nil || updatedDetail.Ficha.FormalidadEstado != "" || updatedDetail.Priorizaciones[0].Observaciones != nil {
+		t.Fatalf("PR3 record without structured AC fields must preserve NULL/empty values, got ficha=%+v prio=%+v", updatedDetail.Ficha, updatedDetail.Priorizaciones[0])
+	}
 	if _, err := repo.UpdateInventoryEstablishment(ctx, establishmentID, patch, actorID, false); err != nil {
 		t.Fatal(err)
 	}
@@ -280,5 +283,138 @@ func TestPostgresInventoryCommitEditAndPrivatePhotoTransactions(t *testing.T) {
 	}
 	if err := repo.DeleteInventoryPhoto(ctx, establishmentID, replacementID, actorID, false); !errors.Is(err, domain.ErrLastPhoto) {
 		t.Fatalf("the final active photo should not be deletable, got %v", err)
+	}
+}
+
+func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Fatal("TEST_DATABASE_URL debe configurarse para pruebas de integración PostGIS")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	repo := postgres.NewRepository(pool)
+
+	actorID := uuid.New()
+	establishmentID := uuid.New()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO usuarios (id, email, nombre, password_hash, rol_codigo)
+		VALUES ($1, $2, 'Autor PostGIS AC', 'test-only', 'recolector')
+	`, actorID, actorID.String()+"@integration.test"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cleanupCancel()
+		_, _ = pool.Exec(cleanupCtx, `DELETE FROM sync_staging WHERE establecimiento_id = $1`, establishmentID)
+		_, _ = pool.Exec(cleanupCtx, `DELETE FROM establecimiento_fotografias WHERE establecimiento_id = $1`, establishmentID)
+		_, _ = pool.Exec(cleanupCtx, `DELETE FROM priorizaciones_establecimiento WHERE establecimiento_id = $1`, establishmentID)
+		_, _ = pool.Exec(cleanupCtx, `DELETE FROM establecimientos WHERE id = $1`, establishmentID)
+		_, _ = pool.Exec(cleanupCtx, `DELETE FROM usuarios WHERE id = $1`, actorID)
+	})
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	lat, lng, precision := 6.2089, -75.4995, 7.0
+	score := 3.5
+	obsPert := "Pertinencia inicial"
+	photoID := uuid.New()
+	sum := sha256.Sum256([]byte("ac image"))
+	hash := hex.EncodeToString(sum[:])
+
+	payload := domain.SyncStagingPayload{
+		EstablecimientoID: establishmentID, Nombre: "Inventario AC PostGIS",
+		ResponsableNombre: "Responsable Privado AC", ResponsableCargo: "Dirección",
+		ResponsableTelefono: "3001112233", ResponsableCorreo: "resp@ac.test",
+		FormalidadEstado: "formalizado", RNTEstado: "tiene_rnt", RNT: "RNT-AC-99",
+		ComunaCodigo: "90", Latitud: lat, Longitud: lng, PrecisionGPS: precision, FechaCaptura: now,
+		SectorCodigo: domain.SectorSECDEP, Ruta: "Santa Elena", Subruta: "Deporte", Tipo: "Escenario",
+		GPS: &domain.GPSCapture{Latitud: &lat, Longitud: &lng, PrecisionGPS: &precision, Metodo: "web_geolocation", FechaCaptura: now},
+		OperacionDetalle: &domain.OperacionDetalle{
+			ModalidadAtencion: "horario_fijo",
+			Dias: []domain.DiaHorario{{Dia: "domingo", Activo: true, Turnos: []domain.TurnoHorario{{Inicio: "07:00", Fin: "15:00"}}}},
+			ReservaPrevia: "no",
+			TarifaTipo:    "gratuito",
+		},
+		ServiciosDetalle: &domain.ServiciosDetalle{
+			Alimentacion: "no_ofrece", Banos: "ofrece", Parqueadero: "ofrece",
+			Guianza: "sin_verificar", Transporte: "no_ofrece", Otros: "sin_verificar",
+		},
+		AccesibilidadDetalle: &domain.AccesibilidadDetalle{
+			MovilidadReducida:  domain.AccesibilidadItem{Estado: "si"},
+			Senalizacion:       domain.AccesibilidadItem{Estado: "parcial"},
+			MaterialIngles:     domain.AccesibilidadItem{Estado: "no"},
+			AtencionOralIngles: domain.AccesibilidadItem{Estado: "por_verificar"},
+			GuianzaIngles:      domain.AccesibilidadItem{Estado: "no"},
+		},
+		SeguridadDetalle: &domain.SeguridadDetalle{MedidasSeguridad: "Extintor y camilla"},
+		SostenibilidadDetalle: &domain.SostenibilidadDetalle{
+			ManejoAmbientalResiduos: "Reciclaje", RestriccionesAplica: "no_aplica",
+		},
+		AcuerdosAutorizacionDetalle: &domain.AcuerdosAutorizacionDetalle{
+			DisposicionParticipar: "si",
+			AutorizacionDatos:     domain.AutorizacionDetalle{Estado: "aceptada", Version: "v1.0-provisional", Fecha: now.Format(time.RFC3339)},
+			AutorizacionImagen:    domain.AutorizacionDetalle{Estado: "pendiente"},
+		},
+		Priorizacion: &domain.PrioritizationScores{
+			Pertinencia: &score, Accesibilidad: &score, Sostenibilidad: &score,
+			CalidadSeguridad: &score, Logistica: &score, Articulacion: &score, Promocion: &score,
+		},
+		PriorizacionObservaciones: &domain.PrioritizationObservations{Pertinencia: &obsPert},
+		VersionFormula:            domain.PrioritizationFormulaV1,
+		Fotografias:               []domain.InventoryPhotoManifest{{ID: photoID, Orden: 1, SHA256: hash, MimeType: "image/jpeg", Size: 100}},
+	}
+	if _, err := repo.UpsertSyncStaging(ctx, payload, &actorID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.RecordStagedFile(ctx, establishmentID, domain.StagedFileInfo{
+		Tipo: domain.TipoFotoInventario, ID: &photoID, StorageKey: fmt.Sprintf("integration/%s/%s.jpg", establishmentID, photoID),
+		MimeType: "image/jpeg", Tamano: 100, Checksum: hash, CreadoPor: &actorID,
+	}, &actorID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.CommitStagedEstablishment(ctx, establishmentID, &actorID, false); err != nil {
+		t.Fatal(err)
+	}
+
+	detail, _, err := repo.GetAdminByID(ctx, establishmentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.CreadoPor == nil || *detail.CreadoPor != actorID {
+		t.Fatalf("expected original actor preserved, got %v", detail.CreadoPor)
+	}
+	if detail.Ficha == nil || detail.Ficha.ResponsableNombre != "Responsable Privado AC" ||
+		detail.Ficha.OperacionDetalle == nil || detail.Ficha.ServiciosDetalle == nil ||
+		detail.Ficha.AccesibilidadDetalle == nil || detail.Ficha.AcuerdosAutorizacionDetalle == nil {
+		t.Fatalf("structured A fields did not round-trip: %+v", detail.Ficha)
+	}
+	if len(detail.Priorizaciones) != 1 || detail.Priorizaciones[0].Observaciones == nil ||
+		detail.Priorizaciones[0].Observaciones.Pertinencia == nil || *detail.Priorizaciones[0].Observaciones.Pertinencia != obsPert {
+		t.Fatalf("prioritization observations did not round-trip: %+v", detail.Priorizaciones)
+	}
+
+	// ListAdmin should also hydrate structured Ficha & Priorizaciones symmetrically.
+	list, _, err := repo.ListAdmin(ctx, domain.EstablishmentFilter{Query: detail.Codigo})
+	if err != nil || len(list) != 1 || list[0].Ficha == nil || list[0].Ficha.OperacionDetalle == nil || len(list[0].Priorizaciones) != 1 {
+		t.Fatalf("ListAdmin did not return symmetric structured fields: len=%d err=%v", len(list), err)
+	}
+
+	// Observation-only PATCH appends new prioritization row & audit without modifying scores.
+	obsProm := "Nueva observación de promoción"
+	if _, err := repo.UpdateInventoryEstablishment(ctx, establishmentID, domain.InventoryUpdate{
+		PriorizacionObservaciones: &domain.PrioritizationObservations{Pertinencia: &obsPert, Promocion: &obsProm},
+	}, actorID, false); err != nil {
+		t.Fatal(err)
+	}
+	afterObs, _, err := repo.GetAdminByID(ctx, establishmentID)
+	if err != nil || len(afterObs.Priorizaciones) != 2 || afterObs.Priorizaciones[1].Observaciones == nil ||
+		afterObs.Priorizaciones[1].Observaciones.Promocion == nil || *afterObs.Priorizaciones[1].Observaciones.Promocion != obsProm {
+		t.Fatalf("observation-only PATCH failed: %+v err=%v", afterObs, err)
 	}
 }

@@ -492,7 +492,7 @@ func (r *Repository) CommitStagedEstablishment(ctx context.Context, establecimie
 		return nil, false, err
 	}
 
-	inventory := hasInventoryFields(payload)
+	inventory := domain.HasInventoryFields(payload)
 	foto, okFoto := uploaded[domain.TipoFotografia]
 	mini, okMini := uploaded[domain.TipoMiniatura]
 	firma, okFirma := uploaded[domain.TipoFirma]
@@ -508,32 +508,16 @@ func (r *Repository) CommitStagedEstablishment(ctx context.Context, establecimie
 	}
 
 	var prioritization *domain.PrioritizationResult
-	if hasInventoryFields(payload) {
-		if err := domain.ValidateSectorCode(payload.SectorCodigo); err != nil {
-			return nil, false, err
-		}
-		if payload.Priorizacion == nil || len(payload.Fotografias) < 1 || len(payload.Fotografias) > 5 || payload.GPS == nil {
-			return nil, false, domain.ErrValidation
-		}
-		result, err := domain.ComputePrioritization(*payload.Priorizacion, payload.VersionFormula)
+	if inventory {
+		result, err := domain.NormalizeAndValidateInventoryStagingPayload(&payload)
 		if err != nil {
 			return nil, false, err
 		}
+		if err := r.ValidateTerritory(ctx, payload.ComunaCodigo, payload.BarrioCodigo); err != nil {
+			return nil, false, err
+		}
 		prioritization = &result
-		seenIDs := make(map[uuid.UUID]struct{}, len(payload.Fotografias))
-		seenOrders := make(map[int]struct{}, len(payload.Fotografias))
 		for _, manifest := range payload.Fotografias {
-			if manifest.ID == uuid.Nil || manifest.Orden < 1 || manifest.Orden > len(payload.Fotografias) || len(manifest.SHA256) != 64 {
-				return nil, false, domain.ErrValidation
-			}
-			if _, exists := seenIDs[manifest.ID]; exists {
-				return nil, false, domain.ErrValidation
-			}
-			if _, exists := seenOrders[manifest.Orden]; exists {
-				return nil, false, domain.ErrValidation
-			}
-			seenIDs[manifest.ID] = struct{}{}
-			seenOrders[manifest.Orden] = struct{}{}
 			staged, exists := uploaded[stagedFileKey(domain.StagedFileInfo{Tipo: domain.TipoFotoInventario, ID: &manifest.ID})]
 			if !exists {
 				return nil, false, domain.ErrIncompleteUpload
@@ -541,14 +525,6 @@ func (r *Repository) CommitStagedEstablishment(ctx context.Context, establecimie
 			if !strings.EqualFold(staged.Checksum, manifest.SHA256) {
 				return nil, false, domain.ErrChecksumMismatch
 			}
-		}
-		for order := 1; order <= len(payload.Fotografias); order++ {
-			if _, exists := seenOrders[order]; !exists {
-				return nil, false, domain.ErrValidation
-			}
-		}
-		if !strings.EqualFold(foto.Checksum, payload.ExpectedFiles.FotografiaSHA256) {
-			return nil, false, domain.ErrChecksumMismatch
 		}
 	}
 
@@ -601,29 +577,65 @@ func (r *Repository) CommitStagedEstablishment(ctx context.Context, establecimie
 		gpsCapturedAt = payload.GPS.FechaCaptura
 	}
 
+	opJSON, err := marshalNullableJSON(payload.OperacionDetalle)
+	if err != nil {
+		return nil, false, err
+	}
+	servJSON, err := marshalNullableJSON(payload.ServiciosDetalle)
+	if err != nil {
+		return nil, false, err
+	}
+	accJSON, err := marshalNullableJSON(payload.AccesibilidadDetalle)
+	if err != nil {
+		return nil, false, err
+	}
+	segJSON, err := marshalNullableJSON(payload.SeguridadDetalle)
+	if err != nil {
+		return nil, false, err
+	}
+	sostJSON, err := marshalNullableJSON(payload.SostenibilidadDetalle)
+	if err != nil {
+		return nil, false, err
+	}
+	acJSON, err := marshalNullableJSON(payload.AcuerdosAutorizacionDetalle)
+	if err != nil {
+		return nil, false, err
+	}
+
 	_, err = tx.Exec(ctx, `
 		INSERT INTO establecimientos (
 			id, codigo, nombre, responsable, comuna_codigo, barrio_codigo,
 			ubicacion, precision_gps, fecha_captura, fecha_sincronizacion,
 			creado_por, actualizado_en, estado, sector_codigo,
 			ruta, subruta, tipo, descripcion, categoria, direccion,
-			barrio_vereda_texto, contacto_privado, rnt,
+			barrio_vereda_texto, contacto_privado,
+			responsable_cargo, responsable_telefono, responsable_correo,
+			formalidad_estado, rnt_estado, rnt,
 			operacion, servicios, accesibilidad, seguridad, sostenibilidad, acuerdos,
+			operacion_detalle, servicios_detalle, accesibilidad_detalle,
+			seguridad_detalle, sostenibilidad_detalle, acuerdos_autorizacion_detalle,
 			gps_metodo, gps_fecha_captura
 		) VALUES (
 			$1, $2, $3, NULLIF($4, ''), $5, $6,
 			ST_SetSRID(ST_MakePoint($7, $8), 4326), $9, $10, NOW(),
 			$11, NOW(), 'activo', NULLIF($12, ''),
-			$13, $14, $15, $16, $17, $18, $19, NULLIF($20, ''), NULLIF($21, ''),
-			$22, $23, $24, $25, $26, $27, NULLIF($28, ''), $29
+			$13, $14, $15, $16, $17, $18, $19, NULLIF($20, ''),
+			NULLIF($21, ''), NULLIF($22, ''), NULLIF($23, ''),
+			NULLIF($24, ''), NULLIF($25, ''), NULLIF($26, ''),
+			$27, $28, $29, $30, $31, $32,
+			$33::jsonb, $34::jsonb, $35::jsonb, $36::jsonb, $37::jsonb, $38::jsonb,
+			NULLIF($39, ''), $40
 		)
 	`,
 		establecimientoID, codigo, payload.Nombre, payload.Responsable, payload.ComunaCodigo, payload.BarrioCodigo,
 		payload.Longitud, payload.Latitud, payload.PrecisionGPS, payload.FechaCaptura,
 		effectiveActor, payload.SectorCodigo, payload.Ruta, payload.Subruta, payload.Tipo,
 		payload.Descripcion, payload.Categoria, payload.Direccion, payload.BarrioVeredaTexto,
-		payload.ContactoPrivado, payload.RNT, payload.Operacion, payload.Servicios,
-		payload.Accesibilidad, payload.Seguridad, payload.Sostenibilidad, payload.Acuerdos,
+		payload.ContactoPrivado,
+		payload.ResponsableCargo, payload.ResponsableTelefono, payload.ResponsableCorreo,
+		payload.FormalidadEstado, payload.RNTEstado, payload.RNT,
+		payload.Operacion, payload.Servicios, payload.Accesibilidad, payload.Seguridad, payload.Sostenibilidad, payload.Acuerdos,
+		opJSON, servJSON, accJSON, segJSON, sostJSON, acJSON,
 		gpsMethod, gpsCapturedAt,
 	)
 	if err != nil {
@@ -656,16 +668,20 @@ func (r *Repository) CommitStagedEstablishment(ctx context.Context, establecimie
 
 	if prioritization != nil && payload.Priorizacion != nil {
 		scores := payload.Priorizacion
+		oP, oA, oS, oQ, oL, oAr, oPr := obsColumnsFromPtr(payload.PriorizacionObservaciones)
 		_, err = tx.Exec(ctx, `
 			INSERT INTO priorizaciones_establecimiento (
 				establecimiento_id, version_formula, pertinencia, accesibilidad,
 				sostenibilidad, calidad_seguridad, logistica, articulacion, promocion,
-				puntaje_total, clasificacion, creado_por
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+				puntaje_total, clasificacion, creado_por,
+				obs_pertinencia, obs_accesibilidad, obs_sostenibilidad,
+				obs_calidad_seguridad, obs_logistica, obs_articulacion, obs_promocion
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
 		`, establecimientoID, prioritization.VersionFormula,
 			*scores.Pertinencia, *scores.Accesibilidad, *scores.Sostenibilidad,
 			*scores.CalidadSeguridad, *scores.Logistica, *scores.Articulacion, *scores.Promocion,
-			prioritization.PuntajeTotal, prioritization.Clasificacion, operationActor)
+			prioritization.PuntajeTotal, prioritization.Clasificacion, operationActor,
+			oP, oA, oS, oQ, oL, oAr, oPr)
 		if err != nil {
 			return nil, false, err
 		}
@@ -784,6 +800,11 @@ func (r *Repository) ListAdmin(ctx context.Context, filter domain.EstablishmentF
 		args = append(args, filter.Estado)
 		idx++
 	}
+	if filter.BBox != nil {
+		clauses = append(clauses, fmt.Sprintf("e.ubicacion && ST_MakeEnvelope($%d, $%d, $%d, $%d, 4326)", idx, idx+1, idx+2, idx+3))
+		args = append(args, filter.BBox[0], filter.BBox[1], filter.BBox[2], filter.BBox[3])
+		idx += 4
+	}
 
 	whereSQL := strings.Join(clauses, " AND ")
 	var total int
@@ -792,8 +813,10 @@ func (r *Repository) ListAdmin(ctx context.Context, filter domain.EstablishmentF
 	}
 
 	limit := filter.Limit
-	if limit <= 0 || limit > 1000 {
+	if limit <= 0 {
 		limit = 200
+	} else if limit > 5000 {
+		limit = 5000
 	}
 	querySQL := fmt.Sprintf(`
 		SELECT
@@ -803,13 +826,21 @@ func (r *Repository) ListAdmin(ctx context.Context, filter domain.EstablishmentF
 			ST_X(e.ubicacion), ST_Y(e.ubicacion), e.precision_gps,
 			e.fecha_captura, e.fecha_sincronizacion, e.actualizado_en, e.estado,
 			e.arcgis_object_id, e.arcgis_global_id,
-			e.creado_por, COALESCE(e.sector_codigo, ''), COALESCE(e.tipo, ''),
-			COALESCE(e.ruta, ''), COALESCE(e.subruta, ''),
+			e.creado_por, COALESCE(autor.nombre, ''), COALESCE(e.sector_codigo, ''),
+			e.ruta, e.subruta, e.tipo, e.descripcion, e.categoria, e.direccion,
+			e.barrio_vereda_texto, COALESCE(e.contacto_privado, ''),
+			COALESCE(e.responsable_cargo, ''), COALESCE(e.responsable_telefono, ''), COALESCE(e.responsable_correo, ''),
+			COALESCE(e.formalidad_estado, ''), COALESCE(e.rnt_estado, ''), COALESCE(e.rnt, ''),
+			e.operacion, e.servicios, e.accesibilidad, e.seguridad, e.sostenibilidad, e.acuerdos,
+			e.operacion_detalle, e.servicios_detalle, e.accesibilidad_detalle,
+			e.seguridad_detalle, e.sostenibilidad_detalle, e.acuerdos_autorizacion_detalle,
+			e.gps_metodo, e.gps_fecha_captura,
 			af.id, am.id,
 			co.id, co.nombre_firmante, co.aceptado, co.version_terminos, co.hash_contenido, co.firma_archivo_id, co.fecha_aceptacion
 		FROM establecimientos e
 		JOIN comunas_corregimientos c ON c.codigo = e.comuna_codigo
 		LEFT JOIN barrios b ON b.codigo = e.barrio_codigo
+		LEFT JOIN usuarios autor ON autor.id = e.creado_por
 		LEFT JOIN archivos af ON af.establecimiento_id = e.id AND af.tipo = 'fotografia'
 		LEFT JOIN archivos am ON am.establecimiento_id = e.id AND am.tipo = 'miniatura'
 		LEFT JOIN consentimientos co ON co.establecimiento_id = e.id
@@ -823,7 +854,6 @@ func (r *Repository) ListAdmin(ctx context.Context, filter domain.EstablishmentF
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
 
 	var out []domain.AdminEstablecimiento
 	for rows.Next() {
@@ -833,6 +863,10 @@ func (r *Repository) ListAdmin(ctx context.Context, filter domain.EstablishmentF
 		var coNombre, coVersion, coHash *string
 		var coAceptado *bool
 		var coFecha *time.Time
+		var gpsMethod *string
+		var gpsCapturedAt *time.Time
+		var ficha domain.FichaInventario
+		var rawJSON rawFichaJSON
 
 		if err := rows.Scan(
 			&item.ID, &item.Codigo, &item.Nombre, &item.Responsable,
@@ -841,10 +875,20 @@ func (r *Repository) ListAdmin(ctx context.Context, filter domain.EstablishmentF
 			&item.Longitud, &item.Latitud, &item.PrecisionGPS,
 			&item.FechaCaptura, &item.FechaSincronizacion, &item.ActualizadoEn, &item.Estado,
 			&item.ArcGISObjectID, &item.ArcGISGlobalID,
-			&item.CreadoPor, &item.SectorCodigo, &item.Tipo, &item.Ruta, &item.Subruta,
+			&item.CreadoPor, &item.CreadoPorNombre, &item.SectorCodigo,
+			&ficha.Ruta, &ficha.Subruta, &ficha.Tipo, &ficha.Descripcion, &ficha.Categoria,
+			&ficha.Direccion, &ficha.BarrioVeredaTexto, &ficha.ContactoPrivado,
+			&ficha.ResponsableCargo, &ficha.ResponsableTelefono, &ficha.ResponsableCorreo,
+			&ficha.FormalidadEstado, &ficha.RNTEstado, &ficha.RNT,
+			&ficha.Operacion, &ficha.Servicios, &ficha.Accesibilidad, &ficha.Seguridad,
+			&ficha.Sostenibilidad, &ficha.Acuerdos,
+			&rawJSON.operacionDetalle, &rawJSON.serviciosDetalle, &rawJSON.accesibilidadDetalle,
+			&rawJSON.seguridadDetalle, &rawJSON.sostenibilidadDetalle, &rawJSON.acuerdosAutorizacionDetalle,
+			&gpsMethod, &gpsCapturedAt,
 			&fotoID, &miniID,
 			&coID, &coNombre, &coAceptado, &coVersion, &coHash, &firmaID, &coFecha,
 		); err != nil {
+			rows.Close()
 			return nil, 0, err
 		}
 		if fotoID != nil {
@@ -854,6 +898,22 @@ func (r *Repository) ListAdmin(ctx context.Context, filter domain.EstablishmentF
 		if miniID != nil {
 			u := fmt.Sprintf("/api/v1/files/public/%s", miniID.String())
 			item.MiniaturaURL = &u
+		}
+		if item.SectorCodigo != "" {
+			if err := hydrateFichaStructuredJSON(&ficha, rawJSON); err != nil {
+				rows.Close()
+				return nil, 0, err
+			}
+			ficha.ResponsableNombre = item.Responsable
+			item.Ficha = &ficha
+			item.Tipo, item.Ruta, item.Subruta = ficha.Tipo, ficha.Ruta, ficha.Subruta
+			if gpsMethod != nil && gpsCapturedAt != nil {
+				lat, lng, precision := item.Latitud, item.Longitud, item.PrecisionGPS
+				item.GPS = &domain.GPSCapture{
+					Latitud: &lat, Longitud: &lng, PrecisionGPS: &precision,
+					Metodo: *gpsMethod, FechaCaptura: *gpsCapturedAt,
+				}
+			}
 		}
 		if coID != nil && firmaID != nil && coNombre != nil && coVersion != nil && coHash != nil && coAceptado != nil {
 			c := domain.Consentimiento{
@@ -871,6 +931,24 @@ func (r *Repository) ListAdmin(ctx context.Context, filter domain.EstablishmentF
 			item.Consentimiento = &c
 		}
 		out = append(out, item)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	for i := range out {
+		if out[i].SectorCodigo == "" {
+			continue
+		}
+		out[i].Priorizaciones, err = r.ListPrioritizations(ctx, out[i].ID)
+		if err != nil {
+			return nil, 0, err
+		}
+		out[i].Fotografias, err = r.ListInventoryPhotos(ctx, out[i].ID)
+		if err != nil {
+			return nil, 0, err
+		}
 	}
 	return out, total, nil
 }

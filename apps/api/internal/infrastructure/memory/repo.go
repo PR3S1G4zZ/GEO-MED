@@ -212,16 +212,7 @@ func stagedFileKey(info domain.StagedFileInfo) string {
 	return info.Tipo
 }
 
-func hasInventoryPayload(payload domain.SyncStagingPayload) bool {
-	return payload.SectorCodigo != "" || payload.Priorizacion != nil || payload.VersionFormula != "" ||
-		len(payload.Fotografias) > 0 || payload.GPS != nil || payload.Tipo != "" || payload.Ruta != "" ||
-		payload.Subruta != "" || payload.Descripcion != "" || payload.Categoria != "" || payload.Direccion != "" ||
-		payload.BarrioVeredaTexto != "" || payload.ContactoPrivado != "" || payload.RNT != "" ||
-		payload.Operacion != "" || payload.Servicios != "" || payload.Accesibilidad != "" ||
-		payload.Seguridad != "" || payload.Sostenibilidad != "" || payload.Acuerdos != ""
-}
-
-func (m *Repo) CommitStagedEstablishment(_ context.Context, id uuid.UUID, actorID *uuid.UUID, isAdmin bool) (*domain.Establecimiento, bool, error) {
+func (m *Repo) CommitStagedEstablishment(ctx context.Context, id uuid.UUID, actorID *uuid.UUID, isAdmin bool) (*domain.Establecimiento, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if existing, ok := m.estByID[id]; ok {
@@ -238,7 +229,8 @@ func (m *Repo) CommitStagedEstablishment(_ context.Context, id uuid.UUID, actorI
 	if !isAdmin && !sameActor(rec.CreadoPor, actorID) {
 		return nil, false, domain.ErrForbidden
 	}
-	inventory := hasInventoryPayload(rec.Payload)
+	payload := rec.Payload
+	inventory := domain.HasInventoryFields(payload)
 	foto, okF := rec.UploadedFiles[domain.TipoFotografia]
 	mini, okM := rec.UploadedFiles[domain.TipoMiniatura]
 	firma, okS := rec.UploadedFiles[domain.TipoFirma]
@@ -246,44 +238,41 @@ func (m *Repo) CommitStagedEstablishment(_ context.Context, id uuid.UUID, actorI
 		if !okF || !okM || !okS {
 			return nil, false, domain.ErrIncompleteUpload
 		}
-		if !strings.EqualFold(foto.Checksum, rec.Payload.ExpectedFiles.FotografiaSHA256) ||
-			!strings.EqualFold(mini.Checksum, rec.Payload.ExpectedFiles.MiniaturaSHA256) ||
-			!strings.EqualFold(firma.Checksum, rec.Payload.ExpectedFiles.FirmaSHA256) {
+		if !strings.EqualFold(foto.Checksum, payload.ExpectedFiles.FotografiaSHA256) ||
+			!strings.EqualFold(mini.Checksum, payload.ExpectedFiles.MiniaturaSHA256) ||
+			!strings.EqualFold(firma.Checksum, payload.ExpectedFiles.FirmaSHA256) {
 			return nil, false, domain.ErrChecksumMismatch
 		}
 	}
 	var prioritization *domain.PrioritizationResult
-	if rec.Payload.SectorCodigo != "" {
-		if err := domain.ValidateSectorCode(rec.Payload.SectorCodigo); err != nil {
-			return nil, false, err
-		}
-		if rec.Payload.Priorizacion == nil {
-			return nil, false, domain.ErrValidation
-		}
-		result, err := domain.ComputePrioritization(*rec.Payload.Priorizacion, rec.Payload.VersionFormula)
+	if inventory {
+		result, err := domain.NormalizeAndValidateInventoryStagingPayload(&payload)
 		if err != nil {
 			return nil, false, err
 		}
-		prioritization = &result
-		if len(rec.Payload.Fotografias) < 1 || len(rec.Payload.Fotografias) > 5 || rec.Payload.GPS == nil {
-			return nil, false, domain.ErrValidation
+		if err := m.ValidateTerritory(ctx, payload.ComunaCodigo, payload.BarrioCodigo); err != nil {
+			return nil, false, err
 		}
-		for _, photo := range rec.Payload.Fotografias {
+		prioritization = &result
+		for _, photo := range payload.Fotografias {
 			staged, exists := rec.UploadedFiles[domain.TipoFotoInventario+":"+photo.ID.String()]
-			if !exists || !strings.EqualFold(staged.Checksum, photo.SHA256) {
+			if !exists {
 				return nil, false, domain.ErrIncompleteUpload
+			}
+			if !strings.EqualFold(staged.Checksum, photo.SHA256) {
+				return nil, false, domain.ErrChecksumMismatch
 			}
 		}
 	}
 
 	code := ""
-	if rec.Payload.SectorCodigo != "" {
-		next := m.nextSectorCode[rec.Payload.SectorCodigo]
+	if payload.SectorCodigo != "" {
+		next := m.nextSectorCode[payload.SectorCodigo]
 		if next < 1 || next > 999 {
 			return nil, false, domain.ErrCodeRangeExhausted
 		}
-		code = fmt.Sprintf("%s-%03d", rec.Payload.SectorCodigo, next)
-		m.nextSectorCode[rec.Payload.SectorCodigo] = next + 1
+		code = fmt.Sprintf("%s-%03d", payload.SectorCodigo, next)
+		m.nextSectorCode[payload.SectorCodigo] = next + 1
 	} else {
 		if m.nextCode > domain.MaxCodigoForm {
 			return nil, false, domain.ErrCodeRangeExhausted
@@ -294,15 +283,15 @@ func (m *Repo) CommitStagedEstablishment(_ context.Context, id uuid.UUID, actorI
 
 	var comunaNom string
 	for _, c := range m.comunas {
-		if c.Codigo == rec.Payload.ComunaCodigo {
+		if c.Codigo == payload.ComunaCodigo {
 			comunaNom = c.Nombre
 			break
 		}
 	}
 	var barrioNom *string
-	if rec.Payload.BarrioCodigo != nil {
+	if payload.BarrioCodigo != nil {
 		for _, b := range m.barrios {
-			if b.Codigo == *rec.Payload.BarrioCodigo {
+			if b.Codigo == *payload.BarrioCodigo {
 				n := b.Nombre
 				barrioNom = &n
 				break
@@ -332,36 +321,45 @@ func (m *Repo) CommitStagedEstablishment(_ context.Context, id uuid.UUID, actorI
 	if effectiveActor == nil {
 		effectiveActor = cloneUUID(actorID)
 	}
+	var ficha *domain.FichaInventario
+	if inventory {
+		ficha = domain.CloneFichaInventario(&domain.FichaInventario{
+			Ruta: payload.Ruta, Subruta: payload.Subruta, Tipo: payload.Tipo,
+			Descripcion: payload.Descripcion, Categoria: payload.Categoria, Direccion: payload.Direccion,
+			BarrioVeredaTexto: payload.BarrioVeredaTexto, ContactoPrivado: payload.ContactoPrivado,
+			ResponsableNombre: payload.Responsable, ResponsableCargo: payload.ResponsableCargo,
+			ResponsableTelefono: payload.ResponsableTelefono, ResponsableCorreo: payload.ResponsableCorreo,
+			FormalidadEstado: payload.FormalidadEstado, RNTEstado: payload.RNTEstado, RNT: payload.RNT,
+			Operacion: payload.Operacion, OperacionDetalle: payload.OperacionDetalle,
+			Servicios: payload.Servicios, ServiciosDetalle: payload.ServiciosDetalle,
+			Accesibilidad: payload.Accesibilidad, AccesibilidadDetalle: payload.AccesibilidadDetalle,
+			Seguridad: payload.Seguridad, SeguridadDetalle: payload.SeguridadDetalle,
+			Sostenibilidad: payload.Sostenibilidad, SostenibilidadDetalle: payload.SostenibilidadDetalle,
+			Acuerdos: payload.Acuerdos, AcuerdosAutorizacionDetalle: payload.AcuerdosAutorizacionDetalle,
+		})
+	}
 	est := &domain.Establecimiento{
-		ID: id, Codigo: code, Nombre: rec.Payload.Nombre, Responsable: rec.Payload.Responsable,
-		ComunaCodigo: rec.Payload.ComunaCodigo, ComunaNombre: comunaNom,
-		BarrioCodigo: rec.Payload.BarrioCodigo, BarrioNombre: barrioNom,
-		Longitud: rec.Payload.Longitud, Latitud: rec.Payload.Latitud, PrecisionGPS: rec.Payload.PrecisionGPS,
-		FechaCaptura: rec.Payload.FechaCaptura, FechaSincronizacion: now, ActualizadoEn: now,
-		CreadoPor: effectiveActor, Estado: domain.EstadoActivo, SectorCodigo: rec.Payload.SectorCodigo,
-		GPS: rec.Payload.GPS,
-		Ficha: &domain.FichaInventario{
-			Ruta: rec.Payload.Ruta, Subruta: rec.Payload.Subruta, Tipo: rec.Payload.Tipo,
-			Descripcion: rec.Payload.Descripcion, Categoria: rec.Payload.Categoria, Direccion: rec.Payload.Direccion,
-			BarrioVeredaTexto: rec.Payload.BarrioVeredaTexto, ContactoPrivado: rec.Payload.ContactoPrivado,
-			RNT: rec.Payload.RNT, Operacion: rec.Payload.Operacion, Servicios: rec.Payload.Servicios,
-			Accesibilidad: rec.Payload.Accesibilidad, Seguridad: rec.Payload.Seguridad,
-			Sostenibilidad: rec.Payload.Sostenibilidad, Acuerdos: rec.Payload.Acuerdos,
-		},
+		ID: id, Codigo: code, Nombre: payload.Nombre, Responsable: payload.Responsable,
+		ComunaCodigo: payload.ComunaCodigo, ComunaNombre: comunaNom,
+		BarrioCodigo: payload.BarrioCodigo, BarrioNombre: barrioNom,
+		Longitud: payload.Longitud, Latitud: payload.Latitud, PrecisionGPS: payload.PrecisionGPS,
+		FechaCaptura: payload.FechaCaptura, FechaSincronizacion: now, ActualizadoEn: now,
+		CreadoPor: effectiveActor, Estado: domain.EstadoActivo, SectorCodigo: payload.SectorCodigo,
+		Tipo: payload.Tipo, Ruta: payload.Ruta, Subruta: payload.Subruta,
+		GPS: payload.GPS, Ficha: ficha,
 		Prioritization:      prioritization,
 		FotografiaArchivoID: fotoID, MiniaturaArchivoID: miniID, FirmaArchivoID: firmaID,
 	}
-	if prioritization != nil && rec.Payload.Priorizacion != nil {
+	if prioritization != nil && payload.Priorizacion != nil {
 		m.prioritizations[id] = append(m.prioritizations[id], domain.PrioritizationEvaluation{
-			ID: uuid.New(), EstablecimientoID: id, PrioritizationScores: *rec.Payload.Priorizacion,
-			PrioritizationResult: *prioritization, UsuarioID: cloneUUID(effectiveActor), CreadoEn: now,
+			ID: uuid.New(), EstablecimientoID: id, PrioritizationScores: *payload.Priorizacion,
+			PrioritizationResult: *prioritization,
+			Observaciones:        domain.ClonePrioritizationObservations(domain.NormalizePrioritizationObservations(payload.PriorizacionObservaciones)),
+			UsuarioID:            cloneUUID(effectiveActor), CreadoEn: now,
 		})
 	}
-	if !inventory {
-		est.Ficha = nil
-	}
-	if len(rec.Payload.Fotografias) > 0 {
-		for _, manifest := range rec.Payload.Fotografias {
+	if len(payload.Fotografias) > 0 {
+		for _, manifest := range payload.Fotografias {
 			info := rec.UploadedFiles[domain.TipoFotoInventario+":"+manifest.ID.String()]
 			photoActor := cloneUUID(info.CreadoPor)
 			if photoActor == nil {
@@ -378,10 +376,10 @@ func (m *Repo) CommitStagedEstablishment(_ context.Context, id uuid.UUID, actorI
 	m.estByID[id] = est
 	if !inventory {
 		m.consents[id] = &domain.Consentimiento{
-			ID: uuid.New(), EstablecimientoID: id, NombreFirmante: rec.Payload.Responsable,
-			Aceptado: true, VersionTerminos: rec.Payload.Consentimiento.VersionTerminos,
-			HashContenido: rec.Payload.Consentimiento.HashContenido, FirmaArchivoID: *firmaID,
-			FechaAceptacion: rec.Payload.Consentimiento.FechaAceptacion,
+			ID: uuid.New(), EstablecimientoID: id, NombreFirmante: payload.Responsable,
+			Aceptado: true, VersionTerminos: payload.Consentimiento.VersionTerminos,
+			HashContenido: payload.Consentimiento.HashContenido, FirmaArchivoID: *firmaID,
+			FechaAceptacion: payload.Consentimiento.FechaAceptacion,
 		}
 	}
 	m.audits[id] = append(m.audits[id], domain.AuditEntry{
@@ -455,7 +453,10 @@ func (m *Repo) CanManageEstablishment(_ context.Context, id uuid.UUID, actorID *
 	return nil
 }
 
-func (m *Repo) UpdateInventoryEstablishment(_ context.Context, id uuid.UUID, patch domain.InventoryUpdate, actorID uuid.UUID, isAdmin bool) (*domain.AdminEstablecimiento, error) {
+func (m *Repo) UpdateInventoryEstablishment(ctx context.Context, id uuid.UUID, patch domain.InventoryUpdate, actorID uuid.UUID, isAdmin bool) (*domain.AdminEstablecimiento, error) {
+	if err := domain.NormalizeAndValidateInventoryUpdate(&patch); err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e, ok := m.estByID[id]
@@ -472,8 +473,11 @@ func (m *Repo) UpdateInventoryEstablishment(_ context.Context, id uuid.UUID, pat
 		return nil, domain.ErrImmutableClass
 	}
 	previousName, previousComuna := e.Nombre, e.ComunaCodigo
+	previousComunaNom := e.ComunaNombre
 	previousBarrio := cloneString(e.BarrioCodigo)
-	previousFicha := *e.Ficha
+	previousBarrioNom := cloneString(e.BarrioNombre)
+	previousResp := e.Responsable
+	previousFicha := *domain.CloneFichaInventario(e.Ficha)
 	previousLat, previousLng, previousPrecision, previousDate := e.Latitud, e.Longitud, e.PrecisionGPS, e.FechaCaptura
 	var previousPrioritization *domain.PrioritizationResult
 	if e.Prioritization != nil {
@@ -485,87 +489,173 @@ func (m *Repo) UpdateInventoryEstablishment(_ context.Context, id uuid.UUID, pat
 		copyGPS := *e.GPS
 		previousGPS = &copyGPS
 	}
+
+	nextName := previousName
 	if patch.Nombre != nil {
-		e.Nombre = *patch.Nombre
+		nextName = *patch.Nombre
 	}
+	nextComuna, nextComunaNom := previousComuna, previousComunaNom
 	if patch.ComunaCodigo != nil {
-		e.ComunaCodigo = *patch.ComunaCodigo
+		nextComuna = *patch.ComunaCodigo
 		for _, c := range m.comunas {
 			if c.Codigo == *patch.ComunaCodigo {
-				e.ComunaNombre = c.Nombre
+				nextComunaNom = c.Nombre
 				break
 			}
 		}
 	}
+	nextBarrio, nextBarrioNom := previousBarrio, previousBarrioNom
 	if patch.BarrioCodigo != nil {
-		e.BarrioCodigo = nil
-		e.BarrioNombre = nil
+		nextBarrio = nil
+		nextBarrioNom = nil
 		if *patch.BarrioCodigo != "" {
 			code := *patch.BarrioCodigo
-			e.BarrioCodigo = &code
+			nextBarrio = &code
 			for _, b := range m.barrios {
 				if b.Codigo == code {
 					n := b.Nombre
-					e.BarrioNombre = &n
+					nextBarrioNom = &n
 					break
 				}
 			}
 		}
 	}
+	if patch.ComunaCodigo != nil || patch.BarrioCodigo != nil {
+		if err := m.ValidateTerritory(ctx, nextComuna, nextBarrio); err != nil {
+			return nil, err
+		}
+	}
+
+	nextResp := previousResp
+	nextFicha := *domain.CloneFichaInventario(e.Ficha)
 	apply := func(dst *string, src *string) {
 		if src != nil {
 			*dst = *src
 		}
 	}
-	apply(&e.Ficha.Tipo, patch.Tipo)
-	apply(&e.Ficha.Descripcion, patch.Descripcion)
-	apply(&e.Ficha.Categoria, patch.Categoria)
-	apply(&e.Ficha.Direccion, patch.Direccion)
-	apply(&e.Ficha.BarrioVeredaTexto, patch.BarrioVeredaTexto)
-	apply(&e.Ficha.ContactoPrivado, patch.ContactoPrivado)
-	apply(&e.Ficha.RNT, patch.RNT)
-	apply(&e.Ficha.Operacion, patch.Operacion)
-	apply(&e.Ficha.Servicios, patch.Servicios)
-	apply(&e.Ficha.Accesibilidad, patch.Accesibilidad)
-	apply(&e.Ficha.Seguridad, patch.Seguridad)
-	apply(&e.Ficha.Sostenibilidad, patch.Sostenibilidad)
-	apply(&e.Ficha.Acuerdos, patch.Acuerdos)
+	apply(&nextFicha.Tipo, patch.Tipo)
+	apply(&nextFicha.Descripcion, patch.Descripcion)
+	apply(&nextFicha.Categoria, patch.Categoria)
+	apply(&nextFicha.Direccion, patch.Direccion)
+	apply(&nextFicha.BarrioVeredaTexto, patch.BarrioVeredaTexto)
+	apply(&nextFicha.ContactoPrivado, patch.ContactoPrivado)
+	if patch.ResponsableNombre != nil {
+		nextResp = *patch.ResponsableNombre
+		nextFicha.ResponsableNombre = *patch.ResponsableNombre
+	}
+	apply(&nextFicha.ResponsableCargo, patch.ResponsableCargo)
+	apply(&nextFicha.ResponsableTelefono, patch.ResponsableTelefono)
+	apply(&nextFicha.ResponsableCorreo, patch.ResponsableCorreo)
+	apply(&nextFicha.FormalidadEstado, patch.FormalidadEstado)
+	apply(&nextFicha.RNTEstado, patch.RNTEstado)
+	apply(&nextFicha.RNT, patch.RNT)
+	apply(&nextFicha.Operacion, patch.Operacion)
+	apply(&nextFicha.Servicios, patch.Servicios)
+	apply(&nextFicha.Accesibilidad, patch.Accesibilidad)
+	apply(&nextFicha.Seguridad, patch.Seguridad)
+	apply(&nextFicha.Sostenibilidad, patch.Sostenibilidad)
+	apply(&nextFicha.Acuerdos, patch.Acuerdos)
+	if patch.OperacionDetalle != nil {
+		nextFicha.OperacionDetalle = patch.OperacionDetalle
+	}
+	if patch.ServiciosDetalle != nil {
+		nextFicha.ServiciosDetalle = patch.ServiciosDetalle
+	}
+	if patch.AccesibilidadDetalle != nil {
+		nextFicha.AccesibilidadDetalle = patch.AccesibilidadDetalle
+	}
+	if patch.SeguridadDetalle != nil {
+		nextFicha.SeguridadDetalle = patch.SeguridadDetalle
+	}
+	if patch.SostenibilidadDetalle != nil {
+		nextFicha.SostenibilidadDetalle = patch.SostenibilidadDetalle
+	}
+	if patch.AcuerdosAutorizacionDetalle != nil {
+		nextFicha.AcuerdosAutorizacionDetalle = patch.AcuerdosAutorizacionDetalle
+	}
+	nextFicha = *domain.CloneFichaInventario(&nextFicha)
+	if err := domain.ValidateFormalidadYRNT(nextFicha.FormalidadEstado, nextFicha.RNTEstado, nextFicha.RNT); err != nil {
+		return nil, err
+	}
+
+	nextGPS := previousGPS
+	nextLat, nextLng, nextPrecision, nextDate := previousLat, previousLng, previousPrecision, previousDate
 	if patch.GPS != nil {
 		gps := *patch.GPS
-		e.GPS = &gps
+		nextGPS = &gps
 		if gps.Latitud != nil && gps.Longitud != nil && gps.PrecisionGPS != nil {
-			e.Latitud, e.Longitud, e.PrecisionGPS = *gps.Latitud, *gps.Longitud, *gps.PrecisionGPS
+			nextLat, nextLng, nextPrecision = *gps.Latitud, *gps.Longitud, *gps.PrecisionGPS
 		}
 		if !gps.FechaCaptura.IsZero() {
-			e.FechaCaptura = gps.FechaCaptura
+			nextDate = gps.FechaCaptura
 		}
 	}
+
 	priorityChanged := false
+	var effectiveScores domain.PrioritizationScores
+	var effectiveObs *domain.PrioritizationObservations
 	var currentResult *domain.PrioritizationResult
-	if patch.Prioritization != nil {
+	if patch.Prioritization != nil || patch.PriorizacionObservaciones != nil {
+		history := m.prioritizations[id]
 		formulaVersion := patch.VersionFormula
 		if formulaVersion == "" {
 			formulaVersion = domain.PrioritizationFormulaV1
 		}
-		result, err := domain.ComputePrioritization(*patch.Prioritization, formulaVersion)
+		if patch.Prioritization != nil {
+			effectiveScores = *patch.Prioritization
+			effectiveObs = domain.NormalizePrioritizationObservations(patch.PriorizacionObservaciones)
+		} else {
+			if len(history) == 0 {
+				return nil, fmt.Errorf("%w: no existe evaluación previa para adjuntar observaciones", domain.ErrValidation)
+			}
+			latest := history[len(history)-1]
+			effectiveScores = latest.PrioritizationScores
+			if patch.VersionFormula == "" {
+				formulaVersion = latest.VersionFormula
+			}
+			effectiveObs = domain.NormalizePrioritizationObservations(patch.PriorizacionObservaciones)
+		}
+		result, err := domain.ComputePrioritization(effectiveScores, formulaVersion)
 		if err != nil {
 			return nil, err
 		}
-		e.Prioritization = &result
 		currentResult = &result
-		history := m.prioritizations[id]
-		priorityChanged = len(history) == 0 || !sameScores(history[len(history)-1].PrioritizationScores, *patch.Prioritization)
+		if len(history) == 0 {
+			priorityChanged = true
+		} else {
+			latest := history[len(history)-1]
+			scoresChanged := latest.VersionFormula != result.VersionFormula || !sameScores(latest.PrioritizationScores, effectiveScores)
+			obsChanged := patch.PriorizacionObservaciones != nil && !domain.SamePrioritizationObservations(latest.Observaciones, effectiveObs)
+			if scoresChanged {
+				priorityChanged = true
+			} else if obsChanged {
+				priorityChanged = true
+			}
+		}
 	}
-	changed := previousName != e.Nombre || previousComuna != e.ComunaCodigo || !sameStringPtr(previousBarrio, e.BarrioCodigo) ||
-		previousFicha != *e.Ficha || previousLat != e.Latitud || previousLng != e.Longitud || previousPrecision != e.PrecisionGPS ||
-		!previousDate.Equal(e.FechaCaptura) || priorityChanged || !sameGPS(previousGPS, e.GPS)
+
+	changed := previousName != nextName || previousComuna != nextComuna || !sameStringPtr(previousBarrio, nextBarrio) ||
+		previousResp != nextResp || !domain.SameFichaInventario(previousFicha, nextFicha) ||
+		previousLat != nextLat || previousLng != nextLng || previousPrecision != nextPrecision ||
+		!previousDate.Equal(nextDate) || priorityChanged || !sameGPS(previousGPS, nextGPS)
 	if !changed {
 		return m.adminProjectionUnlocked(e), nil
 	}
-	if priorityChanged && patch.Prioritization != nil && currentResult != nil {
+
+	e.Nombre, e.ComunaCodigo, e.ComunaNombre = nextName, nextComuna, nextComunaNom
+	e.BarrioCodigo, e.BarrioNombre = nextBarrio, nextBarrioNom
+	e.Responsable = nextResp
+	e.Ficha = &nextFicha
+	e.Tipo = nextFicha.Tipo
+	e.GPS = nextGPS
+	e.Latitud, e.Longitud, e.PrecisionGPS, e.FechaCaptura = nextLat, nextLng, nextPrecision, nextDate
+	if priorityChanged && currentResult != nil {
+		e.Prioritization = currentResult
 		m.prioritizations[id] = append(m.prioritizations[id], domain.PrioritizationEvaluation{
-			ID: uuid.New(), EstablecimientoID: id, PrioritizationScores: *patch.Prioritization,
-			PrioritizationResult: *currentResult, UsuarioID: cloneUUID(&actorID), CreadoEn: time.Now().UTC(),
+			ID: uuid.New(), EstablecimientoID: id, PrioritizationScores: effectiveScores,
+			PrioritizationResult: *currentResult,
+			Observaciones:        domain.ClonePrioritizationObservations(effectiveObs),
+			UsuarioID:            cloneUUID(&actorID), CreadoEn: time.Now().UTC(),
 		})
 	}
 	if currentResult == nil && e.Prioritization != nil {
@@ -726,11 +816,24 @@ func (m *Repo) adminProjectionUnlocked(e *domain.Establecimiento) *domain.AdminE
 	pub := application.ToPublicProjection(*e)
 	return &domain.AdminEstablecimiento{
 		PublicEstablecimiento: pub, CreadoPor: cloneUUID(e.CreadoPor), CreadoPorNombre: m.userNameByIDUnlocked(e.CreadoPor), SectorCodigo: e.SectorCodigo,
-		GPS: e.GPS, Ficha: e.Ficha,
-		Priorizaciones: append([]domain.PrioritizationEvaluation(nil), m.prioritizations[e.ID]...),
+		GPS: e.GPS, Ficha: domain.CloneFichaInventario(e.Ficha),
+		Priorizaciones: cloneEvaluations(m.prioritizations[e.ID]),
 		Fotografias:    m.listInventoryPhotosUnlocked(e.ID), Responsable: e.Responsable,
 		Consentimiento: m.consents[e.ID], ActualizadoEn: e.ActualizadoEn,
 	}
+}
+
+func cloneEvaluations(evals []domain.PrioritizationEvaluation) []domain.PrioritizationEvaluation {
+	if len(evals) == 0 {
+		return nil
+	}
+	out := make([]domain.PrioritizationEvaluation, len(evals))
+	for i, ev := range evals {
+		out[i] = ev
+		out[i].Observaciones = domain.ClonePrioritizationObservations(ev.Observaciones)
+		out[i].UsuarioID = cloneUUID(ev.UsuarioID)
+	}
+	return out
 }
 
 func sameActor(owner, actor *uuid.UUID) bool {
@@ -786,20 +889,12 @@ func (m *Repo) ListAdmin(_ context.Context, filter domain.EstablishmentFilter) (
 			!strings.Contains(strings.ToLower(e.Responsable), q) {
 			continue
 		}
-		pub := application.ToPublicProjection(*e)
-		out = append(out, domain.AdminEstablecimiento{
-			PublicEstablecimiento: pub,
-			CreadoPor:             cloneUUID(e.CreadoPor),
-			CreadoPorNombre:       m.userNameByIDUnlocked(e.CreadoPor),
-			SectorCodigo:          e.SectorCodigo,
-			GPS:                   e.GPS,
-			Ficha:                 e.Ficha,
-			Priorizaciones:        append([]domain.PrioritizationEvaluation(nil), m.prioritizations[e.ID]...),
-			Fotografias:           m.listInventoryPhotosUnlocked(e.ID),
-			Responsable:           e.Responsable,
-			Consentimiento:        m.consents[e.ID],
-			ActualizadoEn:         e.ActualizadoEn,
-		})
+		if filter.BBox != nil {
+			if e.Longitud < filter.BBox[0] || e.Longitud > filter.BBox[2] || e.Latitud < filter.BBox[1] || e.Latitud > filter.BBox[3] {
+				continue
+			}
+		}
+		out = append(out, *m.adminProjectionUnlocked(e))
 	}
 	return out, len(out), nil
 }
@@ -823,20 +918,7 @@ func (m *Repo) GetAdminByID(_ context.Context, id uuid.UUID) (*domain.AdminEstab
 	if !ok {
 		return nil, nil, domain.ErrNotFound
 	}
-	pub := application.ToPublicProjection(*e)
-	return &domain.AdminEstablecimiento{
-		PublicEstablecimiento: pub,
-		CreadoPor:             cloneUUID(e.CreadoPor),
-		CreadoPorNombre:       m.userNameByIDUnlocked(e.CreadoPor),
-		SectorCodigo:          e.SectorCodigo,
-		GPS:                   e.GPS,
-		Ficha:                 e.Ficha,
-		Priorizaciones:        append([]domain.PrioritizationEvaluation(nil), m.prioritizations[e.ID]...),
-		Fotografias:           m.listInventoryPhotosUnlocked(e.ID),
-		Responsable:           e.Responsable,
-		Consentimiento:        m.consents[e.ID],
-		ActualizadoEn:         e.ActualizadoEn,
-	}, m.audits[id], nil
+	return m.adminProjectionUnlocked(e), append([]domain.AuditEntry(nil), m.audits[id]...), nil
 }
 
 func (m *Repo) UpdateEstablishment(_ context.Context, id uuid.UUID, patch domain.EstablishmentUpdate, actorID uuid.UUID) (*domain.AdminEstablecimiento, error) {
@@ -851,6 +933,9 @@ func (m *Repo) UpdateEstablishment(_ context.Context, id uuid.UUID, patch domain
 	}
 	if patch.Responsable != nil {
 		e.Responsable = *patch.Responsable
+		if e.Ficha != nil {
+			e.Ficha.ResponsableNombre = *patch.Responsable
+		}
 	}
 	if patch.ComunaCodigo != nil {
 		e.ComunaCodigo = *patch.ComunaCodigo
@@ -879,31 +964,37 @@ func (m *Repo) UpdateEstablishment(_ context.Context, id uuid.UUID, patch domain
 		}
 		e.Estado = *patch.Estado
 	}
-	if patch.Prioritization != nil {
+	if patch.Prioritization != nil || patch.PriorizacionObservaciones != nil {
 		if e.SectorCodigo == "" {
 			return nil, fmt.Errorf("%w: solo las fichas con sector aceptan nuevas evaluaciones", domain.ErrValidation)
 		}
-		result, err := domain.ComputePrioritization(*patch.Prioritization, domain.PrioritizationFormulaV1)
+		var scores domain.PrioritizationScores
+		if patch.Prioritization != nil {
+			scores = *patch.Prioritization
+		} else {
+			history := m.prioritizations[id]
+			if len(history) == 0 {
+				return nil, fmt.Errorf("%w: no existe evaluación previa para adjuntar observaciones", domain.ErrValidation)
+			}
+			scores = history[len(history)-1].PrioritizationScores
+		}
+		result, err := domain.ComputePrioritization(scores, domain.PrioritizationFormulaV1)
 		if err != nil {
 			return nil, err
 		}
 		e.Prioritization = &result
 		m.prioritizations[id] = append(m.prioritizations[id], domain.PrioritizationEvaluation{
-			ID: uuid.New(), EstablecimientoID: id, PrioritizationScores: *patch.Prioritization,
-			PrioritizationResult: result, UsuarioID: cloneUUID(&actorID), CreadoEn: time.Now().UTC(),
+			ID: uuid.New(), EstablecimientoID: id, PrioritizationScores: scores,
+			PrioritizationResult: result,
+			Observaciones:        domain.ClonePrioritizationObservations(domain.NormalizePrioritizationObservations(patch.PriorizacionObservaciones)),
+			UsuarioID:            cloneUUID(&actorID), CreadoEn: time.Now().UTC(),
 		})
 	}
 	e.ActualizadoEn = time.Now().UTC()
 	m.audits[id] = append(m.audits[id], domain.AuditEntry{
 		ID: uuid.New(), EstablecimientoID: id, UsuarioID: &actorID, UsuarioNombre: "Administrador Piloto", Accion: accion, CreadoEn: e.ActualizadoEn,
 	})
-	pub := application.ToPublicProjection(*e)
-	return &domain.AdminEstablecimiento{
-		PublicEstablecimiento: pub, CreadoPor: cloneUUID(e.CreadoPor), SectorCodigo: e.SectorCodigo, GPS: e.GPS, Ficha: e.Ficha,
-		Priorizaciones: append([]domain.PrioritizationEvaluation(nil), m.prioritizations[id]...),
-		Fotografias:    m.listInventoryPhotosUnlocked(id), Responsable: e.Responsable,
-		Consentimiento: m.consents[id], ActualizadoEn: e.ActualizadoEn,
-	}, nil
+	return m.adminProjectionUnlocked(e), nil
 }
 
 func cloneUUID(id *uuid.UUID) *uuid.UUID {

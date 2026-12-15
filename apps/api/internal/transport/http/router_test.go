@@ -950,3 +950,295 @@ func TestInventoryOwnerCanEditAndMaintainPrivatePhotoHistory(t *testing.T) {
 		t.Fatalf("the last active photo must be retained, got %d: %s", deleteLastRec.Code, deleteLastRec.Body.String())
 	}
 }
+
+func TestInventoryFichaACRoundTripPrivacyValidationAndAuthorizedExport(t *testing.T) {
+	h, repo := setupTestServer(t, 1001)
+	recToken := loginAs(t, h, "recolector.demo@medellin.local", "Recolector2026!")
+	adminToken := loginAs(t, h, "admin.demo@medellin.local", "AdminGeo2026!")
+
+	// Legacy record without structured A/C fields must keep NULL / omitted values.
+	legacyID := uuid.New()
+	legRes, legRaw := syncOneFull(t, h, recToken, legacyID, "Comercio Legado")
+	if legRes.StatusCode != http.StatusCreated {
+		t.Fatalf("legacy sync failed (%d): %s", legRes.StatusCode, string(legRaw))
+	}
+
+	// Structured inventory ficha with tampered client score/classification (must be ignored!).
+	id := uuid.New()
+	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10}
+	photoID := uuid.New()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	stagingBody, _ := json.Marshal(map[string]any{
+		"nombre":                "Finca Agroecológica Santa Elena",
+		"sector_codigo":         "SEC-CUL",
+		"ruta":                  "Santa Elena",
+		"subruta":               "Cultura",
+		"tipo":                  "Atractivo",
+		"comuna_codigo":         "90",
+		"barrio_codigo":         nil,
+		"barrio_vereda_texto":   "Vereda El Plan",
+		"direccion":             "Camino real km 4",
+		"responsable_nombre":    "Encargada Externa Privada",
+		"responsable_cargo":     "Directora Operativa",
+		"responsable_telefono":  "3000000000",
+		"responsable_correo":    "encargada@ejemplo.invalid",
+		"formalidad_estado":     "organizacion_comunitaria",
+		"rnt_estado":            "no_aplica",
+		"rnt":                   "",
+		"puntaje_total":         99.9,
+		"clasificacion":         "incluida",
+		"gps": map[string]any{
+			"latitud": 6.2089, "longitud": -75.4995, "precision_gps": 6.5,
+			"metodo": "web_geolocation", "fecha_captura": now,
+		},
+		"operacion_detalle": map[string]any{
+			"modalidad_atencion": "horario_fijo",
+			"dias": []map[string]any{
+				{"dia": "sabado", "activo": true, "turnos": []map[string]string{{"inicio": "08:00", "fin": "12:00"}, {"inicio": "13:00", "fin": "17:00"}}},
+			},
+			"reserva_previa": "si",
+			"reserva_canal":  "WhatsApp institucional",
+			"tarifa_tipo":    "con_costo",
+			"tarifa_detalle": "Incluye recorrido guiado",
+		},
+		"servicios_detalle": map[string]any{
+			"alimentacion": "ofrece", "banos": "ofrece", "parqueadero": "sin_verificar",
+			"guianza": "ofrece", "transporte": "no_ofrece", "otros": "sin_verificar",
+		},
+		"accesibilidad_detalle": map[string]any{
+			"movilidad_reducida":   map[string]string{"estado": "parcial", "observacion": "Sendero en placa huella"},
+			"senalizacion":         map[string]string{"estado": "si"},
+			"material_ingles":      map[string]string{"estado": "si"},
+			"atencion_oral_ingles": map[string]string{"estado": "bajo_reserva"},
+			"guianza_ingles":       map[string]string{"estado": "no", "observacion": "Solo español por ahora"},
+		},
+		"seguridad_detalle": map[string]any{
+			"medidas_seguridad": "Botiquín y punto de encuentro",
+		},
+		"sostenibilidad_detalle": map[string]any{
+			"manejo_ambiental_residuos": "Compostaje y separación en fuente",
+			"restricciones_aplica":      "aplica",
+			"restricciones_detalle":     "Zona de reserva forestal",
+		},
+		"acuerdos_autorizacion_detalle": map[string]any{
+			"disposicion_participar": "si",
+			"acuerdos_notas":         "Solicita confirmación con 48h",
+			"autorizacion_datos":     map[string]string{"estado": "aceptada", "alcance": "inventario", "version": "v1.0-provisional", "fecha": "2026-12-15T10:00:00Z"},
+			"autorizacion_imagen":    map[string]string{"estado": "pendiente"},
+		},
+		"priorizacion": map[string]any{
+			// 2.4975*20 + 2.5*80 = 249.95 / 5 = 49.99 -> solo_inventario
+			"pertinencia": 2.4975, "accesibilidad": 2.5, "sostenibilidad": 2.5,
+			"calidad_seguridad": 2.5, "logistica": 2.5, "articulacion": 2.5, "promocion": 2.5,
+			"puntaje_total": 99.9,
+		},
+		"priorizacion_observaciones": map[string]any{
+			"pertinencia":   "Alto valor cultural",
+			"accesibilidad": "Acceso veredal empinado",
+		},
+		"version_formula": "v1",
+		"fotografias": []map[string]any{
+			{"id": photoID, "orden": 1, "sha256": shaHex(jpeg), "mime_type": "image/jpeg", "size": len(jpeg)},
+		},
+	})
+
+	stageReq := httptest.NewRequest(http.MethodPut, "/api/v1/sync/establishments/"+id.String()+"/staging", bytes.NewReader(stagingBody))
+	stageReq.Header.Set("Authorization", "Bearer "+recToken)
+	stageRec := httptest.NewRecorder()
+	h.ServeHTTP(stageRec, stageReq)
+	if stageRec.Code != http.StatusOK {
+		t.Fatalf("AC staging failed (%d): %s", stageRec.Code, stageRec.Body.String())
+	}
+	var stageResp struct {
+		Priorizacion struct {
+			PuntajeTotal  float64 `json:"puntaje_total"`
+			Clasificacion string  `json:"clasificacion"`
+		} `json:"priorizacion_resultado"`
+	}
+	if err := json.Unmarshal(stageRec.Body.Bytes(), &stageResp); err != nil {
+		t.Fatal(err)
+	}
+	if stageResp.Priorizacion.PuntajeTotal < 49.989 || stageResp.Priorizacion.PuntajeTotal > 49.991 || stageResp.Priorizacion.Clasificacion != "solo_inventario" {
+		t.Fatalf("expected authoritative 49.99 solo_inventario ignoring tampered client score, got %+v", stageResp.Priorizacion)
+	}
+
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, _ := mw.CreateFormFile("file", "photo.jpg")
+	_, _ = fw.Write(jpeg)
+	_ = mw.Close()
+	upReq := httptest.NewRequest(http.MethodPut, "/api/v1/sync/establishments/"+id.String()+"/files/fotografias/"+photoID.String(), &buf)
+	upReq.Header.Set("Authorization", "Bearer "+recToken)
+	upReq.Header.Set("Content-Type", mw.FormDataContentType())
+	upReq.Header.Set("X-File-SHA256", shaHex(jpeg))
+	upRec := httptest.NewRecorder()
+	h.ServeHTTP(upRec, upReq)
+	if upRec.Code != http.StatusOK {
+		t.Fatalf("photo upload failed (%d): %s", upRec.Code, upRec.Body.String())
+	}
+
+	comReq := httptest.NewRequest(http.MethodPost, "/api/v1/sync/establishments/"+id.String()+"/commit", nil)
+	comReq.Header.Set("Authorization", "Bearer "+recToken)
+	comRec := httptest.NewRecorder()
+	h.ServeHTTP(comRec, comReq)
+	if comRec.Code != http.StatusCreated {
+		t.Fatalf("commit failed (%d): %s", comRec.Code, comRec.Body.String())
+	}
+
+	// Verify public endpoints never leak private contact, structured A/C, or observations.
+	for _, path := range []string{"/api/v1/establishments", "/api/v1/establishments/" + id.String() + "/public"} {
+		pubReq := httptest.NewRequest(http.MethodGet, path, nil)
+		pubRec := httptest.NewRecorder()
+		h.ServeHTTP(pubRec, pubReq)
+		body := pubRec.Body.String()
+		for _, secret := range []string{
+			"Encargada Externa Privada", "Directora Operativa", "3000000000", "encargada@ejemplo.invalid",
+			"Camino real km 4", "Alto valor cultural", "operacion_detalle", "priorizacion", "creado_por",
+		} {
+			if strings.Contains(body, secret) {
+				t.Fatalf("public endpoint %s leaked %q: %s", path, secret, body)
+			}
+		}
+	}
+
+	// Verify author is preserved as recolector even though responsable_nombre was set.
+	stored, err := repo.GetByID(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recUserID := uuid.MustParse("00000000-0000-4000-8000-000000000001")
+	if stored.CreadoPor == nil || *stored.CreadoPor != recUserID {
+		t.Fatalf("expected CreadoPor=%v even with responsable_nombre set, got %v", recUserID, stored.CreadoPor)
+	}
+
+	// Verify GET /inventory/{id} round-trips structured fields & observations.
+	invReq := httptest.NewRequest(http.MethodGet, "/api/v1/inventory/"+id.String(), nil)
+	invReq.Header.Set("Authorization", "Bearer "+recToken)
+	invRec := httptest.NewRecorder()
+	h.ServeHTTP(invRec, invReq)
+	if invRec.Code != http.StatusOK {
+		t.Fatalf("GET /inventory/{id} failed (%d): %s", invRec.Code, invRec.Body.String())
+	}
+	for _, needle := range []string{
+		"Encargada Externa Privada", "Directora Operativa", "encargada@ejemplo.invalid",
+		"organizacion_comunitaria", "no_aplica", "horario_fijo", "bajo_reserva",
+		"Alto valor cultural", "Acceso veredal empinado",
+	} {
+		if !strings.Contains(invRec.Body.String(), needle) {
+			t.Fatalf("GET /inventory/{id} missing %q: %s", needle, invRec.Body.String())
+		}
+	}
+
+	// Verify observation-only PATCH appends prioritization history without changing scores!
+	obsOnlyBody, _ := json.Marshal(map[string]any{
+		"priorizacion_observaciones": map[string]string{
+			"pertinencia": "Alto valor cultural actualizado",
+			"promocion":   "Requiere señalética digital",
+		},
+	})
+	obsPatchReq := httptest.NewRequest(http.MethodPatch, "/api/v1/inventory/"+id.String(), bytes.NewReader(obsOnlyBody))
+	obsPatchReq.Header.Set("Authorization", "Bearer "+recToken)
+	obsPatchRec := httptest.NewRecorder()
+	h.ServeHTTP(obsPatchRec, obsPatchReq)
+	if obsPatchRec.Code != http.StatusOK {
+		t.Fatalf("observation-only PATCH failed (%d): %s", obsPatchRec.Code, obsPatchRec.Body.String())
+	}
+	admDetReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/establishments/"+id.String(), nil)
+	admDetReq.Header.Set("Authorization", "Bearer "+adminToken)
+	admDetRec := httptest.NewRecorder()
+	h.ServeHTTP(admDetRec, admDetReq)
+	if admDetRec.Code != http.StatusOK {
+		t.Fatalf("GET /admin/establishments/{id} failed: %d", admDetRec.Code)
+	}
+	var admDet struct {
+		Establishment struct {
+			Priorizaciones []struct {
+				PuntajeTotal  float64           `json:"puntaje_total"`
+				Observaciones map[string]string `json:"observaciones"`
+			} `json:"priorizaciones"`
+		} `json:"establishment"`
+	}
+	if err := json.Unmarshal(admDetRec.Body.Bytes(), &admDet); err != nil {
+		t.Fatal(err)
+	}
+	if len(admDet.Establishment.Priorizaciones) != 2 || admDet.Establishment.Priorizaciones[1].Observaciones["promocion"] != "Requiere señalética digital" {
+		t.Fatalf("expected observation-only PATCH to append 2nd prioritization row, got %+v", admDet.Establishment.Priorizaciones)
+	}
+
+	// Verify invalid PATCH (e.g., overlapping shifts or RNT with no_aplica) is rejected with 422.
+	badPatch, _ := json.Marshal(map[string]any{
+		"rnt_estado": "no_aplica",
+		"rnt":        "99999",
+	})
+	badPatchReq := httptest.NewRequest(http.MethodPatch, "/api/v1/inventory/"+id.String(), bytes.NewReader(badPatch))
+	badPatchReq.Header.Set("Authorization", "Bearer "+recToken)
+	badPatchRec := httptest.NewRecorder()
+	h.ServeHTTP(badPatchRec, badPatchReq)
+	if badPatchRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 on invalid RNT PATCH, got %d: %s", badPatchRec.Code, badPatchRec.Body.String())
+	}
+
+	// Verify authorized export RBAC & payload contents, while legacy ArcGIS exports stay unchanged.
+	anonExp := httptest.NewRequest(http.MethodGet, "/api/v1/admin/export/inventory", nil)
+	anonExpRec := httptest.NewRecorder()
+	h.ServeHTTP(anonExpRec, anonExp)
+	if anonExpRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for anonymous /admin/export/inventory, got %d", anonExpRec.Code)
+	}
+	recExp := httptest.NewRequest(http.MethodGet, "/api/v1/admin/export/inventory", nil)
+	recExp.Header.Set("Authorization", "Bearer "+recToken)
+	recExpRec := httptest.NewRecorder()
+	h.ServeHTTP(recExpRec, recExp)
+	if recExpRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for recolector /admin/export/inventory, got %d", recExpRec.Code)
+	}
+	admExp := httptest.NewRequest(http.MethodGet, "/api/v1/admin/export/inventory", nil)
+	admExp.Header.Set("Authorization", "Bearer "+adminToken)
+	admExpRec := httptest.NewRecorder()
+	h.ServeHTTP(admExpRec, admExp)
+	if admExpRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for admin /admin/export/inventory, got %d: %s", admExpRec.Code, admExpRec.Body.String())
+	}
+	expBody := admExpRec.Body.String()
+	for _, want := range []string{
+		"FeatureCollection", "Encargada Externa Privada", "Recolector Piloto",
+		"Alto valor cultural actualizado", "Requiere señalética digital", "subtotales",
+		"operacion_detalle", "servicios_detalle", "accesibilidad_detalle", "acuerdos_autorizacion_detalle",
+	} {
+		if !strings.Contains(expBody, want) {
+			t.Fatalf("authorized inventory export missing %q: %s", want, expBody)
+		}
+	}
+
+	// Verify /admin/export/geojson stays public-safe for ArcGIS!
+	arcExp := httptest.NewRequest(http.MethodGet, "/api/v1/admin/export/geojson", nil)
+	arcExp.Header.Set("Authorization", "Bearer "+adminToken)
+	arcExpRec := httptest.NewRecorder()
+	h.ServeHTTP(arcExpRec, arcExp)
+	if arcExpRec.Code != http.StatusOK || strings.Contains(arcExpRec.Body.String(), "Encargada Externa Privada") || strings.Contains(arcExpRec.Body.String(), "Requiere señalética digital") {
+		t.Fatalf("ArcGIS /admin/export/geojson should stay unchanged and public-safe, got %d: %s", arcExpRec.Code, arcExpRec.Body.String())
+	}
+
+	// Historical/minimal records lacking structured fields keep null/omitted values (never coerced to "no" or false)
+	// and legacy records stay excluded from /admin/export/inventory.
+	minimalID := uuid.New()
+	minRes, minRaw, _ := syncInventoryFull(t, h, recToken, minimalID, "DEP", 3.5, 1)
+	if minRes.StatusCode != http.StatusCreated {
+		t.Fatalf("minimal inventory sync failed (%d): %s", minRes.StatusCode, string(minRaw))
+	}
+	minAdminReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/establishments/"+minimalID.String(), nil)
+	minAdminReq.Header.Set("Authorization", "Bearer "+adminToken)
+	minAdminRec := httptest.NewRecorder()
+	h.ServeHTTP(minAdminRec, minAdminReq)
+	if minAdminRec.Code != http.StatusOK {
+		t.Fatalf("GET /admin/establishments minimal failed: %d", minAdminRec.Code)
+	}
+	for _, unexpected := range []string{"operacion_detalle", "servicios_detalle", "accesibilidad_detalle", "formalidad_estado", "rnt_estado", `"observaciones"`} {
+		if strings.Contains(minAdminRec.Body.String(), unexpected) {
+			t.Fatalf("minimal record without structured fields unexpectedly populated %s: %s", unexpected, minAdminRec.Body.String())
+		}
+	}
+	if strings.Contains(expBody, legacyID.String()) {
+		t.Fatalf("legacy record %s should not appear in /admin/export/inventory", legacyID)
+	}
+}

@@ -139,6 +139,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 				adminGroup.Post("/arcgis/jobs/{jobId}/retry", handleAdminRetryJob(deps.Admin))
 				adminGroup.Get("/export/geojson", handleExportGeoJSON(deps.Admin))
 				adminGroup.Get("/export/esri-json", handleExportEsriJSON(deps.Admin))
+				adminGroup.Get("/export/inventory", handleExportInventoryJSON(deps.Admin))
 			})
 		})
 	})
@@ -242,7 +243,7 @@ func handleUpsertStaging(syncSvc *application.SyncService) http.HandlerFunc {
 			return
 		}
 		var payload domain.SyncStagingPayload
-		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&payload); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 128*1024)).Decode(&payload); err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_JSON", "Payload inválido")
 			return
 		}
@@ -404,7 +405,7 @@ func handleInventoryPatch(svc *application.EstablishmentService) http.HandlerFun
 			return
 		}
 		var patch domain.InventoryUpdate
-		decoder := json.NewDecoder(io.LimitReader(r.Body, 64*1024))
+		decoder := json.NewDecoder(io.LimitReader(r.Body, 128*1024))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&patch); err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_JSON", "Payload de edición inválido")
@@ -787,6 +788,25 @@ func handleExportEsriJSON(svc *application.AdminService) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="establecimientos-medellin.esri.json"`)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+	}
+}
+
+func handleExportInventoryJSON(svc *application.AdminService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		filter, err := parseFilter(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_FILTER", err.Error())
+			return
+		}
+		data, err := svc.ExportInventoryJSON(r.Context(), filter)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/geo+json; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="inventario-autorizado-medellin.geojson"`)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(data)
 	}

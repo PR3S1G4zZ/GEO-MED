@@ -249,3 +249,98 @@ func TestConcurrentManifestChangeCannotOverwriteAcceptedUpload(t *testing.T) {
 		t.Fatalf("concurrent blobs should use separate immutable keys: writes=%d objects=%d", store.writeCount(accepted.StorageKey), store.objectCount())
 	}
 }
+
+func TestInventoryStagingValidatesStructuredACFieldsAndObservations(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	repo, err := memory.NewRepo(1001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := repo.FindByEmail(ctx, "recolector.demo@medellin.local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := newOverwriteStorage(nil)
+	service := application.NewSyncService(repo, store, 1024)
+
+	lat, lng, prec := 6.2089, -75.4995, 8.0
+	now := time.Now().UTC()
+	score := 2.5
+	photoBytes := []byte{0xFF, 0xD8, 0xFF, 0xA1}
+	basePayload := func() domain.SyncStagingPayload {
+		return domain.SyncStagingPayload{
+			EstablecimientoID: uuid.New(),
+			Nombre:            "Punto AC de prueba",
+			ResponsableNombre: "Contacto AC",
+			ResponsableCargo:  "Coordinación",
+			ResponsableCorreo: "contacto@ejemplo.com",
+			FormalidadEstado:  "formalizado",
+			RNTEstado:         "tiene_rnt",
+			RNT:               "RNT-2026-001",
+			ComunaCodigo:      "90",
+			SectorCodigo:      domain.SectorSECCUL,
+			Tipo:              "Atractivo",
+			VersionFormula:    domain.PrioritizationFormulaV1,
+			GPS: &domain.GPSCapture{
+				Latitud: &lat, Longitud: &lng, PrecisionGPS: &prec,
+				Metodo: "web_geolocation", FechaCaptura: now,
+			},
+			Priorizacion: &domain.PrioritizationScores{
+				Pertinencia: &score, Accesibilidad: &score, Sostenibilidad: &score,
+				CalidadSeguridad: &score, Logistica: &score, Articulacion: &score, Promocion: &score,
+			},
+			Fotografias: []domain.InventoryPhotoManifest{
+				{ID: uuid.New(), Orden: 1, SHA256: imageChecksum(photoBytes), MimeType: "image/jpeg", Size: int64(len(photoBytes))},
+			},
+			OperacionDetalle: &domain.OperacionDetalle{
+				ModalidadAtencion: "horario_fijo",
+				Dias: []domain.DiaHorario{
+					{Dia: "sabado", Activo: true, Turnos: []domain.TurnoHorario{{Inicio: "09:00", Fin: "17:00"}}},
+				},
+				ReservaPrevia: "no",
+				TarifaTipo:    "con_costo",
+			},
+			ServiciosDetalle: &domain.ServiciosDetalle{
+				Alimentacion: "ofrece", Banos: "ofrece", Parqueadero: "no_ofrece",
+				Guianza: "sin_verificar", Transporte: "no_ofrece", Otros: "sin_verificar",
+			},
+			AccesibilidadDetalle: &domain.AccesibilidadDetalle{
+				MovilidadReducida:  domain.AccesibilidadItem{Estado: "parcial"},
+				Senalizacion:       domain.AccesibilidadItem{Estado: "si"},
+				MaterialIngles:     domain.AccesibilidadItem{Estado: "si"},
+				AtencionOralIngles: domain.AccesibilidadItem{Estado: "bajo_reserva"},
+				GuianzaIngles:      domain.AccesibilidadItem{Estado: "no"},
+			},
+			AcuerdosAutorizacionDetalle: &domain.AcuerdosAutorizacionDetalle{
+				DisposicionParticipar: "si",
+				AutorizacionDatos:     domain.AutorizacionDetalle{Estado: "pendiente"},
+				AutorizacionImagen:    domain.AutorizacionDetalle{Estado: "no_autorizada"},
+			},
+		}
+	}
+
+	if _, err := service.UpsertStaging(ctx, basePayload(), &user.ID, domain.RoleRecolector); err != nil {
+		t.Fatalf("expected valid AC staging payload to succeed, got %v", err)
+	}
+
+	badOvernight := basePayload()
+	badOvernight.OperacionDetalle.Dias[0].Turnos[0] = domain.TurnoHorario{Inicio: "20:00", Fin: "04:00"}
+	if _, err := service.UpsertStaging(ctx, badOvernight, &user.ID, domain.RoleRecolector); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected overnight schedule rejected in UpsertStaging, got %v", err)
+	}
+
+	badRNT := basePayload()
+	badRNT.RNTEstado = "no_aplica"
+	badRNT.RNT = "12345"
+	if _, err := service.UpsertStaging(ctx, badRNT, &user.ID, domain.RoleRecolector); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected non-empty RNT with no_aplica rejected, got %v", err)
+	}
+
+	badEmail := basePayload()
+	badEmail.ResponsableCorreo = "sin-arroba"
+	if _, err := service.UpsertStaging(ctx, badEmail, &user.ID, domain.RoleRecolector); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected invalid email rejected, got %v", err)
+	}
+}

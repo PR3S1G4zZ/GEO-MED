@@ -21,37 +21,50 @@ type EstablishmentFilter struct {
 
 // SyncStagingPayload holds validated metadata waiting for file completion & commit.
 type SyncStagingPayload struct {
-	EstablecimientoID uuid.UUID                `json:"establecimiento_id"`
-	Nombre            string                   `json:"nombre"`
-	Responsable       string                   `json:"responsable"`
-	ComunaCodigo      string                   `json:"comuna_codigo"`
-	BarrioCodigo      *string                  `json:"barrio_codigo"`
-	Latitud           float64                  `json:"latitud"`
-	Longitud          float64                  `json:"longitud"`
-	PrecisionGPS      float64                  `json:"precision_gps"`
-	FechaCaptura      time.Time                `json:"fecha_captura"`
-	Consentimiento    ConsentPayload           `json:"consentimiento"`
-	ExpectedFiles     ExpectedHashes           `json:"expected_files"`
-	SectorCodigo      string                   `json:"sector_codigo,omitempty"`
-	Priorizacion      *PrioritizationScores    `json:"priorizacion,omitempty"`
-	VersionFormula    string                   `json:"version_formula,omitempty"`
-	Fotografias       []InventoryPhotoManifest `json:"fotografias,omitempty"`
-	GPS               *GPSCapture              `json:"gps,omitempty"`
-	Ruta              string                   `json:"ruta,omitempty"`
-	Subruta           string                   `json:"subruta,omitempty"`
-	Tipo              string                   `json:"tipo,omitempty"`
-	Descripcion       string                   `json:"descripcion,omitempty"`
-	Categoria         string                   `json:"categoria,omitempty"`
-	Direccion         string                   `json:"direccion,omitempty"`
-	BarrioVeredaTexto string                   `json:"barrio_vereda_texto,omitempty"`
-	ContactoPrivado   string                   `json:"contacto_privado,omitempty"`
-	RNT               string                   `json:"rnt,omitempty"`
-	Operacion         string                   `json:"operacion,omitempty"`
-	Servicios         string                   `json:"servicios,omitempty"`
-	Accesibilidad     string                   `json:"accesibilidad,omitempty"`
-	Seguridad         string                   `json:"seguridad,omitempty"`
-	Sostenibilidad    string                   `json:"sostenibilidad,omitempty"`
-	Acuerdos          string                   `json:"acuerdos,omitempty"`
+	EstablecimientoID           uuid.UUID                    `json:"establecimiento_id"`
+	Nombre                      string                       `json:"nombre"`
+	Responsable                 string                       `json:"responsable"`
+	ResponsableNombre           string                       `json:"responsable_nombre,omitempty"`
+	ResponsableCargo            string                       `json:"responsable_cargo,omitempty"`
+	ResponsableTelefono         string                       `json:"responsable_telefono,omitempty"`
+	ResponsableCorreo           string                       `json:"responsable_correo,omitempty"`
+	FormalidadEstado            string                       `json:"formalidad_estado,omitempty"`
+	RNTEstado                   string                       `json:"rnt_estado,omitempty"`
+	ComunaCodigo                string                       `json:"comuna_codigo"`
+	BarrioCodigo                *string                      `json:"barrio_codigo"`
+	Latitud                     float64                      `json:"latitud"`
+	Longitud                    float64                      `json:"longitud"`
+	PrecisionGPS                float64                      `json:"precision_gps"`
+	FechaCaptura                time.Time                    `json:"fecha_captura"`
+	Consentimiento              ConsentPayload               `json:"consentimiento"`
+	ExpectedFiles               ExpectedHashes               `json:"expected_files"`
+	SectorCodigo                string                       `json:"sector_codigo,omitempty"`
+	Priorizacion                *PrioritizationScores        `json:"priorizacion,omitempty"`
+	PriorizacionObservaciones   *PrioritizationObservations  `json:"priorizacion_observaciones,omitempty"`
+	VersionFormula              string                       `json:"version_formula,omitempty"`
+	Fotografias                 []InventoryPhotoManifest     `json:"fotografias,omitempty"`
+	GPS                         *GPSCapture                  `json:"gps,omitempty"`
+	Ruta                        string                       `json:"ruta,omitempty"`
+	Subruta                     string                       `json:"subruta,omitempty"`
+	Tipo                        string                       `json:"tipo,omitempty"`
+	Descripcion                 string                       `json:"descripcion,omitempty"`
+	Categoria                   string                       `json:"categoria,omitempty"`
+	Direccion                   string                       `json:"direccion,omitempty"`
+	BarrioVeredaTexto           string                       `json:"barrio_vereda_texto,omitempty"`
+	ContactoPrivado             string                       `json:"contacto_privado,omitempty"`
+	RNT                         string                       `json:"rnt,omitempty"`
+	Operacion                   string                       `json:"operacion,omitempty"`
+	OperacionDetalle            *OperacionDetalle            `json:"operacion_detalle,omitempty"`
+	Servicios                   string                       `json:"servicios,omitempty"`
+	ServiciosDetalle            *ServiciosDetalle            `json:"servicios_detalle,omitempty"`
+	Accesibilidad               string                       `json:"accesibilidad,omitempty"`
+	AccesibilidadDetalle        *AccesibilidadDetalle        `json:"accesibilidad_detalle,omitempty"`
+	Seguridad                   string                       `json:"seguridad,omitempty"`
+	SeguridadDetalle            *SeguridadDetalle            `json:"seguridad_detalle,omitempty"`
+	Sostenibilidad              string                       `json:"sostenibilidad,omitempty"`
+	SostenibilidadDetalle       *SostenibilidadDetalle       `json:"sostenibilidad_detalle,omitempty"`
+	Acuerdos                    string                       `json:"acuerdos,omitempty"`
+	AcuerdosAutorizacionDetalle *AcuerdosAutorizacionDetalle `json:"acuerdos_autorizacion_detalle,omitempty"`
 }
 
 // ConsentPayload carries versioned acceptance metadata from device.
@@ -107,39 +120,53 @@ type TerritoryMetric struct {
 
 // EstablishmentUpdate defines editable administrative fields.
 type EstablishmentUpdate struct {
-	Nombre         *string               `json:"nombre,omitempty"`
-	Responsable    *string               `json:"responsable,omitempty"`
-	ComunaCodigo   *string               `json:"comuna_codigo,omitempty"`
-	BarrioCodigo   *string               `json:"barrio_codigo,omitempty"`
-	Estado         *string               `json:"estado,omitempty"`
-	Prioritization *PrioritizationScores `json:"priorizacion,omitempty"`
+	Nombre                    *string                     `json:"nombre,omitempty"`
+	Responsable               *string                     `json:"responsable,omitempty"`
+	ComunaCodigo              *string                     `json:"comuna_codigo,omitempty"`
+	BarrioCodigo              *string                     `json:"barrio_codigo,omitempty"`
+	Estado                    *string                     `json:"estado,omitempty"`
+	Prioritization            *PrioritizationScores       `json:"priorizacion,omitempty"`
+	PriorizacionObservaciones *PrioritizationObservations `json:"priorizacion_observaciones,omitempty"`
 }
 
 // InventoryUpdate is the editable portion of an already numbered inventory
 // record. Code, sector, and creator are intentionally absent. Route and
 // subroute are accepted only when they match the values already assigned.
 type InventoryUpdate struct {
-	Nombre            *string               `json:"nombre,omitempty"`
-	ComunaCodigo      *string               `json:"comuna_codigo,omitempty"`
-	BarrioCodigo      *string               `json:"barrio_codigo,omitempty"`
-	Ruta              *string               `json:"ruta,omitempty"`
-	Subruta           *string               `json:"subruta,omitempty"`
-	Tipo              *string               `json:"tipo,omitempty"`
-	Descripcion       *string               `json:"descripcion,omitempty"`
-	Categoria         *string               `json:"categoria,omitempty"`
-	Direccion         *string               `json:"direccion,omitempty"`
-	BarrioVeredaTexto *string               `json:"barrio_vereda_texto,omitempty"`
-	ContactoPrivado   *string               `json:"contacto_privado,omitempty"`
-	RNT               *string               `json:"rnt,omitempty"`
-	Operacion         *string               `json:"operacion,omitempty"`
-	Servicios         *string               `json:"servicios,omitempty"`
-	Accesibilidad     *string               `json:"accesibilidad,omitempty"`
-	Seguridad         *string               `json:"seguridad,omitempty"`
-	Sostenibilidad    *string               `json:"sostenibilidad,omitempty"`
-	Acuerdos          *string               `json:"acuerdos,omitempty"`
-	GPS               *GPSCapture           `json:"gps,omitempty"`
-	Prioritization    *PrioritizationScores `json:"priorizacion,omitempty"`
-	VersionFormula    string                `json:"version_formula,omitempty"`
+	Nombre                      *string                      `json:"nombre,omitempty"`
+	ComunaCodigo                *string                      `json:"comuna_codigo,omitempty"`
+	BarrioCodigo                *string                      `json:"barrio_codigo,omitempty"`
+	Ruta                        *string                      `json:"ruta,omitempty"`
+	Subruta                     *string                      `json:"subruta,omitempty"`
+	Tipo                        *string                      `json:"tipo,omitempty"`
+	Descripcion                 *string                      `json:"descripcion,omitempty"`
+	Categoria                   *string                      `json:"categoria,omitempty"`
+	Direccion                   *string                      `json:"direccion,omitempty"`
+	BarrioVeredaTexto           *string                      `json:"barrio_vereda_texto,omitempty"`
+	ContactoPrivado             *string                      `json:"contacto_privado,omitempty"`
+	ResponsableNombre           *string                      `json:"responsable_nombre,omitempty"`
+	ResponsableCargo            *string                      `json:"responsable_cargo,omitempty"`
+	ResponsableTelefono         *string                      `json:"responsable_telefono,omitempty"`
+	ResponsableCorreo           *string                      `json:"responsable_correo,omitempty"`
+	FormalidadEstado            *string                      `json:"formalidad_estado,omitempty"`
+	RNTEstado                   *string                      `json:"rnt_estado,omitempty"`
+	RNT                         *string                      `json:"rnt,omitempty"`
+	Operacion                   *string                      `json:"operacion,omitempty"`
+	OperacionDetalle            *OperacionDetalle            `json:"operacion_detalle,omitempty"`
+	Servicios                   *string                      `json:"servicios,omitempty"`
+	ServiciosDetalle            *ServiciosDetalle            `json:"servicios_detalle,omitempty"`
+	Accesibilidad               *string                      `json:"accesibilidad,omitempty"`
+	AccesibilidadDetalle        *AccesibilidadDetalle        `json:"accesibilidad_detalle,omitempty"`
+	Seguridad                   *string                      `json:"seguridad,omitempty"`
+	SeguridadDetalle            *SeguridadDetalle            `json:"seguridad_detalle,omitempty"`
+	Sostenibilidad              *string                      `json:"sostenibilidad,omitempty"`
+	SostenibilidadDetalle       *SostenibilidadDetalle       `json:"sostenibilidad_detalle,omitempty"`
+	Acuerdos                    *string                      `json:"acuerdos,omitempty"`
+	AcuerdosAutorizacionDetalle *AcuerdosAutorizacionDetalle `json:"acuerdos_autorizacion_detalle,omitempty"`
+	GPS                         *GPSCapture                  `json:"gps,omitempty"`
+	Prioritization              *PrioritizationScores        `json:"priorizacion,omitempty"`
+	PriorizacionObservaciones   *PrioritizationObservations  `json:"priorizacion_observaciones,omitempty"`
+	VersionFormula              string                       `json:"version_formula,omitempty"`
 }
 
 // GeospatialRepository abstracts persistence (PostGIS in Stage 1).

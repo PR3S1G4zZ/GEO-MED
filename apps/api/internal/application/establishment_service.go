@@ -135,6 +135,10 @@ func (s *EstablishmentService) UpdateAdmin(ctx context.Context, id uuid.UUID, pa
 			return nil, err
 		}
 	}
+	if err := domain.ValidatePrioritizationObservations(patch.PriorizacionObservaciones); err != nil {
+		return nil, err
+	}
+	patch.PriorizacionObservaciones = domain.NormalizePrioritizationObservations(patch.PriorizacionObservaciones)
 
 	updated, err := s.repo.UpdateEstablishment(ctx, id, patch, actorID)
 	if err != nil {
@@ -166,52 +170,8 @@ func (s *EstablishmentService) UpdateInventory(ctx context.Context, id uuid.UUID
 		return nil, err
 	}
 
-	trimText := func(value **string, name string, limit, minimum int) error {
-		if *value == nil {
-			return nil
-		}
-		trimmed := domain.NormalizeText(**value)
-		if len([]rune(trimmed)) > limit || len([]rune(trimmed)) < minimum {
-			return fmt.Errorf("%w: campo %s inválido", domain.ErrValidation, name)
-		}
-		*value = &trimmed
-		return nil
-	}
-	for _, field := range []struct {
-		value   **string
-		name    string
-		limit   int
-		minimum int
-	}{
-		{&patch.Nombre, "nombre", 255, 2}, {&patch.ComunaCodigo, "comuna_codigo", 16, 1},
-		{&patch.BarrioCodigo, "barrio_codigo", 16, 0}, {&patch.Ruta, "ruta", 255, 0},
-		{&patch.Subruta, "subruta", 255, 0}, {&patch.Tipo, "tipo", 120, 2},
-		{&patch.Descripcion, "descripcion", 4000, 0}, {&patch.Categoria, "categoria", 255, 0},
-		{&patch.Direccion, "direccion", 512, 0}, {&patch.BarrioVeredaTexto, "barrio_vereda_texto", 255, 0},
-		{&patch.ContactoPrivado, "contacto_privado", 255, 0}, {&patch.RNT, "rnt", 64, 0},
-		{&patch.Operacion, "operacion", 4000, 0}, {&patch.Servicios, "servicios", 4000, 0},
-		{&patch.Accesibilidad, "accesibilidad", 4000, 0}, {&patch.Seguridad, "seguridad", 4000, 0},
-		{&patch.Sostenibilidad, "sostenibilidad", 4000, 0}, {&patch.Acuerdos, "acuerdos", 4000, 0},
-	} {
-		if err := trimText(field.value, field.name, field.limit, field.minimum); err != nil {
-			return nil, err
-		}
-	}
-	if patch.VersionFormula != "" && patch.VersionFormula != domain.PrioritizationFormulaV1 {
-		return nil, fmt.Errorf("%w: versión de fórmula de priorización desconocida", domain.ErrValidation)
-	}
-	if patch.Prioritization != nil {
-		if _, err := domain.ComputePrioritization(*patch.Prioritization, domain.PrioritizationFormulaV1); err != nil {
-			return nil, err
-		}
-	}
-	if patch.GPS != nil {
-		if patch.GPS.Latitud == nil || patch.GPS.Longitud == nil || patch.GPS.PrecisionGPS == nil || patch.GPS.FechaCaptura.IsZero() || patch.GPS.Metodo != "web_geolocation" {
-			return nil, fmt.Errorf("%w: captura GPS real completa requerida", domain.ErrValidation)
-		}
-		if err := domain.ValidateCoordinates(*patch.GPS.Latitud, *patch.GPS.Longitud, *patch.GPS.PrecisionGPS); err != nil {
-			return nil, err
-		}
+	if err := domain.NormalizeAndValidateInventoryUpdate(&patch); err != nil {
+		return nil, err
 	}
 	if patch.ComunaCodigo != nil || patch.BarrioCodigo != nil {
 		current, err := s.repo.GetByID(ctx, id)
