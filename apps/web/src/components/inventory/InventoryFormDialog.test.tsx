@@ -496,16 +496,22 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     const { onSubmitRecord } = renderDialog();
     await completeRequiredFields(user);
 
-    // Block 5: Services default to sin_verificar
-    expect(screen.getByLabelText('Alimentación · Sin verificar')).toBeChecked();
-    expect(screen.getByLabelText('Baños · Sin verificar')).toBeChecked();
-    await user.click(screen.getByLabelText('Alimentación · Ofrece'));
-    await user.click(screen.getByLabelText('Otros servicios · Ofrece'));
+    // Block 5: Blank and explicit No aplica remain distinct
+    const services = within(screen.getByRole('region', { name: '5. Servicios' }));
+    expect(services.queryByText('Sin verificar')).not.toBeInTheDocument();
+    expect(services.getByLabelText('Alimentación · Aplica')).not.toBeChecked();
+    expect(services.getByLabelText('Alimentación · No aplica')).not.toBeChecked();
+    await user.click(services.getByLabelText('Baños · No aplica'));
+    await user.click(screen.getByLabelText('Alimentación · Aplica'));
+    await user.click(screen.getByLabelText('Otros servicios · Aplica'));
     await user.type(screen.getByLabelText(/Detalle de otros servicios/i), 'Café y artesanías');
 
     // Block 6: Accessibility & language independent
-    await user.click(screen.getByLabelText('Material escrito o informativo en inglés · Sí'));
-    expect(screen.getByLabelText('Guianza en inglés · Por verificar')).toBeChecked();
+    await user.click(screen.getByLabelText('Material escrito o informativo en inglés · Aplica'));
+    const access = within(screen.getByRole('region', { name: '6. Accesibilidad e idioma' }));
+    expect(access.queryByText('Por verificar')).not.toBeInTheDocument();
+    expect(access.getByLabelText('Guianza en inglés · Aplica')).not.toBeChecked();
+    expect(access.getByLabelText('Atención oral en inglés · Bajo reserva')).toBeEnabled();
     await user.click(screen.getByLabelText('Guianza en inglés · Bajo reserva'));
     await user.type(screen.getByLabelText(/Observación de guianza en inglés/i), 'Solicitar 48 horas antes');
 
@@ -522,7 +528,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     const submitted = onSubmitRecord.mock.calls[0]?.[0];
     expect(submitted?.servicios_detalle).toEqual({
       alimentacion: 'ofrece',
-      banos: 'sin_verificar',
+      banos: 'no_ofrece',
       parqueadero: 'sin_verificar',
       guianza: 'sin_verificar',
       transporte: 'sin_verificar',
@@ -749,7 +755,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     const name = screen.getByRole('textbox', { name: 'Nombre' });
     await user.clear(name);
     await user.type(name, 'Nombre corregido');
-    if (replaceServices) await user.click(screen.getByLabelText('Alimentación · Ofrece'));
+    if (replaceServices) await user.click(screen.getByLabelText('Alimentación · Aplica'));
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(onUpdateRecord).toHaveBeenCalledOnce());
     const submitted = onUpdateRecord.mock.calls[0]?.[0];

@@ -90,13 +90,8 @@ test.describe('Auditoría visual F2 — Experiencia cartográfica', () => {
       await expect(form.getByRole('button', { name: 'Guardar borrador' })).toBeVisible();
       await expect(form.locator('canvas')).toHaveCount(0);
       await expect(form.getByText(/\b(DEP|SEC-CUL|SEC-SOC|SEC-DEP)\b/)).toHaveCount(0);
-      const terms = form.getByRole('button', { name: 'Consultar texto provisional de autorización' });
-      await terms.click();
-      await expect(terms).toHaveCount(0);
-      await expect(form.getByRole('button', { name: 'Ocultar texto provisional de autorización' })).toHaveAttribute('aria-expanded', 'true');
-      await expect(form.getByText(/no constituye por sí sola una firma digital certificada/i)).toBeVisible();
-      await form.getByRole('button', { name: 'Ocultar texto provisional de autorización' }).click();
-      await expect(form.getByText(/no constituye por sí sola una firma digital certificada/i)).toHaveCount(0);
+      await expect(form.getByRole('region', { name: /Acuerdos y autorización/i })).toHaveCount(0);
+      await expect(form.getByRole('heading', { name: /Matriz de criterios de selección y priorización de experiencias/i })).toBeAttached();
       await form.getByRole('button', { name: 'Cerrar ficha de inventario' }).click();
 
       // Verify selection opens contextual detail and highlights marker

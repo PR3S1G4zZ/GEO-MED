@@ -251,15 +251,15 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await expect(dialog.getByLabel('Detalle de tarifa (opcional)')).not.toBeVisible();
 
     // Block 5: Servicios
-    await dialog.getByLabel('Alimentación · Ofrece').click();
-    await dialog.getByLabel('Baños · Ofrece').click();
+    await dialog.getByLabel('Alimentación · Aplica').click();
+    await dialog.getByLabel('Baños · Aplica').click();
 
     // Block 6: Accesibilidad e idioma independientes
     await dialog.getByLabel('Movilidad reducida · Parcial').click();
     await dialog.getByLabel(/Observación de movilidad reducida/i).fill('Rampa en acceso principal');
-    await dialog.getByLabel('Señalización física e informativa · Sí').click();
-    await dialog.getByLabel('Material escrito o informativo en inglés · Sí').click();
-    await expect(dialog.getByLabel('Guianza en inglés · Por verificar')).toBeChecked();
+    await dialog.getByLabel('Señalización física e informativa · Aplica').click();
+    await dialog.getByLabel('Material escrito o informativo en inglés · Aplica').click();
+    await expect(dialog.getByLabel('Guianza en inglés · Aplica')).not.toBeChecked();
     await dialog.getByLabel('Guianza en inglés · Bajo reserva').click();
     await dialog.getByLabel(/Observación de guianza en inglés/i).fill('Disponible con reserva previa de 48h');
 

@@ -198,27 +198,24 @@ const SERVICE_ITEMS: Array<{ key: keyof Omit<ServiciosFormState, 'otros_detalle'
 ];
 
 const SERVICE_STATES: Array<{ value: InventoryServicioEstado; label: string }> = [
-  { value: 'ofrece', label: 'Ofrece' },
-  { value: 'no_ofrece', label: 'No ofrece' },
-  { value: 'sin_verificar', label: 'Sin verificar' },
+  { value: 'ofrece', label: 'Aplica' },
+  { value: 'no_ofrece', label: 'No aplica' },
 ];
 
 const BASE_ACCESSIBILITY_STATES: Array<{ value: InventoryAccesibilidadBaseEstado; label: string }> = [
-  { value: 'si', label: 'Sí' },
-  { value: 'no', label: 'No' },
+  { value: 'si', label: 'Aplica' },
+  { value: 'no', label: 'No aplica' },
   { value: 'parcial', label: 'Parcial' },
-  { value: 'por_verificar', label: 'Por verificar' },
 ];
 
 const LANGUAGE_ACCESSIBILITY_STATES: Array<{
   value: InventoryAccesibilidadIdiomaEstado;
   label: string;
 }> = [
-  { value: 'si', label: 'Sí' },
-  { value: 'no', label: 'No' },
+  { value: 'si', label: 'Aplica' },
+  { value: 'no', label: 'No aplica' },
   { value: 'parcial', label: 'Parcial' },
   { value: 'bajo_reserva', label: 'Bajo reserva' },
-  { value: 'por_verificar', label: 'Por verificar' },
 ];
 
 const CRITERIA: Array<{
@@ -2507,8 +2504,7 @@ export function InventoryFormDialog({
                     5. Servicios
                   </h2>
                   <p className={hintClassName}>
-                    Indica si el punto ofrece cada servicio. Si no pudo validarse en campo,
-                    conserva Sin verificar.
+                    Marca «Aplica» si el punto ofrece el servicio. Si no lo sabes, deja la opción sin marcar.
                   </p>
                 </div>
                 <div className="divide-y divide-border-subtle">
@@ -2594,8 +2590,7 @@ export function InventoryFormDialog({
                     6. Accesibilidad e idioma
                   </h2>
                   <p className={hintClassName}>
-                    Cada criterio es independiente. Tener material en inglés no implica contar con
-                    guianza en inglés.
+                    Deja en blanco lo que no conozcas. Registra por separado el material, la atención y la guianza en inglés.
                   </p>
                 </div>
 
@@ -2605,37 +2600,43 @@ export function InventoryFormDialog({
                       {
                         key: 'movilidad_reducida',
                         label: 'Movilidad reducida',
+                        detail: 'Revisa el acceso y el desplazamiento dentro del lugar, no solo la entrada.',
                         obsLabel: 'Observación de movilidad reducida',
                         options: BASE_ACCESSIBILITY_STATES,
                       },
                       {
                         key: 'senalizacion',
                         label: 'Señalización física e informativa',
+                        detail: 'Indica si hay señales para orientarse o reconocer accesos y servicios.',
                         obsLabel: 'Observación de señalización',
                         options: BASE_ACCESSIBILITY_STATES,
                       },
                       {
                         key: 'material_ingles',
                         label: 'Material escrito o informativo en inglés',
+                        detail: 'Por ejemplo, carteles, folletos o una guía digital en inglés.',
                         obsLabel: 'Observación de material en inglés',
                         options: BASE_ACCESSIBILITY_STATES,
                       },
                       {
                         key: 'atencion_oral_ingles',
                         label: 'Atención oral en inglés',
+                        detail: 'Conversación con el personal para recibir información. Usa «Bajo reserva» si se coordina antes.',
                         obsLabel: 'Observación de atención oral en inglés',
                         options: LANGUAGE_ACCESSIBILITY_STATES,
                       },
                       {
                         key: 'guianza_ingles',
                         label: 'Guianza en inglés',
+                        detail: 'Acompañamiento de una persona guía durante la actividad o el recorrido.',
                         obsLabel: 'Observación de guianza en inglés',
                         options: LANGUAGE_ACCESSIBILITY_STATES,
                       },
                     ] as const
-                  ).map(({ key, label, obsLabel, options }) => (
+                  ).map(({ key, label, detail, obsLabel, options }) => (
                     <fieldset key={key} className="space-y-3 py-4">
                       <legend className="text-sm font-semibold text-ink-primary">{label}</legend>
+                      <p className="text-xs leading-relaxed text-ink-secondary">{detail}</p>
                       <div className="flex flex-wrap gap-2">
                         {options.map((opt) => (
                           <label

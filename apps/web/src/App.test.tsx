@@ -246,7 +246,7 @@ describe('App navegación unificada A+C y compatibilidad de borradores', () => {
     expect(screen.getByLabelText(/Estado de formalidad/i)).toHaveValue('organizacion_comunitaria');
     expect(screen.getByLabelText(/Número de habilitación/i)).toHaveValue('HAB-09');
     expect(screen.getByLabelText(/Canal o instrucciones de reserva/i)).toHaveValue('WhatsApp 3009998877');
-    expect(screen.getByLabelText('Alimentación · Ofrece')).toBeChecked();
+    expect(screen.getByLabelText('Alimentación · Aplica')).toBeChecked();
     expect(screen.getByLabelText(/Observación de movilidad reducida/i)).toHaveValue('Escalón en entrada');
     expect(screen.getByLabelText(/Medidas de seguridad/i)).toHaveValue('Sendero señalizado');
     expect(screen.getByLabelText(/Detalle de restricciones/i)).toHaveValue('Zona protegida');
