@@ -1,3 +1,5 @@
+import type { UserRole } from './establishment';
+
 export const INVENTORY_FORMULA_VERSION = 'v1' as const;
 
 export const INVENTORY_SECTOR_CODES = ['DEP', 'SEC-CUL', 'SEC-SOC', 'SEC-DEP'] as const;
@@ -121,10 +123,35 @@ export interface InventoryRecordTextFields {
 export interface InventoryCaptureSubmission extends InventoryRecordTextFields, InventoryAssessmentInput {
   id: string;
   gps: InventoryGpsCapture;
+  /** Local-only capture owner; omitted from every API payload. */
+  capturado_por_id: string;
+  capturado_por_nombre: string;
+}
+
+export interface InventoryEditorIdentity {
+  id: string;
+  nombre: string;
+  rol: UserRole;
+}
+
+/** A complete desired photo list for an edit. New/replacement blobs upload by stable UUID. */
+export interface InventoryEditPhotoInput extends InventoryPhotoInput {
+  isNew?: boolean;
+  replaces_photo_id?: string;
+}
+
+/** Local edit request; capture owner remains immutable and editor is stored only on-device. */
+export interface InventoryEditSubmission extends Omit<InventoryCaptureSubmission, 'fotografias'> {
+  codigo: string;
+  fotografias: InventoryEditPhotoInput[];
+  fotografias_eliminadas: string[];
+  editor: InventoryEditorIdentity;
 }
 
 /** Partial offline draft. Missing GPS remains absent and never becomes a fabricated map point. */
 export interface InventoryCaptureDraft extends InventoryAssessmentDraft {
+  capturado_por_id: string;
+  capturado_por_nombre: string;
   id?: string;
   tipo?: string | null;
   nombre?: string;
