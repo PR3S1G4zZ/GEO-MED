@@ -116,4 +116,72 @@ describe('adaptador HTTP de fotos de inventario', () => {
     expect(orderInit.method).toBe('PUT');
     expect(JSON.parse(String(orderInit.body))).toEqual({ photo_ids: [PHOTO_ID] });
   });
+
+  it('lee detalle privado y descarga fotos con Authorization Bearer y sin token en URL', async () => {
+    const detail = {
+      establishment: {
+        id: ESTABLISHMENT_ID,
+        codigo: 'DEP-001',
+        nombre: 'Cancha de prueba',
+        comuna_codigo: '90',
+        comuna_nombre: 'Santa Elena',
+        barrio_codigo: null,
+        barrio_nombre: null,
+        latitud: 6.2,
+        longitud: -75.5,
+        precision_gps: 10,
+        fecha_captura: '2026-12-12T10:00:00.000Z',
+        creado_por: ESTABLISHMENT_ID,
+        creado_por_nombre: 'Recolector de prueba',
+        sector_codigo: 'DEP',
+        gps: {
+          latitud: 6.2,
+          longitud: -75.5,
+          precision_gps: 10,
+          metodo: 'web_geolocation',
+          fecha_captura: '2026-12-12T10:00:00.000Z',
+        },
+        ficha: { tipo: 'Cancha' },
+        priorizaciones: [],
+        fotografias: [],
+      },
+    };
+    const photoBytes = new Uint8Array([4, 5, 6]);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(detail), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(photoBytes, {
+          status: 200,
+          headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' },
+        })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const loaded = await apiClient.fetchInventoryDetail(ESTABLISHMENT_ID, 'admin-token');
+    const photo = await apiClient.fetchPrivateInventoryPhoto(ESTABLISHMENT_ID, PHOTO_ID, 'admin-token');
+
+    expect(loaded).toEqual(detail);
+    expect(photo.type).toBe('image/jpeg');
+    expect(photo.size).toBe(photoBytes.length);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const [detailUrl, detailInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(detailUrl).toBe(`/api/v1/inventory/${ESTABLISHMENT_ID}`);
+    expect(detailInit.method).toBe('GET');
+    expect(new Headers(detailInit.headers).get('Authorization')).toBe('Bearer admin-token');
+
+    const [photoUrl, photoInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(photoUrl).toBe(`/api/v1/inventory/${ESTABLISHMENT_ID}/photos/${PHOTO_ID}`);
+    expect(photoUrl).not.toContain('token=');
+    expect(photoInit.method).toBe('GET');
+    expect(photoInit.cache).toBe('no-store');
+    expect(new Headers(photoInit.headers).get('Authorization')).toBe('Bearer admin-token');
+    expect(new Headers(photoInit.headers).get('Accept')).toBe('image/*');
+  });
 });

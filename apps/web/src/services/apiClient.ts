@@ -11,6 +11,7 @@ import type {
   EstablishmentOrInventoryStagingPayload,
   EstablishmentStagingResponse,
   InventoryMutationResponse,
+  InventoryPrivateDetailResponse,
   InventoryPhotoUploadResponse,
   InventoryUpdatePayload,
   StagedPhotoUploadResponse,
@@ -48,19 +49,35 @@ async function requestJSON<T>(
   });
 
   if (!res.ok) {
-    let message = `Error HTTP ${res.status}`;
-    let code: string | undefined;
-    try {
-      const errBody = (await res.json()) as { error?: string; code?: string };
-      if (errBody.error) message = errBody.error;
-      if (errBody.code) code = errBody.code;
-    } catch {
-      // ignore non-json error bodies
-    }
-    throw new ApiError(message, res.status, code);
+    throw await responseApiError(res);
   }
 
   return (await res.json()) as T;
+}
+
+async function requestBlob(
+  path: string,
+  options: RequestInit & { token?: string } = {}
+): Promise<Blob> {
+  const { token, headers, ...rest } = options;
+  const mergedHeaders = new Headers(headers);
+  if (token) mergedHeaders.set('Authorization', `Bearer ${token}`);
+  const res = await fetch(`${API_BASE}${path}`, { ...rest, headers: mergedHeaders });
+  if (!res.ok) throw await responseApiError(res);
+  return res.blob();
+}
+
+async function responseApiError(res: Response): Promise<ApiError> {
+  let message = `Error HTTP ${res.status}`;
+  let code: string | undefined;
+  try {
+    const errBody = (await res.json()) as { error?: string; code?: string };
+    if (errBody.error) message = errBody.error;
+    if (errBody.code) code = errBody.code;
+  } catch {
+    // ignore non-json error bodies
+  }
+  return new ApiError(message, res.status, code);
 }
 
 async function requestNoContent(
@@ -75,17 +92,7 @@ async function requestNoContent(
   if (token) mergedHeaders.set('Authorization', `Bearer ${token}`);
   const res = await fetch(`${API_BASE}${path}`, { ...rest, headers: mergedHeaders });
   if (res.ok) return;
-
-  let message = `Error HTTP ${res.status}`;
-  let code: string | undefined;
-  try {
-    const errBody = (await res.json()) as { error?: string; code?: string };
-    if (errBody.error) message = errBody.error;
-    if (errBody.code) code = errBody.code;
-  } catch {
-    // ignore non-json error bodies
-  }
-  throw new ApiError(message, res.status, code);
+  throw await responseApiError(res);
 }
 
 export function resolveApiAssetUrl(pathOrUrl: string | null | undefined, token?: string): string | null {
@@ -218,6 +225,25 @@ export const apiClient = {
       token,
       body: JSON.stringify(payload),
     });
+  },
+
+  async fetchInventoryDetail(id: string, token: string): Promise<InventoryPrivateDetailResponse> {
+    return requestJSON(`/inventory/${encodeURIComponent(id)}`, {
+      method: 'GET',
+      token,
+    });
+  },
+
+  async fetchPrivateInventoryPhoto(id: string, photoId: string, token: string): Promise<Blob> {
+    return requestBlob(
+      `/inventory/${encodeURIComponent(id)}/photos/${encodeURIComponent(photoId)}`,
+      {
+        method: 'GET',
+        token,
+        headers: { Accept: 'image/*' },
+        cache: 'no-store',
+      }
+    );
   },
 
   async uploadInventoryPhoto(

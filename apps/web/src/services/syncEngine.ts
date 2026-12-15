@@ -1385,6 +1385,7 @@ function inventoryUpdatePayload(record: LocalEstablishmentRecord): InventoryUpda
     barrio_codigo: record.barrio_codigo,
     gps: record.gps,
     priorizacion: scores,
+    version_formula: INVENTORY_FORMULA_VERSION,
     ruta: record.ruta,
     subruta: record.subruta,
     descripcion: record.descripcion,
