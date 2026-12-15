@@ -307,7 +307,10 @@ func (r *Repository) UpdateInventoryEstablishment(ctx context.Context, id uuid.U
 					formulaVersion = version
 				}
 			}
-			effectiveObs = domain.NormalizePrioritizationObservations(patch.PriorizacionObservaciones)
+			effectiveObs = latestObs
+			if patch.PriorizacionObservaciones != nil {
+				effectiveObs = domain.NormalizePrioritizationObservations(patch.PriorizacionObservaciones)
+			}
 			computedResult, computeErr := domain.ComputePrioritization(effectiveScores, formulaVersion)
 			if computeErr != nil {
 				return nil, computeErr
@@ -427,7 +430,13 @@ func (r *Repository) UpdateInventoryEstablishment(ctx context.Context, id uuid.U
 }
 
 func (r *Repository) ListPrioritizations(ctx context.Context, establecimientoID uuid.UUID) ([]domain.PrioritizationEvaluation, error) {
-	rows, err := r.pool.Query(ctx, `
+	return listPrioritizations(ctx, r.pool, establecimientoID)
+}
+
+func listPrioritizations(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, establecimientoID uuid.UUID) ([]domain.PrioritizationEvaluation, error) {
+	rows, err := q.Query(ctx, `
 		SELECT id, establecimiento_id, version_formula,
 			pertinencia::double precision, accesibilidad::double precision,
 			sostenibilidad::double precision, calidad_seguridad::double precision,

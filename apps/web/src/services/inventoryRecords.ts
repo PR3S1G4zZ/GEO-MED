@@ -53,6 +53,16 @@ export async function loadLocalInventoryExplorerRecords(
       fecha_captura: row.fecha_captura,
       priorizacion: row.priorizacion ?? null,
       priorizacion_resultado: row.priorizacion_resultado ?? null,
+      operacion: row.operacion ?? null,
+      operacion_detalle: row.operacion_detalle ?? null,
+      servicios: row.servicios ?? null,
+      servicios_detalle: row.servicios_detalle ?? null,
+      accesibilidad: row.accesibilidad ?? null,
+      accesibilidad_detalle: row.accesibilidad_detalle ?? null,
+      seguridad: row.seguridad ?? null,
+      seguridad_detalle: row.seguridad_detalle ?? null,
+      sostenibilidad: row.sostenibilidad ?? null,
+      sostenibilidad_detalle: row.sostenibilidad_detalle ?? null,
       fotografias,
     });
   }

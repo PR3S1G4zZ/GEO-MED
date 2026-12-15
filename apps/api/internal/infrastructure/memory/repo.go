@@ -619,6 +619,9 @@ func (m *Repo) UpdateInventoryEstablishment(ctx context.Context, id uuid.UUID, p
 			}
 			effectiveObs = domain.NormalizePrioritizationObservations(patch.PriorizacionObservaciones)
 		}
+		if patch.PriorizacionObservaciones == nil && len(history) > 0 {
+			effectiveObs = history[len(history)-1].Observaciones
+		}
 		result, err := domain.ComputePrioritization(effectiveScores, formulaVersion)
 		if err != nil {
 			return nil, err
@@ -974,11 +977,11 @@ func (m *Repo) UpdateEstablishment(_ context.Context, id uuid.UUID, patch domain
 		if e.SectorCodigo == "" {
 			return nil, fmt.Errorf("%w: solo las fichas con sector aceptan nuevas evaluaciones", domain.ErrValidation)
 		}
+		history := m.prioritizations[id]
 		var scores domain.PrioritizationScores
 		if patch.Prioritization != nil {
 			scores = *patch.Prioritization
 		} else {
-			history := m.prioritizations[id]
 			if len(history) == 0 {
 				return nil, fmt.Errorf("%w: no existe evaluación previa para adjuntar observaciones", domain.ErrValidation)
 			}
@@ -989,10 +992,14 @@ func (m *Repo) UpdateEstablishment(_ context.Context, id uuid.UUID, patch domain
 			return nil, err
 		}
 		e.Prioritization = &result
+		effectiveObs := patch.PriorizacionObservaciones
+		if effectiveObs == nil && len(history) > 0 {
+			effectiveObs = history[len(history)-1].Observaciones
+		}
 		m.prioritizations[id] = append(m.prioritizations[id], domain.PrioritizationEvaluation{
 			ID: uuid.New(), EstablecimientoID: id, PrioritizationScores: scores,
 			PrioritizationResult: result,
-			Observaciones:        domain.ClonePrioritizationObservations(domain.NormalizePrioritizationObservations(patch.PriorizacionObservaciones)),
+			Observaciones:        domain.ClonePrioritizationObservations(domain.NormalizePrioritizationObservations(effectiveObs)),
 			UsuarioID:            cloneUUID(&actorID), CreadoEn: time.Now().UTC(),
 		})
 	}

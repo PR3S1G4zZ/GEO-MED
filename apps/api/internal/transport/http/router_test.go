@@ -969,24 +969,24 @@ func TestInventoryFichaACRoundTripPrivacyValidationAndAuthorizedExport(t *testin
 	photoID := uuid.New()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	stagingBody, _ := json.Marshal(map[string]any{
-		"nombre":                "Finca Agroecológica Santa Elena",
-		"sector_codigo":         "SEC-CUL",
-		"ruta":                  "Santa Elena",
-		"subruta":               "Cultura",
-		"tipo":                  "Atractivo",
-		"comuna_codigo":         "90",
-		"barrio_codigo":         nil,
-		"barrio_vereda_texto":   "Vereda El Plan",
-		"direccion":             "Camino real km 4",
-		"responsable_nombre":    "Encargada Externa Privada",
-		"responsable_cargo":     "Directora Operativa",
-		"responsable_telefono":  "3000000000",
-		"responsable_correo":    "encargada@ejemplo.invalid",
-		"formalidad_estado":     "organizacion_comunitaria",
-		"rnt_estado":            "no_aplica",
-		"rnt":                   "",
-		"puntaje_total":         99.9,
-		"clasificacion":         "incluida",
+		"nombre":               "Finca Agroecológica Santa Elena",
+		"sector_codigo":        "SEC-CUL",
+		"ruta":                 "Santa Elena",
+		"subruta":              "Cultura",
+		"tipo":                 "Atractivo",
+		"comuna_codigo":        "90",
+		"barrio_codigo":        nil,
+		"barrio_vereda_texto":  "Vereda El Plan",
+		"direccion":            "Camino real km 4",
+		"responsable_nombre":   "Encargada Externa Privada",
+		"responsable_cargo":    "Directora Operativa",
+		"responsable_telefono": "3000000000",
+		"responsable_correo":   "encargada@ejemplo.invalid",
+		"formalidad_estado":    "organizacion_comunitaria",
+		"rnt_estado":           "no_aplica",
+		"rnt":                  "",
+		"puntaje_total":        99.9,
+		"clasificacion":        "incluida",
 		"gps": map[string]any{
 			"latitud": 6.2089, "longitud": -75.4995, "precision_gps": 6.5,
 			"metodo": "web_geolocation", "fecha_captura": now,
@@ -1165,6 +1165,36 @@ func TestInventoryFichaACRoundTripPrivacyValidationAndAuthorizedExport(t *testin
 		t.Fatalf("expected observation-only PATCH to append 2nd prioritization row, got %+v", admDet.Establishment.Priorizaciones)
 	}
 
+	// A score-only PATCH must keep the previous observations, through both routes.
+	for idx, route := range []struct{ path, token string }{
+		{"/api/v1/inventory/", recToken},
+		{"/api/v1/admin/establishments/", adminToken},
+	} {
+		scoresBody, _ := json.Marshal(map[string]any{"priorizacion": map[string]int{
+			"pertinencia": idx + 1, "accesibilidad": 4, "sostenibilidad": 4, "calidad_seguridad": 4,
+			"logistica": 4, "articulacion": 4, "promocion": 4,
+		}})
+		req := httptest.NewRequest(http.MethodPatch, route.path+id.String(), bytes.NewReader(scoresBody))
+		req.Header.Set("Authorization", "Bearer "+route.token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("score-only PATCH %s failed (%d): %s", route.path, rec.Code, rec.Body.String())
+		}
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, admDetReq)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET after score-only PATCH %s failed (%d)", route.path, rec.Code)
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &admDet); err != nil {
+			t.Fatal(err)
+		}
+		history := admDet.Establishment.Priorizaciones
+		if len(history) != idx+3 || history[len(history)-1].Observaciones["promocion"] != "Requiere señalética digital" {
+			t.Fatalf("score-only PATCH %s lost observations: %+v", route.path, history)
+		}
+	}
+
 	// Verify invalid PATCH (e.g., overlapping shifts or RNT with no_aplica) is rejected with 422.
 	badPatch, _ := json.Marshal(map[string]any{
 		"rnt_estado": "no_aplica",
@@ -1260,12 +1290,12 @@ func TestInventoryFichaACRoundTripPrivacyValidationAndAuthorizedExport(t *testin
 	}
 
 	clearPatch, _ := json.Marshal(map[string]any{
-		"comuna_codigo": "90",
-		"barrio_codigo": nil,
-		"descripcion":   nil,
-		"rnt_estado":    "no_aplica",
-		"rnt":           nil,
-		"seguridad_detalle": nil,
+		"comuna_codigo":              "90",
+		"barrio_codigo":              nil,
+		"descripcion":                nil,
+		"rnt_estado":                 "no_aplica",
+		"rnt":                        nil,
+		"seguridad_detalle":          nil,
 		"priorizacion_observaciones": map[string]any{},
 	})
 	clearReq := httptest.NewRequest(http.MethodPatch, "/api/v1/inventory/"+id.String(), bytes.NewReader(clearPatch))
@@ -1305,11 +1335,11 @@ func TestInventoryFichaACRoundTripPrivacyValidationAndAuthorizedExport(t *testin
 		afterClear.Establishment.Ficha.SeguridadDetalle != nil {
 		t.Fatalf("expected cleared fields on GET, got %+v", afterClear.Establishment)
 	}
-	if len(afterClear.Establishment.Priorizaciones) != 3 || len(afterClear.Establishment.Priorizaciones[2].Observaciones) != 0 {
-		t.Fatalf("expected 3rd prioritization row with cleared observations, got %+v", afterClear.Establishment.Priorizaciones)
+	if len(afterClear.Establishment.Priorizaciones) != 5 || len(afterClear.Establishment.Priorizaciones[4].Observaciones) != 0 {
+		t.Fatalf("expected 5th prioritization row with cleared observations, got %+v", afterClear.Establishment.Priorizaciones)
 	}
 
-	// Verify admin PATCH /api/v1/admin/establishments/{id} also preserves empty observation-clearing map {}.
+	// Verify admin PATCH can clear observations with explicit JSON null.
 	setAdmObsBody, _ := json.Marshal(map[string]any{
 		"priorizacion_observaciones": map[string]string{"pertinencia": "Nota admin temporal"},
 	})
@@ -1321,7 +1351,7 @@ func TestInventoryFichaACRoundTripPrivacyValidationAndAuthorizedExport(t *testin
 		t.Fatalf("admin set observation failed (%d): %s", setAdmRec.Code, setAdmRec.Body.String())
 	}
 	clrAdmBody, _ := json.Marshal(map[string]any{
-		"priorizacion_observaciones": map[string]any{},
+		"priorizacion_observaciones": nil,
 	})
 	clrAdmReq := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/establishments/"+id.String(), bytes.NewReader(clrAdmBody))
 	clrAdmReq.Header.Set("Authorization", "Bearer "+adminToken)
@@ -1338,7 +1368,7 @@ func TestInventoryFichaACRoundTripPrivacyValidationAndAuthorizedExport(t *testin
 		t.Fatal(err)
 	}
 	lastObs := afterClear.Establishment.Priorizaciones[len(afterClear.Establishment.Priorizaciones)-1].Observaciones
-	if len(afterClear.Establishment.Priorizaciones) != 5 || len(lastObs) != 0 {
-		t.Fatalf("expected admin PATCH {} to append 5th row clearing observations, got %+v", afterClear.Establishment.Priorizaciones)
+	if len(afterClear.Establishment.Priorizaciones) != 7 || len(lastObs) != 0 {
+		t.Fatalf("expected admin PATCH null to append 7th row clearing observations, got %+v", afterClear.Establishment.Priorizaciones)
 	}
 }

@@ -234,14 +234,18 @@ func (r *Repository) UpdateEstablishment(ctx context.Context, id uuid.UUID, patc
 		if err := domain.ValidatePrioritizationObservations(patch.PriorizacionObservaciones); err != nil {
 			return nil, err
 		}
+		var history []domain.PrioritizationEvaluation
+		if patch.Prioritization == nil || patch.PriorizacionObservaciones == nil {
+			var histErr error
+			history, histErr = listPrioritizations(ctx, tx, id)
+			if histErr != nil {
+				return nil, histErr
+			}
+		}
 		var scores domain.PrioritizationScores
 		if patch.Prioritization != nil {
 			scores = *patch.Prioritization
 		} else {
-			history, histErr := r.ListPrioritizations(ctx, id)
-			if histErr != nil {
-				return nil, histErr
-			}
 			if len(history) == 0 {
 				return nil, fmt.Errorf("%w: no existe evaluación previa para adjuntar observaciones", domain.ErrValidation)
 			}
@@ -252,7 +256,11 @@ func (r *Repository) UpdateEstablishment(ctx context.Context, id uuid.UUID, patc
 			return nil, err
 		}
 		prioritizationResult = &result
-		oP, oA, oS, oQ, oL, oAr, oPr := obsColumnsFromPtr(patch.PriorizacionObservaciones)
+		effectiveObs := patch.PriorizacionObservaciones
+		if effectiveObs == nil && len(history) > 0 {
+			effectiveObs = history[len(history)-1].Observaciones
+		}
+		oP, oA, oS, oQ, oL, oAr, oPr := obsColumnsFromPtr(effectiveObs)
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO priorizaciones_establecimiento (
 				establecimiento_id, version_formula, pertinencia, accesibilidad,

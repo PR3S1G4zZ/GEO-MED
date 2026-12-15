@@ -713,6 +713,35 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(screen.getByAltText('Vista previa de fotografía 1')).toBeInTheDocument();
   });
 
+  it.each([false, true])('conserva textos legados que no se sustituyeron (editar servicios: %s)', async (replaceServices) => {
+    const user = userEvent.setup({ delay: null });
+    const initialRecord = {
+      ...makeEditableRecord(),
+      servicios: 'Transporte comunitario previa llamada',
+      accesibilidad: 'Rampa portátil en la entrada',
+    };
+    const { onUpdateRecord } = renderDialog({ initialRecord });
+    const name = screen.getByRole('textbox', { name: 'Nombre' });
+    await user.clear(name);
+    await user.type(name, 'Nombre corregido');
+    if (replaceServices) await user.click(screen.getByLabelText('Alimentación · Ofrece'));
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => expect(onUpdateRecord).toHaveBeenCalledOnce());
+    const submitted = onUpdateRecord.mock.calls[0]?.[0];
+    expect(submitted).toMatchObject({
+      nombre: 'Nombre corregido',
+      accesibilidad: initialRecord.accesibilidad,
+      accesibilidad_detalle: undefined,
+    });
+    if (replaceServices) {
+      expect(submitted?.servicios).toContain('Alimentación');
+      expect(submitted?.servicios_detalle).toMatchObject({ alimentacion: 'ofrece' });
+    } else {
+      expect(submitted?.servicios).toBe(initialRecord.servicios);
+      expect(submitted?.servicios_detalle).toBeUndefined();
+    }
+  });
+
   it('edita como propietario, conserva código/ruta/autor y envía orden, reemplazo y borrado de fotos', async () => {
     const user = userEvent.setup({ delay: null });
     const firstPhotoId = '20000000-0000-4000-8000-000000000001';

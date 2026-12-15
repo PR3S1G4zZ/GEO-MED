@@ -951,3 +951,21 @@ func (u *InventoryUpdate) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// UnmarshalJSON preserves the same observation PATCH semantics for administrators:
+// omitted observations are kept, while null or an empty object clears them.
+func (u *EstablishmentUpdate) UnmarshalJSON(data []byte) error {
+	type alias EstablishmentUpdate
+	var decoded alias
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	if bytes.Equal(bytes.TrimSpace(raw["priorizacion_observaciones"]), []byte("null")) {
+		decoded.PriorizacionObservaciones = &PrioritizationObservations{}
+	}
+	*u = EstablishmentUpdate(decoded)
+	return nil
+}

@@ -404,5 +404,15 @@ export interface InventoryExplorerRecord {
   fecha_captura: string | null;
   priorizacion: InventoryPrioritizationDraftScores | null;
   priorizacion_resultado: InventoryPrioritizationResult | null;
+  operacion?: string | null;
+  operacion_detalle?: InventoryOperacionDetalle | null;
+  servicios?: string | null;
+  servicios_detalle?: InventoryServiciosDetalle | null;
+  accesibilidad?: string | null;
+  accesibilidad_detalle?: InventoryAccesibilidadDetalle | null;
+  seguridad?: string | null;
+  seguridad_detalle?: InventorySeguridadDetalle | null;
+  sostenibilidad?: string | null;
+  sostenibilidad_detalle?: InventorySostenibilidadDetalle | null;
   fotografias: InventoryExplorerPhoto[];
 }

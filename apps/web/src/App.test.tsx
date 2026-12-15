@@ -222,6 +222,20 @@ describe('App navegación unificada A+C y compatibilidad de borradores', () => {
 
     renderApp();
     await user.click(screen.getByRole('button', { name: 'Mis registros' }));
+    expect(await screen.findByText('Mirador A+C Borrador')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cerrar cola de sincronización' }));
+    for (const session of [null, {
+      token: 'other-session',
+      user: { ...author, id: '00000000-0000-4000-8000-000000000002' },
+    }]) {
+      act(() => useAppStore.setState({ authSession: session }));
+      await user.click(screen.getByRole('button', { name: 'Mis registros' }));
+      expect(screen.queryByText('Mirador A+C Borrador')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Retomar borrador' })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Cerrar cola de sincronización' }));
+    }
+    act(() => useAppStore.setState({ authSession: { token: 'jwt-ok', user: author } }));
+    await user.click(screen.getByRole('button', { name: 'Mis registros' }));
     const resumeBtn = await screen.findByRole('button', { name: 'Retomar borrador' });
     await user.click(resumeBtn);
 
@@ -242,9 +256,14 @@ describe('App navegación unificada A+C y compatibilidad de borradores', () => {
       'Alto potencial cultural'
     );
     expect(screen.getByText(/Diligenciado por: Persona de Campo/i)).toBeInTheDocument();
+    act(() => useAppStore.setState({ authSession: null }));
+    expect(screen.queryByDisplayValue('Lucía Gómez')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Completar borrador de inventario' })).not.toBeInTheDocument();
+
   });
 
-  it('retoma un borrador heredado (!es_inventario && !sector_codigo) en CharacterizationFormDialog', async () => {
+  it('permite al administrador recuperar un borrador heredado sin autor', async () => {
+    useAppStore.setState({ authSession: { token: 'admin-token', user: { ...author, rol: 'administrador' } } });
     const user = userEvent.setup();
     const legacyId = '50000000-0000-4000-8000-000000000001';
     await localDb.establishments.put({
@@ -350,6 +369,8 @@ describe('App navegación unificada A+C y compatibilidad de borradores', () => {
       created_at: '2026-12-15T10:00:00.000Z',
       updated_at: '2026-12-15T10:05:00.000Z',
       es_inventario: true,
+      operacion: 'Lunes a viernes',
+      servicios: 'Guianza',
       capturado_por_id: author.id,
       capturado_por_nombre: author.nombre,
     });
@@ -362,6 +383,20 @@ describe('App navegación unificada A+C y compatibilidad de borradores', () => {
       expect(latest?.establishments.map((e) => e.id)).toContain(sharedId);
       expect(latest?.inventoryRecords?.map((r) => r.id)).toContain(uniqueInventoryId);
       expect(latest?.inventoryRecords?.map((r) => r.id)).not.toContain(sharedId);
+    });
+
+    act(() => useAppStore.setState({ searchQuery: 'sin coincidencias' }));
+    await waitFor(() => {
+      const latest = capturedMapProps[capturedMapProps.length - 1]!;
+      expect(latest.establishments.map((e) => e.id)).not.toContain(sharedId);
+      expect(latest.inventoryRecords?.map((r) => r.id)).not.toContain(sharedId);
+    });
+    // The inventory workspace still includes historical records and authorized local summaries.
+    await userEvent.setup().click(screen.getByRole('button', { name: /Inventario \(2\)/i }));
+    await waitFor(() => {
+      const latest = capturedMapProps[capturedMapProps.length - 1]!;
+      expect(latest.inventoryRecords?.find((record) => record.id === sharedId))
+        .toMatchObject({ operacion: 'Lunes a viernes', servicios: 'Guianza' });
     });
   });
 });

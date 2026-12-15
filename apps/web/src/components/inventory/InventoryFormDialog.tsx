@@ -1021,6 +1021,8 @@ export function InventoryFormDialog({
     initialDraft?.sync_state === 'syncing' ||
     initialDraft?.sync_state === 'failed';
   const captureOwner = initialRecord ?? initialDraft;
+  const legacyServicios = captureOwner?.servicios_detalle ? undefined : captureOwner?.servicios || undefined;
+  const legacyAccesibilidad = captureOwner?.accesibilidad_detalle ? undefined : captureOwner?.accesibilidad || undefined;
   const hasCurrentAuthor = Boolean(author?.id && author.nombre.trim());
   const canEditRecord =
     !initialRecord ||
@@ -1502,6 +1504,9 @@ export function InventoryFormDialog({
     const opDetail = buildOperacionPayload(operacion);
     const svcDetail = buildServiciosPayload(servicios);
     const accDetail = buildAccesibilidadPayload(accesibilidad);
+    const keepLegacyServicios = Boolean(legacyServicios) && SERVICE_ITEMS.every(({ key }) => servicios[key] === 'sin_verificar');
+    const keepLegacyAccesibilidad = Boolean(legacyAccesibilidad) && Object.values(accesibilidad)
+      .every(({ estado, observacion }) => estado === 'por_verificar' && !observacion.trim());
     const segDetail = buildSeguridadPayload(seguridadSost);
     const sosDetail = buildSostenibilidadPayload(seguridadSost);
     const acDetail = buildAcuerdosPayload(acuerdos);
@@ -1530,10 +1535,10 @@ export function InventoryFormDialog({
       rnt: clearRnt ? undefined : values.rnt.trim() || undefined,
       operacion: summarizeOperacion(opDetail),
       operacion_detalle: opDetail,
-      servicios: summarizeServicios(svcDetail),
-      servicios_detalle: svcDetail,
-      accesibilidad: summarizeAccesibilidad(accDetail),
-      accesibilidad_detalle: accDetail,
+      servicios: keepLegacyServicios ? legacyServicios : summarizeServicios(svcDetail),
+      servicios_detalle: keepLegacyServicios ? undefined : svcDetail,
+      accesibilidad: keepLegacyAccesibilidad ? legacyAccesibilidad : summarizeAccesibilidad(accDetail),
+      accesibilidad_detalle: keepLegacyAccesibilidad ? undefined : accDetail,
       seguridad: segDetail?.medidas_seguridad || undefined,
       seguridad_detalle: segDetail,
       sostenibilidad: summarizeSostenibilidad(sosDetail),

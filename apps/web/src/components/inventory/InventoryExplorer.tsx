@@ -108,19 +108,6 @@ export function toInventoryViewerItem(
   record: LocalInventoryExplorerRecord,
   authorizedAddress: string | null
 ): InventoryViewerItem {
-  const safeExtra = record as LocalInventoryExplorerRecord & {
-    operacion?: string | null;
-    operacion_detalle?: InventoryOperacionDetalle | null;
-    servicios?: string | null;
-    servicios_detalle?: InventoryServiciosDetalle | null;
-    accesibilidad?: string | null;
-    accesibilidad_detalle?: InventoryAccesibilidadDetalle | null;
-    seguridad?: string | null;
-    seguridad_detalle?: InventorySeguridadDetalle | null;
-    sostenibilidad?: string | null;
-    sostenibilidad_detalle?: InventorySostenibilidadDetalle | null;
-  };
-
   return {
     id: record.id.toLowerCase(),
     codigo: record.codigo,
@@ -138,16 +125,16 @@ export function toInventoryViewerItem(
     priorizacion: record.priorizacion,
     priorizacion_resultado: record.priorizacion_resultado,
     foto_portada_blob: record.fotografias.find((photo) => photo.orden === 1)?.blob ?? null,
-    ...('operacion' in safeExtra ? { operacion: safeExtra.operacion ?? null } : {}),
-    ...('operacion_detalle' in safeExtra ? { operacion_detalle: safeExtra.operacion_detalle ?? null } : {}),
-    ...('servicios' in safeExtra ? { servicios: safeExtra.servicios ?? null } : {}),
-    ...('servicios_detalle' in safeExtra ? { servicios_detalle: safeExtra.servicios_detalle ?? null } : {}),
-    ...('accesibilidad' in safeExtra ? { accesibilidad: safeExtra.accesibilidad ?? null } : {}),
-    ...('accesibilidad_detalle' in safeExtra ? { accesibilidad_detalle: safeExtra.accesibilidad_detalle ?? null } : {}),
-    ...('seguridad' in safeExtra ? { seguridad: safeExtra.seguridad ?? null } : {}),
-    ...('seguridad_detalle' in safeExtra ? { seguridad_detalle: safeExtra.seguridad_detalle ?? null } : {}),
-    ...('sostenibilidad' in safeExtra ? { sostenibilidad: safeExtra.sostenibilidad ?? null } : {}),
-    ...('sostenibilidad_detalle' in safeExtra ? { sostenibilidad_detalle: safeExtra.sostenibilidad_detalle ?? null } : {}),
+    operacion: record.operacion ?? null,
+    operacion_detalle: record.operacion_detalle ?? null,
+    servicios: record.servicios ?? null,
+    servicios_detalle: record.servicios_detalle ?? null,
+    accesibilidad: record.accesibilidad ?? null,
+    accesibilidad_detalle: record.accesibilidad_detalle ?? null,
+    seguridad: record.seguridad ?? null,
+    seguridad_detalle: record.seguridad_detalle ?? null,
+    sostenibilidad: record.sostenibilidad ?? null,
+    sostenibilidad_detalle: record.sostenibilidad_detalle ?? null,
   };
 }
 

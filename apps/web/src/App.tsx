@@ -16,7 +16,7 @@ import {
 } from './services/syncEngine';
 import { loadLocalInventoryExplorerRecords } from './services/inventoryRecords';
 import { loadInventoryEditSubmission } from './services/inventoryEditLoader';
-import { useAppStore } from './store/useAppStore';
+import { useAppStore, type AuthSession } from './store/useAppStore';
 import { useIsMobile } from './hooks/useIsMobile';
 import { CartographicMap } from './components/map/CartographicMap';
 import { DesktopExplorerRail } from './components/explorer/DesktopExplorerRail';
@@ -41,6 +41,17 @@ import type { PublicEstablishment } from './types/establishment';
 const AdminDashboard = lazy(() =>
   import('./components/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
 );
+
+function canAccessLocalRecord(record: LocalEstablishmentRecord | undefined, session: AuthSession | null): boolean {
+  if (!record || !session?.token || !session.user.id) return false;
+  if (record.capturado_por_id) {
+    return record.capturado_por_id === session.user.id ||
+      (record.sync_state !== 'draft' && session.user.rol === 'administrador' &&
+        record.ultimo_editor_por_id === session.user.id);
+  }
+  // The legacy form did not record an owner. Only an administrator can recover these drafts.
+  return session.user.rol === 'administrador' && !record.es_inventario && !record.sector_codigo;
+}
 
 export function App() {
   const isMobile = useIsMobile();
@@ -74,17 +85,35 @@ export function App() {
   const [inventoryEditError, setInventoryEditError] = useState<string | null>(null);
   const [legacyDraftId, setLegacyDraftId] = useState<string | null>(null);
   const inventoryEditRequestRef = useRef(0);
+  const formSessionRef = useRef<AuthSession | null>(null);
+  const privateFormSessionMatches = Boolean(authSession?.token &&
+    formSessionRef.current?.token === authSession.token &&
+    formSessionRef.current?.user.id === authSession.user.id &&
+    formSessionRef.current?.user.rol === authSession.user.rol);
 
   useEffect(() => {
     inventoryEditRequestRef.current += 1;
     setInventoryEditLoading(false);
     setInventoryEditError(null);
-  }, [authSession?.token, authSession?.user.id, authSession?.user.rol]);
+    // A fresh form can stay open through login; hydrated forms belong to one session.
+    if (formSessionRef.current && !privateFormSessionMatches) {
+      formSessionRef.current = null;
+      setInventoryFormOpen(false);
+      setInventoryInitialDraft(null);
+      setInventoryInitialRecord(null);
+      setLegacyDraftId(null);
+    }
+  }, [authSession?.token, authSession?.user.id, authSession?.user.rol, privateFormSessionMatches]);
 
   const localRecords = useLiveQuery(
     () => localDb.establishments.orderBy('updated_at').reverse().toArray(),
     [],
     []
+  );
+
+  const visibleLocalRecords = useMemo(
+    () => localRecords.filter((record) => canAccessLocalRecord(record, authSession)),
+    [localRecords, authSession]
   );
 
   const localMapRecords = useLiveQuery(
@@ -155,6 +184,16 @@ export function App() {
           priorizacion: local.priorizacion,
           priorizacion_resultado: local.priorizacion_resultado,
           foto_portada_blob: local.foto_portada_blob,
+          operacion: local.operacion,
+          operacion_detalle: local.operacion_detalle,
+          servicios: local.servicios,
+          servicios_detalle: local.servicios_detalle,
+          accesibilidad: local.accesibilidad,
+          accesibilidad_detalle: local.accesibilidad_detalle,
+          seguridad: local.seguridad,
+          seguridad_detalle: local.seguridad_detalle,
+          sostenibilidad: local.sostenibilidad,
+          sostenibilidad_detalle: local.sostenibilidad_detalle,
         });
       }
     }
@@ -169,14 +208,14 @@ export function App() {
 
   const pendingCount = useMemo(
     () =>
-      localRecords.filter(
+      visibleLocalRecords.filter(
         (r) =>
           r.sync_state === 'pending' ||
           r.sync_state === 'failed' ||
           r.sync_state === 'syncing' ||
           r.sync_state === 'draft'
       ).length,
-    [localRecords]
+    [visibleLocalRecords]
   );
 
   const triggerSync = useCallback(
@@ -360,6 +399,7 @@ export function App() {
   }, [selectEstablishment]);
 
   const startInventoryCapture = useCallback(() => {
+    formSessionRef.current = null;
     setInventoryInitialDraft(null);
     setInventoryInitialRecord(null);
     setInventoryFormOpen(true);
@@ -375,10 +415,12 @@ export function App() {
   const handleResumeDraft = useCallback(
     async (id: string) => {
       const source = localRecordById.get(id.toLowerCase());
-      if (!source || source.sync_state !== 'draft') return;
+      const session = useAppStore.getState().authSession;
+      if (!source || source.sync_state !== 'draft' || !canAccessLocalRecord(source, session)) return;
       const isLegacyDraft = !source.es_inventario && !source.sector_codigo;
       setSyncDrawerOpen(false);
       if (isLegacyDraft) {
+        formSessionRef.current = session;
         setLegacyDraftId(source.id);
         return;
       }
@@ -401,6 +443,9 @@ export function App() {
           .sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0))
           .map((file) => ({ id: file.foto_id!, orden: file.orden!, blob: file.blob }));
       }
+      const currentSession = useAppStore.getState().authSession;
+      if (currentSession !== session || !canAccessLocalRecord(source, currentSession)) return;
+      formSessionRef.current = session;
       setInventoryInitialRecord(null);
       setInventoryInitialDraft(toInventoryResumableDraft(source, { fotografias }));
       setInventoryFormOpen(true);
@@ -425,6 +470,7 @@ export function App() {
       const details = localInventoryRecords.find((record) => record.id === source.id);
       if (!details) return;
       setInventoryInitialRecord(null);
+      formSessionRef.current = authSession;
       setInventoryInitialDraft(toInventoryResumableDraft(source, details));
       setInventoryFormOpen(true);
       return;
@@ -440,7 +486,8 @@ export function App() {
         { id: user.id, nombre: user.nombre, rol: user.rol },
         authSession.token
       );
-      if (inventoryEditRequestRef.current !== requestId) return;
+      if (inventoryEditRequestRef.current !== requestId || useAppStore.getState().authSession !== authSession) return;
+      formSessionRef.current = authSession;
       setInventoryInitialDraft(null);
       setInventoryInitialRecord({
         ...loadedRecord,
@@ -479,8 +526,11 @@ export function App() {
   })();
 
   const inventoryMapRecords = inventoryWorkspaceOpen
-    ? filteredInventoryRecords ?? inventoryViewerRecords
-    : inventoryViewerRecords;
+    ? (filteredInventoryRecords
+        ? inventoryViewerRecords.filter((record) => filteredInventoryRecords.some(({ id }) => id === record.id))
+        : inventoryViewerRecords)
+    // Historical rows already go through the main map's search and territory filters.
+    : inventoryViewerRecords.filter((record) => record.sector_codigo !== null);
 
   const establishmentIdsOnMap = useMemo(
     () => new Set(filteredEstablishments.map((item) => item.id.toLowerCase())),
@@ -639,11 +689,14 @@ export function App() {
       )}
 
       <CharacterizationFormDialog
-        open={Boolean(legacyDraftId)}
+        open={Boolean(legacyDraftId) && privateFormSessionMatches}
         isOnline={isOnline}
-        initialDraftId={legacyDraftId}
+        initialDraftId={privateFormSessionMatches ? legacyDraftId : null}
         onOpenChange={(open) => {
-          if (!open) setLegacyDraftId(null);
+          if (!open) {
+            formSessionRef.current = null;
+            setLegacyDraftId(null);
+          }
         }}
         onSubmitRecord={handleCreateSubmit}
         onSaveDraft={async (draft) => {
@@ -652,17 +705,18 @@ export function App() {
       />
 
       <InventoryFormDialog
-        open={inventoryFormOpen}
+        open={inventoryFormOpen && (!(inventoryInitialDraft || inventoryInitialRecord) || privateFormSessionMatches)}
         isOnline={isOnline}
         onOpenChange={(open) => {
           setInventoryFormOpen(open);
           if (!open) {
+            formSessionRef.current = null;
             setInventoryInitialDraft(null);
             setInventoryInitialRecord(null);
           }
         }}
-        initialDraft={inventoryInitialDraft}
-        initialRecord={inventoryInitialRecord}
+        initialDraft={privateFormSessionMatches ? inventoryInitialDraft : null}
+        initialRecord={privateFormSessionMatches ? inventoryInitialRecord : null}
         onSubmitRecord={handleInventorySubmit}
         onSaveDraft={handleInventorySaveDraft}
         onUpdateRecord={handleInventoryUpdate}
@@ -673,16 +727,17 @@ export function App() {
       <SyncQueueDrawer
         open={syncDrawerOpen}
         onOpenChange={setSyncDrawerOpen}
-        records={localRecords}
+        records={visibleLocalRecords}
         isOnline={isOnline}
         isSyncing={isSyncing}
         isAuthenticated={Boolean(authSession?.token)}
         onSyncAll={() => triggerSync(true)}
         onRetryOne={async (id) => {
-          if (!authSession?.token) return;
+          const session = useAppStore.getState().authSession;
+          if (!session?.token || !canAccessLocalRecord(localRecordById.get(id.toLowerCase()), session)) return;
           setIsSyncing(true);
           try {
-            await syncOneRecord(id, authSession.token);
+            await syncOneRecord(id, session.token);
             await queryClient.invalidateQueries({ queryKey: ['public-establishments'] });
           } finally {
             setIsSyncing(false);
@@ -692,6 +747,8 @@ export function App() {
           void handleResumeDraft(id);
         }}
         onDeleteDraft={async (id) => {
+          const source = localRecordById.get(id.toLowerCase());
+          if (source?.sync_state !== 'draft' || !canAccessLocalRecord(source, useAppStore.getState().authSession)) return;
           if (legacyDraftId === id) setLegacyDraftId(null);
           if (inventoryInitialDraft?.id === id) setInventoryInitialDraft(null);
           await localDb.transaction('rw', localDb.establishments, localDb.fileBlobs, localDb.syncQueue, async () => {

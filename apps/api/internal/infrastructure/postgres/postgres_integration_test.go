@@ -329,7 +329,7 @@ func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T)
 
 	payload := domain.SyncStagingPayload{
 		EstablecimientoID: establishmentID, Nombre: "Inventario AC PostGIS",
-		Categoria: strings.Repeat("Categoría extendida ", 11),
+		Categoria:         strings.Repeat("Categoría extendida ", 11),
 		ResponsableNombre: "Responsable Privado AC", ResponsableCargo: "Dirección",
 		ResponsableTelefono: "3001112233", ResponsableCorreo: "resp@ac.test",
 		FormalidadEstado: "formalizado", RNTEstado: "tiene_rnt", RNT: "RNT-AC-99",
@@ -338,9 +338,9 @@ func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T)
 		GPS: &domain.GPSCapture{Latitud: &lat, Longitud: &lng, PrecisionGPS: &precision, Metodo: "web_geolocation", FechaCaptura: now},
 		OperacionDetalle: &domain.OperacionDetalle{
 			ModalidadAtencion: "horario_fijo",
-			Dias: []domain.DiaHorario{{Dia: "domingo", Activo: true, Turnos: []domain.TurnoHorario{{Inicio: "07:00", Fin: "15:00"}}}},
-			ReservaPrevia: "no",
-			TarifaTipo:    "gratuito",
+			Dias:              []domain.DiaHorario{{Dia: "domingo", Activo: true, Turnos: []domain.TurnoHorario{{Inicio: "07:00", Fin: "15:00"}}}},
+			ReservaPrevia:     "no",
+			TarifaTipo:        "gratuito",
 		},
 		ServiciosDetalle: &domain.ServiciosDetalle{
 			Alimentacion: "no_ofrece", Banos: "ofrece", Parqueadero: "ofrece",
@@ -419,6 +419,32 @@ func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T)
 		t.Fatalf("observation-only PATCH failed: %+v err=%v", afterObs, err)
 	}
 
+	for idx, write := range []func(domain.PrioritizationScores) error{
+		func(scores domain.PrioritizationScores) error {
+			_, err := repo.UpdateInventoryEstablishment(ctx, establishmentID, domain.InventoryUpdate{Prioritization: &scores}, actorID, false)
+			return err
+		},
+		func(scores domain.PrioritizationScores) error {
+			_, err := repo.UpdateEstablishment(ctx, establishmentID, domain.EstablishmentUpdate{Prioritization: &scores}, actorID)
+			return err
+		},
+	} {
+		scores := afterObs.Priorizaciones[1].PrioritizationScores
+		newScore := float64(idx + 1)
+		scores.Pertinencia = &newScore
+		if err := write(scores); err != nil {
+			t.Fatalf("score-only PATCH %d failed: %v", idx, err)
+		}
+		detail, _, err := repo.GetAdminByID(ctx, establishmentID)
+		if err != nil || len(detail.Priorizaciones) != idx+3 {
+			t.Fatalf("score-only PATCH %d: unexpected history: %+v, err=%v", idx, detail, err)
+		}
+		latest := detail.Priorizaciones[idx+2].Observaciones
+		if latest == nil || latest.Promocion == nil || *latest.Promocion != obsProm {
+			t.Fatalf("score-only PATCH %d dropped observations: %+v", idx, latest)
+		}
+	}
+
 	// Clearing RNT with rnt_estado=no_aplica, clearing SeguridadDetalle, and clearing all PriorizacionObservaciones works cleanly.
 	emptyStr := ""
 	rntNoAplica := "no_aplica"
@@ -432,7 +458,7 @@ func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T)
 	}
 	afterPgClear, _, err := repo.GetAdminByID(ctx, establishmentID)
 	if err != nil || afterPgClear.Ficha.RNT != "" || afterPgClear.Ficha.SeguridadDetalle != nil ||
-		len(afterPgClear.Priorizaciones) != 3 || afterPgClear.Priorizaciones[2].Observaciones != nil {
+		len(afterPgClear.Priorizaciones) != 5 || afterPgClear.Priorizaciones[4].Observaciones != nil {
 		t.Fatalf("expected cleared fields persisted in PostGIS, got %+v err=%v", afterPgClear, err)
 	}
 }
