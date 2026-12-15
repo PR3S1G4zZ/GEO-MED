@@ -91,7 +91,7 @@ export const useAppStore = create<AppState>((set) => ({
   selectEstablishment: (selectedId, centerCoords) =>
     set((state) => ({
       selectedId,
-      mobileSheetSnap: selectedId ? 'half' : state.mobileSheetSnap,
+      mobileSheetSnap: selectedId ? 'half' : state.selectedId ? 'peek' : state.mobileSheetSnap,
       mapCenterTarget: centerCoords
         ? {
             lat: centerCoords.lat,

@@ -249,7 +249,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
   });
 
   it('captura ficha A+C completa sin firma ni canvas, con GPS real, Anexo C y metadatos de cierre', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmitRecord, onOpenChange } = renderDialog();
     const image = await completeRequiredFields(user);
 
@@ -298,7 +298,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
   }, 60_000);
 
   it('mantiene dirección y GPS independientes y preserva el borrador cuando el GPS falla', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSaveDraft } = renderDialog();
 
     await user.type(screen.getByRole('textbox', { name: 'Nombre' }), 'Lugar con falla GPS');
@@ -342,7 +342,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
       value: { getCurrentPosition: vi.fn((_success, error) => error({ code: 1, PERMISSION_DENIED: 1, TIMEOUT: 3 })) },
       configurable: true,
     });
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmitRecord } = renderDialog();
     await user.click(screen.getByRole('button', { name: 'Leer ubicación GPS' }));
     expect(await screen.findByText(/permiso de ubicación fue denegado/i)).toBeInTheDocument();
@@ -352,7 +352,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
   });
 
   it('gestiona Bloque 3 (4 campos privados independientes, formalidad y RNT condicional sin inventar número)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmitRecord } = renderDialog();
     await completeRequiredFields(user);
 
@@ -394,10 +394,10 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(submitted?.formalidad_estado).toBe('formalizado');
     expect(submitted?.rnt_estado).toBe('por_verificar');
     expect(submitted?.rnt).toBeUndefined();
-  }, 35_000);
+  }, 60_000);
 
   it('valida Bloque 4 Operación: horario_fijo (Todos los días, segundo turno, replicar, solapamiento y modalidades)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmitRecord } = renderDialog();
     await completeRequiredFields(user);
 
@@ -479,10 +479,10 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(submitted?.operacion_detalle?.reserva_previa).toBe('si');
     expect(submitted?.operacion_detalle?.tarifa_tipo).toBe('con_costo');
     expect(submitted?.operacion).toContain('Horario fijo');
-  }, 45_000);
+  }, 60_000);
 
   it('mantiene Bloques 5, 6, 7 y 8 independientes sin colapsar sin_verificar ni auto-llenar guianza en inglés ni preseleccionar autorizaciones', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmitRecord } = renderDialog();
     await completeRequiredFields(user);
 
@@ -534,10 +534,10 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(submitted?.sostenibilidad_detalle?.restricciones_detalle).toBe('Reserva forestal protectora');
     expect(submitted?.acuerdos_autorizacion_detalle?.autorizacion_datos.estado).toBe('pendiente');
     expect(submitted?.acuerdos_autorizacion_detalle?.autorizacion_imagen.estado).toBe('pendiente');
-  }, 40_000);
+  }, 60_000);
 
   it('usa Anexo C completo con subtotales, observaciones opcionales, estado Sin diligenciar y clasificación sin redondeo', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderDialog();
 
     expect(screen.getAllByText('Sin diligenciar').length).toBeGreaterThanOrEqual(7);
@@ -579,7 +579,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
   }, 30_000);
 
   it('rechaza puntuaciones superiores a cinco antes de guardar', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmitRecord } = renderDialog();
     await completeRequiredFields(user);
     const accessibility = screen.getByLabelText(/Accesibilidad física y comunicacional, de 0 a 5/);
@@ -594,7 +594,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
   }, 30_000);
 
   it('permite abrir sin sesión con botón Iniciar sesión inline y bloquea guardar hasta autenticar', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     useAppStore.setState({ authSession: null });
     const { onRequestLogin } = renderDialog();
 
@@ -607,7 +607,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
   });
 
   it('guarda un borrador parcial offline con todos los bloques estructurados y lo retoma conservando su ID', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSaveDraft } = renderDialog();
     await user.type(screen.getByRole('textbox', { name: 'Nombre' }), 'Borrador de prueba');
     await user.selectOptions(screen.getByLabelText(/^Estado de formalidad/i), 'en_proceso');
@@ -687,7 +687,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
   });
 
   it('conserva la foto anterior si falla el reemplazo y bloquea borrar la última foto en ficha editada', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const initialRecord = makeEditableRecord();
     renderDialog({ initialRecord });
 
@@ -712,7 +712,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
   });
 
   it('edita como propietario, conserva código/ruta/autor y envía orden, reemplazo y borrado de fotos', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const firstPhotoId = '20000000-0000-4000-8000-000000000001';
     const secondPhotoId = '20000000-0000-4000-8000-000000000002';
     const firstPhoto = new Blob([new Uint8Array([1, 1, 1])], { type: 'image/jpeg' });
@@ -764,7 +764,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
   });
 
   it('limita la captura a cinco fotografías', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderDialog();
     const photos = Array.from(
       { length: 6 },

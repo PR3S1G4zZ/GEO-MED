@@ -360,7 +360,9 @@ function InventoryCard({ record, selected, onSelect, onCenterMap }: { record: In
   const result = record.priorizacion_resultado;
   const routeSummary = [record.ruta, record.subruta].filter(Boolean).join(' · ');
   const sectorLabel = record.sector_codigo ? INVENTORY_SECTOR_LABELS[record.sector_codigo] : 'Sin ruta asignada';
-  const showCodeBadge = Boolean(record.codigo && record.codigo !== 'PEND' && record.codigo !== 'BORR');
+  const showCodeBadge =
+    record.sector_codigo === null &&
+    Boolean(record.codigo && record.codigo !== 'PEND' && record.codigo !== 'BORR');
 
   return (
     <article className={`p-3 transition ${selected ? 'bg-accent-soft/70' : 'hover:bg-canvas'}`}>

@@ -532,10 +532,10 @@ export function App() {
               />
             ) : (
               <>
-                <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4 py-3">
-                  <button type="button" onClick={closeInventoryWorkspace} className="min-h-11 rounded-full px-3 text-sm font-semibold text-ink-secondary hover:bg-muted">Volver al mapa</button>
-                  <button type="button" onClick={() => setSyncDrawerOpen(true)} className="min-h-11 rounded-full px-3 text-sm font-semibold text-accent hover:bg-accent-soft">Mis registros</button>
-                  <button type="button" onClick={startInventoryCapture} className="min-h-11 rounded-full bg-accent px-3 text-sm font-semibold text-white hover:bg-accent-hover">Registrar punto</button>
+                <header className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-border-subtle px-3 py-2.5">
+                  <button type="button" onClick={closeInventoryWorkspace} className="min-h-11 whitespace-nowrap rounded-full px-2.5 text-xs font-semibold text-ink-secondary hover:bg-muted">Volver al mapa</button>
+                  <button type="button" onClick={() => setSyncDrawerOpen(true)} className="min-h-11 whitespace-nowrap rounded-full px-2.5 text-xs font-semibold text-accent hover:bg-accent-soft">Mis registros</button>
+                  <button type="button" onClick={startInventoryCapture} className="min-h-11 whitespace-nowrap rounded-full bg-accent px-3 text-xs font-semibold text-white hover:bg-accent-hover">Registrar punto</button>
                 </header>
                 {!authSession?.user && <p role="status" className="border-b border-border-subtle bg-canvas px-4 py-2 text-xs leading-relaxed text-ink-secondary">Inicia sesión institucional para consultar las fichas guardadas en este dispositivo.</p>}
                 <InventoryExplorer
@@ -612,10 +612,10 @@ export function App() {
             />
           ) : (
             <>
-              <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-3 py-2">
-                <button type="button" onClick={closeInventoryWorkspace} className="min-h-11 rounded-full px-3 text-sm font-semibold text-ink-secondary hover:bg-muted">Volver al mapa</button>
-                <button type="button" onClick={() => setSyncDrawerOpen(true)} className="min-h-11 rounded-full px-3 text-sm font-semibold text-accent hover:bg-accent-soft">Mis registros</button>
-                <button type="button" onClick={startInventoryCapture} className="min-h-11 rounded-full bg-accent px-3 text-sm font-semibold text-white hover:bg-accent-hover">Registrar punto</button>
+              <header className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-border-subtle px-3 py-2">
+                <button type="button" onClick={closeInventoryWorkspace} className="min-h-11 whitespace-nowrap rounded-full px-2.5 text-xs font-semibold text-ink-secondary hover:bg-muted">Volver al mapa</button>
+                <button type="button" onClick={() => setSyncDrawerOpen(true)} className="min-h-11 whitespace-nowrap rounded-full px-2.5 text-xs font-semibold text-accent hover:bg-accent-soft">Mis registros</button>
+                <button type="button" onClick={startInventoryCapture} className="min-h-11 whitespace-nowrap rounded-full bg-accent px-3 text-xs font-semibold text-white hover:bg-accent-hover">Registrar punto</button>
               </header>
               {!authSession?.user && <p role="status" className="border-b border-border-subtle bg-canvas px-4 py-2 text-xs leading-relaxed text-ink-secondary">Inicia sesión institucional para consultar las fichas guardadas en este dispositivo.</p>}
               <InventoryExplorer

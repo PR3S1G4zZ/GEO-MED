@@ -371,22 +371,22 @@ test.describe('Navegación del inventario territorial', () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
 
     await page.getByRole('button', { name: /Inventario \(0\)/ }).click();
-    await page.getByRole('button', { name: 'Nueva ficha' }).click();
+    await page.getByRole('complementary').getByRole('button', { name: 'Registrar punto' }).click();
     await expect(page.getByRole('heading', { name: 'Nueva ficha de inventario' })).toBeVisible();
 
-    await page.getByLabel('Sector *', { exact: true }).selectOption('SEC-CUL');
-    await page.getByLabel(/^Tipo/).fill('Escenario comunitario sintético');
-    await page.getByLabel(/^Nombre/).fill('Casa cultural sintética de QA');
+    await page.getByLabel(/^Ruta \/ subruta/).selectOption('SEC-CUL');
+    await page.getByLabel(/^Tipo de registro/).selectOption('Escenario');
+    await page.getByRole('textbox', { name: 'Nombre', exact: true }).fill('Casa cultural sintética de QA');
     await page.getByLabel(/^Comuna o corregimiento/).selectOption('90');
     await page.getByLabel('Dirección o referencia de acceso').fill('Referencia sintética de acceso');
     for (const [label, value] of [
-      ['Pertinencia', '0'],
-      ['Accesibilidad', '1,5'],
-      ['Sostenibilidad', '2.5'],
-      ['Calidad y seguridad', '3'],
-      ['Logística', '4'],
-      ['Articulación', '5'],
-      ['Promoción', '0'],
+      ['Pertinencia con el eje de entretenimiento', '0'],
+      ['Accesibilidad física y comunicacional', '1,5'],
+      ['Sostenibilidad y protección del patrimonio', '2.5'],
+      ['Calidad y seguridad del servicio', '3'],
+      ['Conectividad y viabilidad logística', '4'],
+      ['Articulación con actores y comunidad', '5'],
+      ['Potencial de promoción y comercialización', '0'],
     ]) {
       await page.getByLabel(new RegExp(`${label}, de 0 a 5`)).fill(value);
     }
@@ -398,7 +398,7 @@ test.describe('Navegación del inventario territorial', () => {
     await expect(page.getByText('1 de 5')).toBeVisible();
     await page.getByRole('button', { name: 'Leer ubicación GPS' }).click();
     await expect(page.getByText('Ubicación actual leída desde el dispositivo.')).toBeVisible();
-    await page.getByRole('button', { name: 'Guardar ficha de inventario' }).click();
+    await page.getByRole('button', { name: 'Guardar ficha' }).click();
 
     await expect(page.getByRole('heading', { name: 'Ficha de inventario' })).toBeVisible();
     await expect(page.getByText('Casa cultural sintética de QA')).toBeVisible();
@@ -490,11 +490,12 @@ test.describe('Navegación del inventario territorial', () => {
                 sector_codigo: 'DEP',
                 gps: { latitud: 6.235, longitud: -75.565, precision_gps: 10, metodo: 'web_geolocation', fecha_captura: capturedAt },
                 ficha: {
-                  tipo: 'Equipamiento de prueba',
+                  tipo: 'Escenario',
                   ruta: 'Ruta sintética de QA',
                   descripcion: 'Descripción sincronizada desde el servidor.',
                   direccion: 'Dirección privada cargada por GET',
-                  contacto_privado: 'Contacto privado cargado por GET',
+                  responsable_nombre: 'Contacto privado cargado por GET',
+                  contacto_privado: 'Contacto privado legado GET',
                 },
                 priorizaciones: [{ ...scores, version_formula: 'v1', puntaje_total: 80, clasificacion: 'incluida', creado_en: capturedAt }],
                 fotografias: [{
@@ -539,7 +540,7 @@ test.describe('Navegación del inventario territorial', () => {
 
     await expect(page.getByRole('heading', { name: 'Editar ficha de inventario' })).toBeVisible();
     await expect(page.getByLabel('Dirección o referencia de acceso')).toHaveValue('Dirección privada cargada por GET');
-    await expect(page.getByLabel('Contacto privado')).toHaveValue('Contacto privado cargado por GET');
+    await expect(page.getByLabel(/Nombre del responsable o contacto/i)).toHaveValue('Contacto privado cargado por GET');
     await expect(page.getByText('1 de 5')).toBeVisible();
     expect(privateReads).toEqual([
       { path: `/api/v1/inventory/${INVENTORY_ID}`, authorization: 'Bearer synthetic-test-token', query: '' },

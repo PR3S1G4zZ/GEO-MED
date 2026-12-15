@@ -10,6 +10,39 @@ const VIEWPORTS = [
 test.describe('Auditoría visual F2 — Experiencia cartográfica', () => {
   for (const vp of VIEWPORTS) {
     test(`captura y verifica layout en ${vp.name}`, async ({ page }, testInfo) => {
+      await page.route('**/api/v1/establishments*', async (route) => {
+        if (route.request().method() === 'GET') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              total: 1,
+              items: [
+                {
+                  id: '9f8e7d6c-5b4a-4321-8901-abcdef012345',
+                  codigo: '1001',
+                  nombre: 'Café Mirador El Poblado',
+                  comuna_codigo: '14',
+                  comuna_nombre: 'El Poblado',
+                  barrio_codigo: '1414',
+                  barrio_nombre: 'El Poblado',
+                  latitud: 6.2104,
+                  longitud: -75.5712,
+                  precision_gps: 10,
+                  fecha_captura: '2026-12-10T10:00:00.000Z',
+                  fecha_sincronizacion: '2026-12-10T10:05:00.000Z',
+                  estado: 'activo',
+                  fotografia_url: null,
+                  miniatura_url: null,
+                },
+              ],
+            }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto('/', { waitUntil: 'domcontentloaded' });
 
@@ -53,19 +86,20 @@ test.describe('Auditoría visual F2 — Experiencia cartográfica', () => {
         await expect(actions.getByRole('button', { name: 'Acceso', exact: true })).toBeVisible();
       }
 
-      await page.getByRole('button', { name: /^Registrar( establecimiento)?$/ }).click();
-      const form = page.getByRole('dialog', { name: 'Registrar establecimiento' });
-      await expect(form.getByRole('button', { name: 'Guardar registro' })).toBeVisible();
-      await expect(form.getByText(/Asignación automática \(1001/i)).toHaveCount(0);
-      await expect(form.getByText(/v1\.0-provisional/i)).toHaveCount(0);
-      const terms = form.getByRole('button', { name: 'Leer autorización completa' });
+      await page.locator('button:has-text("Registrar punto"):visible').first().click();
+      const form = page.getByRole('dialog', { name: /Nueva ficha de inventario/i });
+      await expect(form.getByRole('button', { name: 'Guardar ficha' })).toBeVisible();
+      await expect(form.getByRole('button', { name: 'Guardar borrador' })).toBeVisible();
+      await expect(form.locator('canvas')).toHaveCount(0);
+      await expect(form.getByText(/\b(DEP|SEC-CUL|SEC-SOC|SEC-DEP)\b/)).toHaveCount(0);
+      const terms = form.getByRole('button', { name: 'Consultar texto provisional de autorización' });
       await terms.click();
       await expect(terms).toHaveCount(0);
-      await expect(form.getByRole('button', { name: 'Ocultar autorización completa' })).toHaveAttribute('aria-expanded', 'true');
+      await expect(form.getByRole('button', { name: 'Ocultar texto provisional de autorización' })).toHaveAttribute('aria-expanded', 'true');
       await expect(form.getByText(/no constituye por sí sola una firma digital certificada/i)).toBeVisible();
-      await form.getByRole('button', { name: 'Ocultar autorización completa' }).click();
+      await form.getByRole('button', { name: 'Ocultar texto provisional de autorización' }).click();
       await expect(form.getByText(/no constituye por sí sola una firma digital certificada/i)).toHaveCount(0);
-      await form.getByRole('button', { name: 'Cerrar formulario' }).click();
+      await form.getByRole('button', { name: 'Cerrar ficha de inventario' }).click();
 
       // Verify selection opens contextual detail and highlights marker
       if (vp.isMobile) {

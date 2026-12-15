@@ -172,6 +172,7 @@ describe('InventoryExplorer', () => {
       'src',
       '/api/v1/files/public/photo-public-test'
     );
+    expect(screen.queryByText('INV-001')).not.toBeInTheDocument();
   });
 
   it('conserva registros históricos sin sector_codigo en toPublicInventoryViewerItem sin inventar sector ni exponer privados', () => {

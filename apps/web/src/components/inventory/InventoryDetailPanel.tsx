@@ -72,7 +72,9 @@ export function InventoryDetailPanel({ record, onClose, onCenterMap, onEdit }: I
   const hasGps = record.gps && Number.isFinite(record.gps.latitud) && Number.isFinite(record.gps.longitud);
   const sectorLabel = record.sector_codigo ? INVENTORY_SECTOR_LABELS[record.sector_codigo] : 'Sin ruta asignada';
   const routeSummary = [record.ruta, record.subruta].filter(Boolean).join(' · ');
-  const showCodeBadge = Boolean(record.codigo && record.codigo !== 'PEND' && record.codigo !== 'BORR');
+  const showCodeBadge =
+    record.sector_codigo === null &&
+    Boolean(record.codigo && record.codigo !== 'PEND' && record.codigo !== 'BORR');
 
   const priorizacionEntries = CRITERIA_ORDER.filter(
     (criterion) => record.priorizacion && Object.prototype.hasOwnProperty.call(record.priorizacion, criterion)
