@@ -8,7 +8,10 @@ import type {
   InventoryPrioritizationResult,
   InventoryPrioritizationScores,
 } from '../types/inventory';
-import type { InventoryPrivateDetailResponse } from '../types/sync';
+import type {
+  InventoryPrioritizationHistory,
+  InventoryPrivateDetailResponse,
+} from '../types/sync';
 import { calculateInventoryPrioritization } from '../utils/inventoryPrioritization';
 import { loadLocalInventoryExplorerRecords } from './inventoryRecords';
 import { ApiError } from './apiClient';
@@ -102,7 +105,20 @@ function commitRecord(
   };
 }
 
-function privateDetail(result: InventoryPrioritizationResult): InventoryPrivateDetailResponse {
+function privateEvaluation(
+  scores: InventoryPrioritizationScores,
+  result: InventoryPrioritizationResult,
+  createdAt: string
+): InventoryPrioritizationHistory {
+  return {
+    ...scores,
+    ...result,
+    usuario_id: CAPTURE_USER_ID,
+    creado_en: createdAt,
+  };
+}
+
+function privateDetail(evaluations: InventoryPrioritizationHistory[]): InventoryPrivateDetailResponse {
   return {
     establishment: {
       id: ESTABLISHMENT_ID,
@@ -119,14 +135,7 @@ function privateDetail(result: InventoryPrioritizationResult): InventoryPrivateD
       sector_codigo: 'DEP',
       gps: null,
       ficha: null,
-      priorizaciones: [
-        {
-          ...SCORES,
-          ...result,
-          usuario_id: CAPTURE_USER_ID,
-          creado_en: '2026-12-12T10:01:00.000Z',
-        },
-      ],
+      priorizaciones: evaluations,
       fotografias: [],
     },
   };
@@ -253,6 +262,8 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
     await saveLocalInventoryCharacterization(makeSubmission(), db);
     const localResult = calculateInventoryPrioritization(SCORES);
     const serverResult = { ...localResult, puntaje_total: localResult.puntaje_total + 5e-7 };
+    const adminScores = { ...SCORES, pertinencia: 2.5 };
+    const latestAdminResult = calculateInventoryPrioritization(adminScores);
     const adapter: SyncAdapter = {
       upsertStaging: vi
         .fn()
@@ -267,7 +278,12 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
       commitStagedEstablishment: vi.fn(async () => {
         throw new Error('Tiempo de espera agotado después de confirmar en servidor');
       }),
-      fetchInventoryDetail: vi.fn(async () => privateDetail(serverResult)),
+      fetchInventoryDetail: vi.fn(async () =>
+        privateDetail([
+          privateEvaluation(SCORES, serverResult, '2026-12-12T10:01:00.000Z'),
+          privateEvaluation(adminScores, latestAdminResult, '2026-12-14T10:01:00.000Z'),
+        ])
+      ),
     };
 
     expect(
@@ -293,7 +309,8 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
     expect(await db.establishments.get(ESTABLISHMENT_ID)).toMatchObject({
       codigo: 'DEP-001',
       sync_state: 'synced',
-      priorizacion_resultado: serverResult,
+      priorizacion: adminScores,
+      priorizacion_resultado: latestAdminResult,
     });
   });
 

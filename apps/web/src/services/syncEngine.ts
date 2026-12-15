@@ -24,6 +24,7 @@ import {
   type InventoryPrioritizationScores,
 } from '../types/inventory';
 import type {
+  InventoryPrioritizationHistory,
   InventoryStagingPayload,
   InventoryUpdatePayload,
   LegacyEstablishmentStagingPayload,
@@ -967,7 +968,11 @@ async function fetchInventoryPrioritizationResult(
   token: string,
   inventory: InventoryStagingData,
   adapter: SyncAdapter
-): Promise<InventoryPrioritizationResult> {
+): Promise<{
+  submittedResult: InventoryPrioritizationResult;
+  latestScores: InventoryPrioritizationScores;
+  latestResult: InventoryPrioritizationResult;
+}> {
   if (!adapter.fetchInventoryDetail) {
     throw new Error('Se requiere consultar el detalle privado para validar la ficha ya sincronizada.');
   }
@@ -977,11 +982,39 @@ async function fetchInventoryPrioritizationResult(
     throw new Error('El detalle privado no coincide con la ficha sincronizada por UUID y código.');
   }
 
-  const evaluation = selectLatestInventoryPrioritizationEvaluation(establishment.priorizaciones);
-  if (evaluation.version_formula !== INVENTORY_FORMULA_VERSION) {
-    throw new Error(`La ficha sincronizada usa una fórmula no soportada: ${evaluation.version_formula}.`);
+  const evaluations = establishment.priorizaciones;
+  const latestEvaluation = selectLatestInventoryPrioritizationEvaluation(evaluations);
+  if (latestEvaluation.version_formula !== INVENTORY_FORMULA_VERSION) {
+    throw new Error(`La ficha sincronizada usa una fórmula no soportada: ${latestEvaluation.version_formula}.`);
   }
-  const serverScores: InventoryPrioritizationScores = {
+
+  const submittedEvaluations = evaluations.filter(
+    (evaluation) =>
+      evaluation.version_formula === INVENTORY_FORMULA_VERSION &&
+      inventoryPrioritizationScoresMatch(inventory.priorizacion, scoresFromEvaluation(evaluation))
+  );
+  if (submittedEvaluations.length === 0) {
+    throw new Error('El historial del servidor no contiene la priorización enviada por esta ficha.');
+  }
+  const submittedEvaluation = selectLatestInventoryPrioritizationEvaluation(submittedEvaluations);
+  const submittedResult = resultFromEvaluation(submittedEvaluation);
+  if (!inventoryPrioritizationResultsMatch(inventory.localResult, submittedResult)) {
+    throw new Error('La priorización enviada no coincide con su evaluación histórica del servidor.');
+  }
+
+  const latestScores = scoresFromEvaluation(latestEvaluation);
+  const latestResult = resultFromEvaluation(latestEvaluation);
+  const calculatedLatestResult = calculateInventoryPrioritization(latestScores);
+  if (!inventoryPrioritizationResultsMatch(calculatedLatestResult, latestResult)) {
+    throw new Error('La priorización más reciente del servidor no coincide con la fórmula local.');
+  }
+  return { submittedResult, latestScores, latestResult };
+}
+
+function scoresFromEvaluation(
+  evaluation: InventoryPrioritizationHistory
+): InventoryPrioritizationScores {
+  return {
     pertinencia: evaluation.pertinencia,
     accesibilidad: evaluation.accesibilidad,
     sostenibilidad: evaluation.sostenibilidad,
@@ -990,19 +1023,16 @@ async function fetchInventoryPrioritizationResult(
     articulacion: evaluation.articulacion,
     promocion: evaluation.promocion,
   };
-  if (!inventoryPrioritizationScoresMatch(inventory.priorizacion, serverScores)) {
-    throw new Error('Los criterios guardados en el servidor no coinciden con la ficha local.');
-  }
+}
 
-  const result: InventoryPrioritizationResult = {
-    version_formula: INVENTORY_FORMULA_VERSION,
+function resultFromEvaluation(
+  evaluation: InventoryPrioritizationHistory
+): InventoryPrioritizationResult {
+  return {
+    version_formula: evaluation.version_formula,
     puntaje_total: evaluation.puntaje_total,
     clasificacion: evaluation.clasificacion,
   };
-  if (!inventoryPrioritizationResultsMatch(inventory.localResult, result)) {
-    throw new Error('La priorización del servidor no coincide con la fórmula local.');
-  }
-  return result;
 }
 
 function inventoryPrioritizationScoresMatch(
@@ -1257,16 +1287,26 @@ async function syncInventoryRecord(
       if (!stagingRes.codigo || ['PEND', 'BORR'].includes(stagingRes.codigo)) {
         throw new Error('El servidor marcó la ficha como sincronizada sin devolver su código definitivo.');
       }
-      const authoritativeResult = stagingRes.priorizacion_resultado ??
-        await fetchInventoryPrioritizationResult(establishment.id, stagingRes.codigo, token, inventory, adapter);
-      if (!inventoryPrioritizationResultsMatch(inventory.localResult, authoritativeResult)) {
-        throw new Error('La priorización local no coincide con la ficha que el servidor marcó como sincronizada.');
+      const serverState = await fetchInventoryPrioritizationResult(
+        establishment.id,
+        stagingRes.codigo,
+        token,
+        inventory,
+        adapter
+      );
+      if (
+        stagingRes.priorizacion_resultado &&
+        !inventoryPrioritizationResultsMatch(serverState.submittedResult, stagingRes.priorizacion_resultado) &&
+        !inventoryPrioritizationResultsMatch(serverState.latestResult, stagingRes.priorizacion_resultado)
+      ) {
+        throw new Error('El staging devuelve una priorización ajena al historial privado de la ficha.');
       }
       await markSynced(
         db,
         establishment.id,
         stagingRes.codigo,
-        authoritativeResult
+        serverState.latestResult,
+        serverState.latestScores
       );
       return true;
     }
@@ -1474,7 +1514,8 @@ async function markSynced(
   db: GeoLocalDatabase,
   id: string,
   codigo: string,
-  authoritativeResult?: InventoryPrioritizationResult
+  authoritativeResult?: InventoryPrioritizationResult,
+  authoritativeScores?: InventoryPrioritizationScores
 ): Promise<void> {
   const nowIso = new Date().toISOString();
   await db.transaction('rw', db.establishments, db.syncQueue, async () => {
@@ -1485,6 +1526,7 @@ async function markSynced(
       fecha_sincronizacion: nowIso,
       next_retry_at: null,
       updated_at: nowIso,
+      ...(authoritativeScores ? { priorizacion: authoritativeScores } : {}),
       ...(authoritativeResult ? { priorizacion_resultado: authoritativeResult } : {}),
     });
     await db.syncQueue.update(id, {
