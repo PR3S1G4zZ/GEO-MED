@@ -152,6 +152,18 @@ func (s *SyncService) UploadStagedFile(
 	if expectedSHA256 != "" && !strings.EqualFold(expectedSHA256, actualSHA) {
 		return nil, domain.ErrChecksumMismatch
 	}
+	manifestSHA256 := ""
+	switch tipo {
+	case domain.TipoFotografia:
+		manifestSHA256 = rec.Payload.ExpectedFiles.FotografiaSHA256
+	case domain.TipoMiniatura:
+		manifestSHA256 = rec.Payload.ExpectedFiles.MiniaturaSHA256
+	case domain.TipoFirma:
+		manifestSHA256 = rec.Payload.ExpectedFiles.FirmaSHA256
+	}
+	if manifestSHA256 == "" || !strings.EqualFold(manifestSHA256, actualSHA) {
+		return nil, domain.ErrChecksumMismatch
+	}
 	if previous, exists := rec.UploadedFiles[tipo]; exists {
 		if !strings.EqualFold(previous.Checksum, actualSHA) {
 			return nil, domain.ErrConflict
