@@ -738,6 +738,7 @@ export function PilotDemo({ onClose }: PilotDemoProps) {
             {reviewRequested && (
               <div
                 role="status"
+                aria-label="Resultado simulado"
                 aria-live="polite"
                 className={`rounded-2xl border p-4 text-sm leading-relaxed ${
                   adjustmentAlert

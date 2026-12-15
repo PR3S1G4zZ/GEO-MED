@@ -190,7 +190,7 @@ test.describe('Demo del recorrido piloto (Anexo B)', () => {
       await drawSignature(page, viewport.name === 'mobile');
       await page.getByRole('button', { name: 'Revisar respuesta simulada' }).click();
 
-      const status = page.getByRole('status');
+      const status = page.getByRole('status', { name: 'Resultado simulado' });
       await expect(status).toContainText('3,00 / 5');
       await expect(status).toContainText(/Valoración global: 5 \/ 5/i);
       await expect(status).toContainText(/Recomendación: 5 \/ 5/i);
@@ -224,8 +224,8 @@ test.describe('Demo del recorrido piloto (Anexo B)', () => {
       await dataAuthCheckbox.check();
       await drawSignature(page, viewport.name === 'mobile');
       await page.getByRole('button', { name: 'Revisar respuesta simulada' }).click();
-      await expect(page.getByRole('status')).toContainText('4,00 / 5');
-      await expect(page.getByRole('status')).toContainText(/no activa alerta de ajuste/i);
+      await expect(page.getByRole('status', { name: 'Resultado simulado' })).toContainText('4,00 / 5');
+      await expect(page.getByRole('status', { name: 'Resultado simulado' })).toContainText(/no activa alerta de ajuste/i);
 
       expect(apiWrites).toEqual([]);
       expect(demoApiRequests).toEqual([]);

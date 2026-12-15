@@ -213,7 +213,7 @@ describe('PilotDemo (Anexo B · Demo)', () => {
     drawOnCanvas(canvas);
     await user.click(reviewButton);
 
-    const status = screen.getByRole('status');
+    const status = screen.getByRole('status', { name: 'Resultado simulado' });
     expect(status).toHaveTextContent(/3,00 \/ 5/);
     expect(status).toHaveTextContent(/Valoración global: 4 \/ 5/i);
     expect(status).toHaveTextContent(/Recomendación: 5 \/ 5/i);
@@ -252,7 +252,7 @@ describe('PilotDemo (Anexo B · Demo)', () => {
     drawOnCanvas(screen.getByTestId('signature-canvas'));
 
     await user.click(screen.getByRole('button', { name: 'Revisar respuesta simulada' }));
-    expect(screen.getByRole('status')).toHaveTextContent(/5,00 \/ 5/);
+    expect(screen.getByRole('status', { name: 'Resultado simulado' })).toHaveTextContent(/5,00 \/ 5/);
 
     await user.click(screen.getByRole('button', { name: 'Restablecer demo' }));
 
@@ -267,7 +267,7 @@ describe('PilotDemo (Anexo B · Demo)', () => {
     expect(imageAuthCheckbox).not.toBeChecked();
     expect(screen.getByTestId('pilot-average')).toHaveTextContent('—');
     expect(screen.getByText('Dibuja tu firma aquí')).toBeVisible();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Resultado simulado' })).not.toBeInTheDocument();
 
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(localSetSpy).not.toHaveBeenCalled();

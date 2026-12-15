@@ -43,7 +43,11 @@ export function SignaturePad({
   const errorId = useId();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasScaleRef = useRef(1);
-  const drawingRef = useRef(false);
+  const activePointerRef = useRef<number | null>(null);
+  const activeTouchRef = useRef<number | null>(null);
+  const lastPointRef = useRef<{ x: number; y: number } | null>(null);
+  const resizeAfterStrokeRef = useRef(false);
+  const canvasRevisionRef = useRef(0);
   const hasStrokeRef = useRef(false);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -64,6 +68,11 @@ export function SignaturePad({
       return;
     }
 
+    if (preserveExisting && lastPointRef.current) {
+      resizeAfterStrokeRef.current = true;
+      return;
+    }
+    const revision = ++canvasRevisionRef.current;
     const snapshotUrl =
       preserveExisting && hasStrokeRef.current ? canvas.toDataURL('image/png') : null;
     canvasScaleRef.current = dpr;
@@ -83,7 +92,7 @@ export function SignaturePad({
     if (snapshotUrl) {
       const img = new Image();
       img.onload = () => {
-        ctx.drawImage(img, 0, 0, width, height);
+        if (canvasRevisionRef.current === revision) ctx.drawImage(img, 0, 0, width, height);
       };
       img.src = snapshotUrl;
     }
@@ -103,64 +112,126 @@ export function SignaturePad({
   const exportSignature = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas || !hasStrokeRef.current) {
-      onChange({ hasSignature: false, blob: null, previewUrl: null });
+      onChangeRef.current({ hasSignature: false, blob: null, previewUrl: null });
       return;
     }
 
     const dataUrl = canvas.toDataURL('image/png');
     setPreviewUrl(dataUrl);
-    const blob = dataUrlToBlob(dataUrl);
-    onChange({ hasSignature: true, blob, previewUrl: dataUrl });
-  }, [onChange]);
+    onChangeRef.current({ hasSignature: true, blob: dataUrlToBlob(dataUrl), previewUrl: dataUrl });
+  }, []);
 
-  const getLocalCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current!;
+  const getLocalCoords = (canvas: HTMLCanvasElement, clientX: number, clientY: number) => {
     const rect = canvas.getBoundingClientRect();
-    const scale = canvasScaleRef.current;
-    const width = canvas.width / scale;
-    const height = canvas.height / scale;
+    const width = canvas.width / canvasScaleRef.current;
+    const height = canvas.height / canvasScaleRef.current;
     return {
-      x: (e.clientX - rect.left) * width / (rect.width || width),
-      y: (e.clientY - rect.top) * height / (rect.height || height),
+      x: (clientX - rect.left) * width / (rect.width || width),
+      y: (clientY - rect.top) * height / (rect.height || height),
     };
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const startStroke = useCallback((x: number, y: number) => {
     const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    try {
-      e.currentTarget.setPointerCapture?.(e.pointerId);
-    } catch {
-      // Synthetic pointer events in tests may not correspond to an active browser pointer.
-    }
-    const { x, y } = getLocalCoords(e);
-    drawingRef.current = true;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-  };
+    if (!canvas) return;
+    lastPointRef.current = getLocalCoords(canvas, x, y);
+  }, []);
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drawingRef.current) return;
+  const moveStroke = useCallback((x: number, y: number) => {
+    const last = lastPointRef.current;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    const { x, y } = getLocalCoords(e);
-    ctx.lineTo(x, y);
+    if (!last || !canvas || !ctx) return;
+    const next = getLocalCoords(canvas, x, y);
+    if (last.x === next.x && last.y === next.y) return;
+    ctx.beginPath();
+    ctx.moveTo(last.x, last.y);
+    ctx.lineTo(next.x, next.y);
     ctx.stroke();
+    lastPointRef.current = next;
     if (!hasStrokeRef.current) {
       hasStrokeRef.current = true;
       setHasStroke(true);
     }
+  }, []);
+
+  const finishStroke = useCallback(() => {
+    if (!lastPointRef.current) return;
+    lastPointRef.current = null;
+    exportSignature();
+    if (resizeAfterStrokeRef.current) {
+      resizeAfterStrokeRef.current = false;
+      setupCanvas(true);
+    }
+  }, [exportSignature, setupCanvas]);
+
+  // Safari can treat a finger drag as page scrolling. Lock only the canvas gesture;
+  // leave the rest of the form scrollable. Native touch listeners cannot be passive.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const findTouch = (touches: TouchList, id: number | null) =>
+      Array.from(touches).find((touch) => touch.identifier === id);
+    const start = (event: TouchEvent) => {
+      if (event.cancelable) event.preventDefault();
+      if (activeTouchRef.current !== null || event.touches.length !== 1) return;
+      const touch = event.changedTouches[0];
+      if (!touch) return;
+      activePointerRef.current = null;
+      activeTouchRef.current = touch.identifier;
+      startStroke(touch.clientX, touch.clientY);
+    };
+    const move = (event: TouchEvent) => {
+      const touch = findTouch(event.changedTouches, activeTouchRef.current);
+      if (!touch) return;
+      if (event.cancelable) event.preventDefault();
+      moveStroke(touch.clientX, touch.clientY);
+    };
+    const end = (event: TouchEvent) => {
+      if (!findTouch(event.changedTouches, activeTouchRef.current)) return;
+      activeTouchRef.current = null;
+      finishStroke();
+    };
+    canvas.addEventListener('touchstart', start, { passive: false });
+    canvas.addEventListener('touchmove', move, { passive: false });
+    canvas.addEventListener('touchend', end);
+    canvas.addEventListener('touchcancel', end);
+    return () => {
+      canvas.removeEventListener('touchstart', start);
+      canvas.removeEventListener('touchmove', move);
+      canvas.removeEventListener('touchend', end);
+      canvas.removeEventListener('touchcancel', end);
+    };
+  }, [finishStroke, moveStroke, startStroke]);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activeTouchRef.current !== null || activePointerRef.current !== null || e.button > 0) return;
+    activePointerRef.current = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Some browsers or synthetic events do not expose capture.
+    }
+    startStroke(e.clientX, e.clientY);
   };
 
-  const handlePointerUp = () => {
-    if (!drawingRef.current) return;
-    drawingRef.current = false;
-    exportSignature();
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activeTouchRef.current === null && activePointerRef.current === e.pointerId) {
+      moveStroke(e.clientX, e.clientY);
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activeTouchRef.current !== null || activePointerRef.current !== e.pointerId) return;
+    activePointerRef.current = null;
+    finishStroke();
   };
 
   const handleClear = useCallback(() => {
+    activePointerRef.current = null;
+    activeTouchRef.current = null;
+    lastPointRef.current = null;
+    resizeAfterStrokeRef.current = false;
     hasStrokeRef.current = false;
     setHasStroke(false);
     setPreviewUrl(null);
@@ -197,7 +268,9 @@ export function SignaturePad({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className={`block h-[160px] w-full cursor-crosshair touch-none bg-surface ${showPreview ? 'invisible' : ''}`}
+          onLostPointerCapture={handlePointerUp}
+          style={{ touchAction: 'none', WebkitUserSelect: 'none' }}
+          className={`block h-[160px] w-full cursor-crosshair touch-none select-none bg-surface ${showPreview ? 'invisible' : ''}`}
         />
         {showPreview && previewUrl && (
           <div className="absolute inset-0 flex items-center justify-center bg-canvas p-2">
@@ -236,6 +309,8 @@ export function SignaturePad({
           <span>{clearLabel}</span>
         </button>
       </div>
+
+      {previewUrl && <p role="status" className="text-xs font-semibold text-ink-secondary">Trazo capturado</p>}
 
       <p className="text-xs leading-relaxed text-ink-muted">
         {helperText}
