@@ -19,6 +19,8 @@ import { loadInventoryEditSubmission } from './services/inventoryEditLoader';
 import { useAppStore, type AuthSession } from './store/useAppStore';
 import { useIsMobile } from './hooks/useIsMobile';
 import { CartographicMap } from './components/map/CartographicMap';
+import { useBoundaryData } from './components/map/useTerritorialBoundaries';
+import { isInsideTerritory } from './data/territorialGeometry';
 import { DesktopExplorerRail } from './components/explorer/DesktopExplorerRail';
 import { MobileExplorerOverlay } from './components/explorer/MobileExplorerOverlay';
 import { InventoryExplorer, toInventoryViewerItem, toPublicInventoryViewerItem, type InventoryViewerItem } from './components/inventory/InventoryExplorer';
@@ -60,6 +62,10 @@ export function App() {
   const searchQuery = useAppStore((s) => s.searchQuery);
   const comunaFilter = useAppStore((s) => s.comunaFilter);
   const barrioFilter = useAppStore((s) => s.barrioFilter);
+  const veredaFilter = useAppStore((s) => s.veredaFilter);
+  const boundaries = useBoundaryData('barrios-veredas', Boolean(veredaFilter));
+  const selectedVereda = boundaries.data?.features.find(({ properties }) =>
+    properties.codigo === veredaFilter && properties.comunaCodigo === comunaFilter);
   const setIsOnline = useAppStore((s) => s.setIsOnline);
   const isOnline = useAppStore((s) => s.isOnline);
   const demoModeEnabled = useAppStore((s) => s.demoModeEnabled);
@@ -293,6 +299,7 @@ export function App() {
       if (item.estado !== 'activo') return false;
       if (comunaFilter && item.comuna_codigo !== comunaFilter) return false;
       if (barrioFilter && item.barrio_codigo !== barrioFilter) return false;
+      if (veredaFilter && (!selectedVereda || !isInsideTerritory(selectedVereda.geometry, item.longitud, item.latitud))) return false;
       if (q) {
         const hay =
           item.nombre.toLowerCase().includes(q) ||
@@ -303,7 +310,14 @@ export function App() {
       }
       return true;
     });
-  }, [mergedEstablishments, searchQuery, comunaFilter, barrioFilter]);
+  }, [mergedEstablishments, searchQuery, comunaFilter, barrioFilter, veredaFilter, selectedVereda]);
+
+  const inventoryInTerritory = useMemo(() => {
+    if (!veredaFilter) return inventoryViewerRecords;
+    if (!selectedVereda) return [];
+    return inventoryViewerRecords.filter(({ gps }) =>
+      gps && isInsideTerritory(selectedVereda.geometry, gps.longitud, gps.latitud));
+  }, [inventoryViewerRecords, veredaFilter, selectedVereda]);
 
   const handleCreateSubmit = async (submission: CharacterizationSubmission) => {
     await saveLocalCharacterization(submission);
@@ -527,10 +541,10 @@ export function App() {
 
   const inventoryMapRecords = inventoryWorkspaceOpen
     ? (filteredInventoryRecords
-        ? inventoryViewerRecords.filter((record) => filteredInventoryRecords.some(({ id }) => id === record.id))
-        : inventoryViewerRecords)
+        ? inventoryInTerritory.filter((record) => filteredInventoryRecords.some(({ id }) => id === record.id))
+        : inventoryInTerritory)
     // Historical rows already go through the main map's search and territory filters.
-    : inventoryViewerRecords.filter((record) => record.sector_codigo !== null);
+    : inventoryInTerritory.filter((record) => record.sector_codigo !== null);
 
   const establishmentIdsOnMap = useMemo(
     () => new Set(filteredEstablishments.map((item) => item.id.toLowerCase())),
@@ -589,7 +603,7 @@ export function App() {
                 </header>
                 {!authSession?.user && <p role="status" className="border-b border-border-subtle bg-canvas px-4 py-2 text-xs leading-relaxed text-ink-secondary">Inicia sesión institucional para consultar las fichas guardadas en este dispositivo.</p>}
                 <InventoryExplorer
-                  records={inventoryViewerRecords}
+                  records={inventoryInTerritory}
                   selectedId={selectedInventoryId}
                   onSelect={selectInventory}
                   onCenterMap={centerInventoryOnMap}
@@ -601,6 +615,7 @@ export function App() {
         ) : (
           <DesktopExplorerRail
             establishments={filteredEstablishments}
+            inventoryInVereda={veredaFilter ? inventoryInTerritory.length : undefined}
             isLoading={query.isLoading && mergedEstablishments.length === 0}
             errorMessage={
               query.isError && mergedEstablishments.length === 0
@@ -621,7 +636,7 @@ export function App() {
           pendingCount={pendingCount}
           demoMode={demoModeEnabled}
           comunaCodigo={comunaFilter}
-          barrioCodigo={barrioFilter}
+          barrioCodigo={veredaFilter || barrioFilter}
           inventoryRecords={deduplicatedInventoryMapRecords}
           onSelectInventory={selectInventory}
         />
@@ -637,7 +652,7 @@ export function App() {
             onClick={() => setInventoryWorkspaceOpen(true)}
             className="pointer-events-auto inline-flex min-h-10 items-center rounded-full border border-brand-purple/40 bg-surface/95 px-3.5 text-xs font-semibold text-ink-primary shadow-float backdrop-blur-sm transition hover:border-brand-purple hover:bg-accent-soft hover:text-accent sm:text-sm"
           >
-            Inventario ({inventoryViewerRecords.length})
+            Inventario ({inventoryInTerritory.length})
           </button>
           <button
             type="button"
@@ -669,7 +684,7 @@ export function App() {
               </header>
               {!authSession?.user && <p role="status" className="border-b border-border-subtle bg-canvas px-4 py-2 text-xs leading-relaxed text-ink-secondary">Inicia sesión institucional para consultar las fichas guardadas en este dispositivo.</p>}
               <InventoryExplorer
-                records={inventoryViewerRecords}
+                records={inventoryInTerritory}
                 selectedId={selectedInventoryId}
                 onSelect={selectInventory}
                 onCenterMap={centerInventoryOnMap}
@@ -683,6 +698,7 @@ export function App() {
       {isMobile && (
         <MobileExplorerOverlay
           establishments={filteredEstablishments}
+          inventoryInVereda={veredaFilter ? inventoryInTerritory.length : undefined}
           pendingCount={pendingCount}
           isSyncing={isSyncing}
         />

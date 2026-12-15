@@ -19,12 +19,14 @@ import { ConnectivityPill } from '../common/SyncBadge';
 
 interface MobileExplorerOverlayProps {
   establishments: PublicEstablishment[];
+  inventoryInVereda?: number;
   pendingCount: number;
   isSyncing: boolean;
 }
 
 export function MobileExplorerOverlay({
   establishments,
+  inventoryInVereda,
   pendingCount,
   isSyncing,
 }: MobileExplorerOverlayProps) {
@@ -39,6 +41,8 @@ export function MobileExplorerOverlay({
   const setComunaFilter = useAppStore((s) => s.setComunaFilter);
   const barrioFilter = useAppStore((s) => s.barrioFilter);
   const setBarrioFilter = useAppStore((s) => s.setBarrioFilter);
+  const veredaFilter = useAppStore((s) => s.veredaFilter);
+  const setVeredaFilter = useAppStore((s) => s.setVeredaFilter);
   const clearFilters = useAppStore((s) => s.clearFilters);
   const mobileSheetSnap = useAppStore((s) => s.mobileSheetSnap);
   const setMobileSheetSnap = useAppStore((s) => s.setMobileSheetSnap);
@@ -49,7 +53,7 @@ export function MobileExplorerOverlay({
   const authSession = useAppStore((s) => s.authSession);
 
   const selectedEstablishment = establishments.find((e) => e.id === selectedId) ?? null;
-  const activeFilterCount = (comunaFilter ? 1 : 0) + (barrioFilter ? 1 : 0);
+  const activeFilterCount = (comunaFilter ? 1 : 0) + ((barrioFilter || veredaFilter) ? 1 : 0);
 
   return (
     <>
@@ -94,7 +98,7 @@ export function MobileExplorerOverlay({
             <button
               type="button"
               onClick={() => setFilterOpen(true)}
-              aria-label="Filtrar por comuna o barrio"
+              aria-label="Abrir filtros territoriales"
               className={`relative flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-md px-2 text-xs font-semibold transition ${
                 activeFilterCount > 0 ? 'bg-accent-soft text-accent' : 'text-ink-primary hover:bg-accent-soft hover:text-accent'
               }`}
@@ -256,6 +260,9 @@ export function MobileExplorerOverlay({
               barrioCodigo={barrioFilter}
               onComunaChange={setComunaFilter}
               onBarrioChange={setBarrioFilter}
+              veredaCodigo={veredaFilter}
+              onVeredaChange={setVeredaFilter}
+              inventoryInVereda={inventoryInVereda}
               compact
             />
             <div className="mt-4 flex justify-between gap-2">
@@ -274,7 +281,7 @@ export function MobileExplorerOverlay({
                 onClick={() => setFilterOpen(false)}
                 className="min-h-[44px] flex-1 rounded-full bg-accent px-4 text-sm font-semibold text-white shadow-sm hover:opacity-95"
               >
-                Aplicar ({establishments.length})
+                {veredaFilter ? 'Aplicar filtro' : `Aplicar (${establishments.length})`}
               </button>
             </div>
           </Dialog.Content>
