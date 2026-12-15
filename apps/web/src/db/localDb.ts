@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { ConsentRecord, SyncState } from '../types/establishment';
+import type { ConsentRecord, SyncState, UserRole } from '../types/establishment';
 import type {
   InventoryPrioritizationDraftScores,
   InventoryPrioritizationResult,
@@ -49,6 +49,13 @@ export interface LocalEstablishmentRecord {
   seguridad?: string | null;
   sostenibilidad?: string | null;
   acuerdos?: string | null;
+  /** Local-only capture owner. Never included in API staging payloads. */
+  capturado_por_id?: string;
+  capturado_por_nombre?: string;
+  /** Local-only last editor, used to bind offline retries to the editing session. */
+  ultimo_editor_por_id?: string;
+  ultimo_editor_por_nombre?: string;
+  ultimo_editor_por_rol?: UserRole;
 }
 
 export interface LocalFileBlobRecord {
@@ -74,6 +81,12 @@ export interface LocalSyncQueueRecord {
   next_retry_at: number;
   created_at: string;
   updated_at: string;
+  /** `create` keeps the staged UUID; `update` calls the inventory edit API. */
+  operation?: 'create' | 'update';
+  photo_upload_ids?: string[];
+  photo_delete_ids?: string[];
+  photo_replacements?: Record<string, string>;
+  photo_order_ids?: string[];
 }
 
 export class GeoLocalDatabase extends Dexie {

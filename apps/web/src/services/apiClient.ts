@@ -10,6 +10,9 @@ import type {
   CommitStagedEstablishmentResponse,
   EstablishmentOrInventoryStagingPayload,
   EstablishmentStagingResponse,
+  InventoryMutationResponse,
+  InventoryPhotoUploadResponse,
+  InventoryUpdatePayload,
   StagedPhotoUploadResponse,
 } from '../types/sync';
 
@@ -58,6 +61,31 @@ async function requestJSON<T>(
   }
 
   return (await res.json()) as T;
+}
+
+async function requestNoContent(
+  path: string,
+  options: RequestInit & { token?: string } = {}
+): Promise<void> {
+  const { token, headers, ...rest } = options;
+  const mergedHeaders = new Headers(headers);
+  if (!(rest.body instanceof FormData) && rest.body !== undefined && !mergedHeaders.has('Content-Type')) {
+    mergedHeaders.set('Content-Type', 'application/json');
+  }
+  if (token) mergedHeaders.set('Authorization', `Bearer ${token}`);
+  const res = await fetch(`${API_BASE}${path}`, { ...rest, headers: mergedHeaders });
+  if (res.ok) return;
+
+  let message = `Error HTTP ${res.status}`;
+  let code: string | undefined;
+  try {
+    const errBody = (await res.json()) as { error?: string; code?: string };
+    if (errBody.error) message = errBody.error;
+    if (errBody.code) code = errBody.code;
+  } catch {
+    // ignore non-json error bodies
+  }
+  throw new ApiError(message, res.status, code);
 }
 
 export function resolveApiAssetUrl(pathOrUrl: string | null | undefined, token?: string): string | null {
@@ -177,6 +205,52 @@ export const apiClient = {
       token,
       headers: { 'X-File-SHA256': sha256 },
       body: form,
+    });
+  },
+
+  async updateInventory(
+    id: string,
+    payload: InventoryUpdatePayload,
+    token: string
+  ): Promise<InventoryMutationResponse> {
+    return requestJSON(`/inventory/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async uploadInventoryPhoto(
+    id: string,
+    photoId: string,
+    blob: Blob,
+    sha256: string,
+    token: string,
+    replacePhotoId?: string
+  ): Promise<InventoryPhotoUploadResponse> {
+    const form = new FormData();
+    const ext = blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg';
+    form.append('file', blob, `fotografia-${photoId}.${ext}`);
+    const headers = new Headers({ 'X-File-SHA256': sha256 });
+    if (replacePhotoId) headers.set('X-Replace-Photo-ID', replacePhotoId);
+    return requestJSON<InventoryPhotoUploadResponse>(
+      `/inventory/${encodeURIComponent(id)}/photos/${encodeURIComponent(photoId)}`,
+      { method: 'PUT', token, headers, body: form }
+    );
+  },
+
+  async deleteInventoryPhoto(id: string, photoId: string, token: string): Promise<void> {
+    return requestNoContent(
+      `/inventory/${encodeURIComponent(id)}/photos/${encodeURIComponent(photoId)}`,
+      { method: 'DELETE', token }
+    );
+  },
+
+  async reorderInventoryPhotos(id: string, photoIds: string[], token: string): Promise<void> {
+    return requestNoContent(`/inventory/${encodeURIComponent(id)}/photos/order`, {
+      method: 'PUT',
+      token,
+      body: JSON.stringify({ photo_ids: photoIds }),
     });
   },
 

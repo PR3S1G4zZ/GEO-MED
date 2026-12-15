@@ -3,6 +3,7 @@ import {
   type GeoLocalDatabase,
   type LocalEstablishmentRecord,
   type LocalFileBlobRecord,
+  type LocalSyncQueueRecord,
 } from '../db/localDb';
 import { sha256Hex } from '../data/consentTerms';
 import { apiClient, ApiError } from './apiClient';
@@ -14,13 +15,20 @@ import {
   type InventoryAssessmentDraft,
   type InventoryCaptureDraft,
   type InventoryCaptureSubmission,
+  type InventoryEditSubmission,
+  type InventoryEditorIdentity,
   type InventoryGpsCapture,
   type InventoryPhotoInput,
   type InventoryPhotoManifestItem,
   type InventoryPrioritizationResult,
   type InventoryPrioritizationScores,
 } from '../types/inventory';
-import type { InventoryStagingPayload, LegacyEstablishmentStagingPayload } from '../types/sync';
+import type {
+  InventoryStagingPayload,
+  InventoryUpdatePayload,
+  LegacyEstablishmentStagingPayload,
+} from '../types/sync';
+import { useAppStore } from '../store/useAppStore';
 import {
   calculateInventoryPrioritization,
   inventoryPrioritizationResultsMatch,
@@ -31,6 +39,10 @@ export interface SyncAdapter {
   uploadStagedFile: typeof apiClient.uploadStagedFile;
   uploadStagedGalleryPhoto?: typeof apiClient.uploadStagedGalleryPhoto;
   commitStagedEstablishment: typeof apiClient.commitStagedEstablishment;
+  updateInventory?: typeof apiClient.updateInventory;
+  uploadInventoryPhoto?: typeof apiClient.uploadInventoryPhoto;
+  deleteInventoryPhoto?: typeof apiClient.deleteInventoryPhoto;
+  reorderInventoryPhotos?: typeof apiClient.reorderInventoryPhotos;
 }
 
 const defaultAdapter: SyncAdapter = {
@@ -38,9 +50,19 @@ const defaultAdapter: SyncAdapter = {
   uploadStagedFile: apiClient.uploadStagedFile,
   uploadStagedGalleryPhoto: apiClient.uploadStagedGalleryPhoto,
   commitStagedEstablishment: apiClient.commitStagedEstablishment,
+  updateInventory: apiClient.updateInventory,
+  uploadInventoryPhoto: apiClient.uploadInventoryPhoto,
+  deleteInventoryPhoto: apiClient.deleteInventoryPhoto,
+  reorderInventoryPhotos: apiClient.reorderInventoryPhotos,
 };
 
 let activeSyncPromise: Promise<SyncRunSummary> | null = null;
+
+interface SyncOptions {
+  db?: GeoLocalDatabase;
+  adapter?: SyncAdapter;
+  currentUser?: InventoryEditorIdentity | null;
+}
 
 export interface SyncRunSummary {
   attempted: number;
@@ -208,6 +230,16 @@ export async function saveLocalInventoryCharacterization(
 ): Promise<LocalEstablishmentRecord> {
   validateInventoryCaptureSubmission(submission);
   const now = new Date().toISOString();
+  const existing = await db.establishments.get(submission.id);
+  if (existing && !existing.sector_codigo) {
+    throw new Error('No se puede convertir un registro histórico en ficha de inventario.');
+  }
+  if (existing?.sync_state === 'synced') {
+    throw new Error('La ficha ya está numerada; usa el flujo de edición de inventario.');
+  }
+  if (existing?.capturado_por_id && existing.capturado_por_id !== submission.capturado_por_id) {
+    throw new Error('El borrador pertenece a otra persona y no se puede reasignar.');
+  }
   const cover = submission.fotografias[0]!;
   const coverHash = await hashBlob(cover.blob);
   const gallery = await prepareInventoryGallery(
@@ -241,12 +273,17 @@ export async function saveLocalInventoryCharacterization(
     sync_error: null,
     retry_count: 0,
     next_retry_at: Date.now(),
-    created_at: now,
+    created_at: existing?.created_at ?? now,
     updated_at: now,
     sector_codigo: submission.sector_codigo,
     priorizacion: submission.priorizacion,
     version_formula: INVENTORY_FORMULA_VERSION,
     priorizacion_resultado: localResult,
+    capturado_por_id: submission.capturado_por_id,
+    capturado_por_nombre: submission.capturado_por_nombre.trim(),
+    ultimo_editor_por_id: submission.capturado_por_id,
+    ultimo_editor_por_nombre: submission.capturado_por_nombre.trim(),
+    ultimo_editor_por_rol: currentRoleForUser(submission.capturado_por_id),
     ...optionalInventoryTextFields(submission),
   };
   const files: LocalFileBlobRecord[] = [
@@ -275,31 +312,46 @@ export async function saveLocalInventoryCharacterization(
       attempts: 0,
       last_error: null,
       next_retry_at: Date.now(),
-      created_at: now,
+      created_at: existing?.created_at ?? now,
       updated_at: now,
+      operation: 'create',
     });
   });
   return record;
 }
 
 export async function saveLocalInventoryDraft(
-  draft: InventoryCaptureDraft & { id: string; nombre: string },
+  draft: InventoryCaptureDraft,
   db: GeoLocalDatabase = localDb
 ): Promise<LocalEstablishmentRecord> {
   const now = new Date().toISOString();
-  const existing = await db.establishments.get(draft.id);
-  const gps = normalizeDraftInventoryGps(draft.gps);
-  const localResult = tryCalculatePrioritization(draft.priorizacion);
+  const id = draft.id ?? crypto.randomUUID();
+  if (!UUID_PATTERN.test(id)) throw new Error('El UUID del borrador no es válido.');
+  validateInventoryOwner(draft.capturado_por_id, draft.capturado_por_nombre);
+  const existing = await db.establishments.get(id);
+  if (existing?.sync_state === 'synced') {
+    throw new Error('La ficha ya está numerada; usa el flujo de edición de inventario.');
+  }
+  if (existing?.sector_codigo && existing.capturado_por_id !== draft.capturado_por_id) {
+    throw new Error('El borrador pertenece a otra persona y no se puede reasignar.');
+  }
+  if (existing && !existing.sector_codigo) {
+    throw new Error('No se puede convertir un registro histórico en borrador de inventario.');
+  }
+  const resolved = mergeDefinedDraft(existing, { ...draft, id });
+  const gps = normalizeDraftInventoryGps(resolved.gps);
+  const localResult = tryCalculatePrioritization(resolved.priorizacion ?? null);
   const record: LocalEstablishmentRecord = {
-    id: draft.id,
+    ...(existing ?? {} as LocalEstablishmentRecord),
+    id,
     codigo: 'BORR',
-    tipo: nullableText(draft.tipo),
-    nombre: draft.nombre.trim(),
+    tipo: nullableText(resolved.tipo),
+    nombre: resolved.nombre?.trim() ?? '',
     responsable: null,
-    comuna_codigo: draft.comuna_codigo ?? null,
-    comuna_nombre: draft.comuna_nombre ?? null,
-    barrio_codigo: draft.barrio_codigo ?? null,
-    barrio_nombre: draft.barrio_nombre ?? null,
+    comuna_codigo: resolved.comuna_codigo ?? null,
+    comuna_nombre: resolved.comuna_nombre ?? null,
+    barrio_codigo: resolved.barrio_codigo ?? null,
+    barrio_nombre: resolved.barrio_nombre ?? null,
     latitud: gps?.latitud ?? null,
     longitud: gps?.longitud ?? null,
     precision_gps: gps?.precision_gps ?? null,
@@ -314,30 +366,164 @@ export async function saveLocalInventoryDraft(
     next_retry_at: null,
     created_at: existing?.created_at ?? now,
     updated_at: now,
-    ...(draft.sector_codigo ? { sector_codigo: draft.sector_codigo } : {}),
-    ...(draft.priorizacion ? { priorizacion: draft.priorizacion } : {}),
-    ...(draft.sector_codigo ? { version_formula: draft.version_formula ?? INVENTORY_FORMULA_VERSION } : {}),
-    ...(localResult ? { priorizacion_resultado: localResult } : {}),
-    ...optionalInventoryTextFields(draft),
+    ...(resolved.sector_codigo ? { sector_codigo: resolved.sector_codigo } : {}),
+    ...(resolved.priorizacion ? { priorizacion: resolved.priorizacion } : {}),
+    ...(resolved.sector_codigo ? { version_formula: resolved.version_formula ?? INVENTORY_FORMULA_VERSION } : {}),
+    priorizacion_resultado: localResult ?? null,
+    capturado_por_id: resolved.capturado_por_id,
+    capturado_por_nombre: resolved.capturado_por_nombre.trim(),
+    ultimo_editor_por_id: existing?.ultimo_editor_por_id ?? resolved.capturado_por_id,
+    ultimo_editor_por_nombre:
+      existing?.ultimo_editor_por_nombre ?? resolved.capturado_por_nombre.trim(),
+    ultimo_editor_por_rol: currentRoleForUser(resolved.capturado_por_id),
+    ...optionalInventoryTextFields(resolved),
   };
   const photoFiles =
-    draft.fotografias === undefined
+    resolved.fotografias === undefined
       ? []
-      : await prepareInventoryDraftPhotoFiles(draft.id, draft.fotografias);
+      : await prepareInventoryDraftPhotoFiles(id, resolved.fotografias);
 
   await db.transaction('rw', db.establishments, db.fileBlobs, db.syncQueue, async () => {
     await db.establishments.put(record);
-    if (draft.fotografias !== undefined) {
-      await deleteInventoryPhotoRecords(db, draft.id, true);
+    if (resolved.fotografias !== undefined) {
+      await deleteInventoryPhotoRecords(db, id, true);
       if (photoFiles.length > 0) await db.fileBlobs.bulkPut(photoFiles);
     }
-    await db.syncQueue.delete(draft.id);
+    await db.syncQueue.delete(id);
+  });
+  return record;
+}
+
+export async function saveLocalInventoryEdit(
+  submission: InventoryEditSubmission,
+  db: GeoLocalDatabase = localDb
+): Promise<LocalEstablishmentRecord> {
+  validateInventoryEditSubmission(submission);
+  const existing = await db.establishments.get(submission.id);
+  const priorQueue = await db.syncQueue.get(submission.id);
+  if (existing && existing.sync_state !== 'synced') {
+    throw new Error('Sincroniza o descarta el cambio pendiente antes de volver a editar la ficha.');
+  }
+  if (existing && !existing.sector_codigo) {
+    throw new Error('No se puede editar como inventario un registro histórico.');
+  }
+  if (existing && existing.codigo !== submission.codigo) {
+    throw new Error('El código definitivo de la ficha no se puede cambiar.');
+  }
+  if (existing?.sector_codigo && existing.sector_codigo !== submission.sector_codigo) {
+    throw new Error('El sector de una ficha numerada no se puede cambiar.');
+  }
+  if (existing?.capturado_por_id && existing.capturado_por_id !== submission.capturado_por_id) {
+    throw new Error('La persona que capturó la ficha no se puede cambiar.');
+  }
+  if (
+    existing &&
+    ((existing.ruta ?? null) !== (submission.ruta ?? null) ||
+      (existing.subruta ?? null) !== (submission.subruta ?? null))
+  ) {
+    throw new Error('La ruta y subruta de una ficha numerada no se pueden cambiar.');
+  }
+  const isOwner = submission.editor.id === submission.capturado_por_id;
+  if (!isOwner && submission.editor.rol !== 'administrador') {
+    throw new Error('Solo la persona responsable o una persona administradora puede editar la ficha.');
+  }
+
+  const now = new Date().toISOString();
+  const nextRetryAt = Date.now();
+  const localResult = calculateInventoryPrioritization(submission.priorizacion);
+  const photoFiles: LocalFileBlobRecord[] = [];
+  const photoUploadIds: string[] = [];
+  const photoReplacements: Record<string, string> = {};
+  for (const photo of submission.fotografias) {
+    const sha256 = await hashBlob(photo.blob);
+    const mime_type = photo.blob.type || 'image/jpeg';
+    const index = photo.orden - 1;
+    photoFiles.push({
+      key: index === 0 ? `${submission.id}:fotografia` : `${submission.id}:fotografia:${photo.id}`,
+      establecimiento_id: submission.id,
+      tipo: index === 0 ? 'fotografia' : 'fotografia_galeria',
+      foto_id: photo.id,
+      orden: photo.orden,
+      blob: photo.blob,
+      sha256,
+      mime_type,
+      size: photo.blob.size,
+    });
+    if (photo.isNew || photo.replaces_photo_id) photoUploadIds.push(photo.id);
+    if (photo.replaces_photo_id) photoReplacements[photo.id] = photo.replaces_photo_id;
+  }
+
+  const photoOrderIds = [...submission.fotografias]
+    .sort((left, right) => left.orden - right.orden)
+    .map((photo) => photo.id);
+  const photoDeleteIds = [...new Set(submission.fotografias_eliminadas)].filter(
+    (photoId) => !Object.values(photoReplacements).includes(photoId)
+  );
+  const capturedById = existing?.capturado_por_id ?? submission.capturado_por_id;
+  const capturedByName = existing?.capturado_por_nombre ?? submission.capturado_por_nombre.trim();
+  const record: LocalEstablishmentRecord = {
+    ...(existing ?? {} as LocalEstablishmentRecord),
+    id: submission.id,
+    codigo: submission.codigo,
+    tipo: submission.tipo.trim(),
+    nombre: submission.nombre.trim(),
+    responsable: existing?.responsable ?? null,
+    comuna_codigo: submission.comuna_codigo,
+    comuna_nombre: submission.comuna_nombre ?? existing?.comuna_nombre ?? null,
+    barrio_codigo: submission.barrio_codigo ?? null,
+    barrio_nombre: submission.barrio_nombre ?? null,
+    latitud: submission.gps.latitud,
+    longitud: submission.gps.longitud,
+    precision_gps: submission.gps.precision_gps,
+    gps: submission.gps,
+    fecha_captura: submission.gps.fecha_captura,
+    fecha_sincronizacion: existing?.fecha_sincronizacion ?? null,
+    estado: existing?.estado ?? 'activo',
+    sync_state: 'pending',
+    consentimiento: existing?.consentimiento ?? null,
+    sync_error: null,
+    retry_count: 0,
+    next_retry_at: nextRetryAt,
+    created_at: existing?.created_at ?? now,
+    updated_at: now,
+    sector_codigo: existing?.sector_codigo ?? submission.sector_codigo,
+    priorizacion: submission.priorizacion,
+    version_formula: INVENTORY_FORMULA_VERSION,
+    priorizacion_resultado: localResult,
+    capturado_por_id: capturedById,
+    capturado_por_nombre: capturedByName,
+    ultimo_editor_por_id: submission.editor.id,
+    ultimo_editor_por_nombre: submission.editor.nombre.trim(),
+    ultimo_editor_por_rol: submission.editor.rol,
+    ...optionalInventoryTextFields(submission),
+  };
+
+  await db.transaction('rw', db.establishments, db.fileBlobs, db.syncQueue, async () => {
+    await db.establishments.put(record);
+    await deleteInventoryPhotoRecords(db, submission.id, true);
+    await db.fileBlobs.bulkPut(photoFiles);
+    await db.syncQueue.put({
+      id: submission.id,
+      establecimiento_id: submission.id,
+      status: 'pending',
+      attempts: 0,
+      last_error: null,
+      next_retry_at: nextRetryAt,
+      created_at: priorQueue?.created_at ?? now,
+      updated_at: now,
+      operation: 'update',
+      photo_upload_ids: photoUploadIds,
+      photo_delete_ids: photoDeleteIds,
+      photo_replacements: photoReplacements,
+      photo_order_ids: photoOrderIds,
+    });
   });
   return record;
 }
 
 function validateInventoryCaptureSubmission(submission: InventoryCaptureSubmission): void {
   if (!UUID_PATTERN.test(submission.id)) throw new Error('El UUID de la ficha no es válido.');
+  validateInventoryOwner(submission.capturado_por_id, submission.capturado_por_nombre);
   if (!submission.tipo.trim()) throw new Error('Selecciona el tipo de elemento inventariado.');
   if (submission.nombre.trim().length < 2 || submission.nombre.trim().length > 255) {
     throw new Error('El nombre debe tener entre 2 y 255 caracteres.');
@@ -354,6 +540,52 @@ function validateInventoryCaptureSubmission(submission: InventoryCaptureSubmissi
   }
   calculateInventoryPrioritization(submission.priorizacion);
   validateInventoryPhotoInputs(submission.fotografias, true);
+}
+
+function validateInventoryEditSubmission(submission: InventoryEditSubmission): void {
+  validateInventoryCaptureSubmission(submission);
+  if (!submission.codigo.trim() || ['PEND', 'BORR'].includes(submission.codigo)) {
+    throw new Error('Solo se puede editar una ficha con código definitivo.');
+  }
+  validateInventoryOwner(submission.editor.id, submission.editor.nombre);
+  const deleted = new Set<string>();
+  for (const photoId of submission.fotografias_eliminadas) {
+    if (!UUID_PATTERN.test(photoId) || deleted.has(photoId)) {
+      throw new Error('La lista de fotografías eliminadas contiene UUID inválidos o repetidos.');
+    }
+    deleted.add(photoId);
+  }
+  for (const photo of submission.fotografias) {
+    if (photo.replaces_photo_id) {
+      if (!UUID_PATTERN.test(photo.replaces_photo_id) || photo.replaces_photo_id === photo.id) {
+        throw new Error('La foto reemplazada debe tener un UUID distinto y válido.');
+      }
+      if (deleted.has(photo.replaces_photo_id)) {
+        throw new Error('Una foto no puede reemplazarse y eliminarse en el mismo cambio.');
+      }
+    }
+  }
+}
+
+function validateInventoryOwner(id: string, name: string): void {
+  if (!UUID_PATTERN.test(id) || !name.trim()) {
+    throw new Error('La ficha debe conservar el ID y el nombre de la persona que la capturó.');
+  }
+}
+
+function mergeDefinedDraft(
+  existing: LocalEstablishmentRecord | undefined,
+  draft: InventoryCaptureDraft
+): InventoryCaptureDraft {
+  const supplied = Object.fromEntries(
+    Object.entries(draft).filter(([, value]) => value !== undefined)
+  );
+  return { ...(existing ?? {}), ...supplied } as InventoryCaptureDraft;
+}
+
+function currentRoleForUser(userId: string): 'recolector' | 'administrador' {
+  const currentUser = resolveCurrentUser(undefined);
+  return currentUser?.id === userId ? currentUser.rol : 'recolector';
 }
 
 function optionalInventoryTextFields(
@@ -498,6 +730,9 @@ function normalizeDraftCoordinates(
     typeof latitud !== 'number' ||
     typeof longitud !== 'number' ||
     typeof precision_gps !== 'number' ||
+    !Number.isFinite(latitud) ||
+    !Number.isFinite(longitud) ||
+    !Number.isFinite(precision_gps) ||
     precision_gps <= 0 ||
     latitud < -90 || latitud > 90 ||
     longitud < -180 || longitud > 180 ||
@@ -727,10 +962,68 @@ export function computeBackoffMs(attempts: number): number {
   return Math.min(300_000, 3000 * Math.pow(2, Math.max(0, attempts)));
 }
 
+function resolveCurrentUser(
+  override: InventoryEditorIdentity | null | undefined
+): InventoryEditorIdentity | null {
+  if (override !== undefined) return override;
+  return useAppStore.getState().authSession?.user ?? null;
+}
+
+function inventorySyncAllowed(
+  record: LocalEstablishmentRecord,
+  operation: 'create' | 'update',
+  currentUser: InventoryEditorIdentity | null
+): boolean {
+  if (!currentUser?.id) return false;
+  const expectedUserId =
+    operation === 'update' ? record.ultimo_editor_por_id : record.capturado_por_id;
+  return Boolean(expectedUserId && expectedUserId === currentUser.id);
+}
+
+async function markOwnershipBlocked(
+  db: GeoLocalDatabase,
+  record: LocalEstablishmentRecord,
+  queue: LocalSyncQueueRecord | undefined,
+  currentUser: InventoryEditorIdentity | null,
+  operation: 'create' | 'update'
+): Promise<void> {
+  const expectedName =
+    operation === 'update'
+      ? record.ultimo_editor_por_nombre
+      : record.capturado_por_nombre;
+  const message = currentUser
+    ? `Esta ${operation === 'update' ? 'edición' : 'captura'} pertenece a ${expectedName || 'otra sesión'}. Inicia sesión con la cuenta que la guardó para sincronizarla.`
+    : 'Inicia sesión con la cuenta que creó o editó esta ficha para sincronizarla.';
+  if (record.sync_state === 'failed' && record.sync_error === message) return;
+
+  const now = new Date().toISOString();
+  const retryAt = Date.now();
+  await db.transaction('rw', db.establishments, db.syncQueue, async () => {
+    await db.establishments.update(record.id, {
+      sync_state: 'failed',
+      sync_error: message,
+      next_retry_at: retryAt,
+      updated_at: now,
+    });
+    await db.syncQueue.put({
+      ...(queue ?? {}),
+      id: record.id,
+      establecimiento_id: record.id,
+      status: 'failed',
+      attempts: queue?.attempts ?? record.retry_count,
+      last_error: message,
+      next_retry_at: retryAt,
+      created_at: queue?.created_at ?? record.created_at,
+      updated_at: now,
+      operation,
+    });
+  });
+}
+
 export async function syncOneRecord(
   establecimientoId: string,
   token: string,
-  options: { db?: GeoLocalDatabase; adapter?: SyncAdapter } = {}
+  options: SyncOptions = {}
 ): Promise<boolean> {
   const db = options.db ?? localDb;
   const adapter = options.adapter ?? defaultAdapter;
@@ -741,6 +1034,16 @@ export async function syncOneRecord(
   }
 
   if (est.sector_codigo) {
+    const currentUser = resolveCurrentUser(options.currentUser);
+    const queue = await db.syncQueue.get(est.id);
+    const operation = queue?.operation ?? 'create';
+    if (!inventorySyncAllowed(est, operation, currentUser)) {
+      await markOwnershipBlocked(db, est, queue, currentUser, operation);
+      return false;
+    }
+    if (operation === 'update') {
+      return syncInventoryEditRecord(est, token, db, adapter);
+    }
     return syncInventoryRecord(est, token, db, adapter);
   }
 
@@ -829,6 +1132,9 @@ export async function syncOneRecord(
     }
 
     const commitRes = await adapter.commitStagedEstablishment(est.id, token);
+    if (commitRes.establishment.id !== est.id) {
+      throw new Error('El servidor confirmó una ficha con un UUID distinto al local.');
+    }
     await markSynced(db, est.id, commitRes.establishment.codigo);
     return true;
   } catch (err) {
@@ -880,11 +1186,14 @@ async function syncInventoryRecord(
     const stagingRes = await adapter.upsertStaging(establishment.id, payload, token);
 
     if (stagingRes.already_synced) {
-      if (!stagingRes.codigo) {
+      if (!stagingRes.codigo || ['PEND', 'BORR'].includes(stagingRes.codigo)) {
         throw new Error('El servidor marcó la ficha como sincronizada sin devolver su código definitivo.');
       }
       if (!stagingRes.priorizacion_resultado) {
         throw new Error('El servidor no devolvió el resultado autoritativo de priorización v1.');
+      }
+      if (!inventoryPrioritizationResultsMatch(inventory.localResult, stagingRes.priorizacion_resultado)) {
+        throw new Error('La priorización local no coincide con la ficha que el servidor marcó como sincronizada.');
       }
       await markSynced(
         db,
@@ -926,17 +1235,30 @@ async function syncInventoryRecord(
         photo.sha256,
         token
       );
-      if (uploadRes.checksum.toLowerCase() !== photo.sha256.toLowerCase()) {
-        throw new Error(`El servidor confirmó un checksum distinto para la foto ${photoId}.`);
+      if (
+        uploadRes.id !== photoId ||
+        uploadRes.checksum.toLowerCase() !== photo.sha256.toLowerCase()
+      ) {
+        throw new Error(`El servidor confirmó una identidad o checksum distinto para la foto ${photoId}.`);
       }
     }
 
     const commitRes = await adapter.commitStagedEstablishment(establishment.id, token);
+    if (commitRes.establishment.id !== establishment.id) {
+      throw new Error('El servidor confirmó una ficha con un UUID distinto al local.');
+    }
+    if (!commitRes.establishment.codigo || ['PEND', 'BORR'].includes(commitRes.establishment.codigo)) {
+      throw new Error('El commit no devolvió un código definitivo para la ficha.');
+    }
+    const committedResult = commitRes.establishment.priorizacion ?? authoritativeResult;
+    if (!inventoryPrioritizationResultsMatch(inventory.localResult, committedResult)) {
+      throw new Error('La priorización del commit no coincide con la fórmula local v1.');
+    }
     await markSynced(
       db,
       establishment.id,
       commitRes.establishment.codigo,
-      commitRes.establishment.priorizacion ?? authoritativeResult
+      committedResult
     );
     return true;
   } catch (err) {
@@ -949,6 +1271,135 @@ async function syncInventoryRecord(
     await markFailed(db, establishment, message);
     return false;
   }
+}
+
+async function syncInventoryEditRecord(
+  establishment: LocalEstablishmentRecord,
+  token: string,
+  db: GeoLocalDatabase,
+  adapter: SyncAdapter
+): Promise<boolean> {
+  const nowIso = new Date().toISOString();
+  await db.establishments.update(establishment.id, {
+    sync_state: 'syncing',
+    sync_error: null,
+    updated_at: nowIso,
+  });
+  await db.syncQueue.update(establishment.id, {
+    status: 'syncing',
+    last_error: null,
+    updated_at: nowIso,
+  });
+
+  try {
+    const queue = await db.syncQueue.get(establishment.id);
+    if (!queue || queue.operation !== 'update') {
+      throw new Error('Falta el detalle local de la edición pendiente.');
+    }
+    if (!adapter.updateInventory || !adapter.uploadInventoryPhoto || !adapter.reorderInventoryPhotos) {
+      throw new Error('El adaptador no permite sincronizar la edición de inventario.');
+    }
+
+    const inventory = await loadInventoryStagingData(db, establishment);
+    const response = await adapter.updateInventory(
+      establishment.id,
+      inventoryUpdatePayload(establishment),
+      token
+    );
+    if (response.establishment.id !== establishment.id || response.establishment.codigo !== establishment.codigo) {
+      throw new Error('El servidor devolvió una ficha distinta o cambió su código definitivo.');
+    }
+
+    for (const photoId of queue.photo_upload_ids ?? []) {
+      const photo = inventory.photosById.get(photoId);
+      if (!photo) throw new Error(`Falta localmente la foto pendiente de subir (${photoId}).`);
+      const upload = await adapter.uploadInventoryPhoto(
+        establishment.id,
+        photoId,
+        photo.blob,
+        photo.sha256,
+        token,
+        queue.photo_replacements?.[photoId]
+      );
+      if (upload.id !== photoId || upload.checksum.toLowerCase() !== photo.sha256.toLowerCase()) {
+        throw new Error(`El servidor confirmó una identidad o checksum distinto para la foto ${photoId}.`);
+      }
+    }
+
+    if (!adapter.deleteInventoryPhoto && (queue.photo_delete_ids?.length ?? 0) > 0) {
+      throw new Error('El adaptador no permite eliminar fotos de la ficha.');
+    }
+    for (const photoId of queue.photo_delete_ids ?? []) {
+      try {
+        await adapter.deleteInventoryPhoto!(establishment.id, photoId, token);
+      } catch (error) {
+        // A lost response after a successful DELETE is safe to retry: absence is the target state.
+        if (!(error instanceof ApiError) || error.status !== 404) throw error;
+      }
+    }
+
+    if (!adapter.reorderInventoryPhotos) {
+      throw new Error('El adaptador no permite ordenar fotos de la ficha.');
+    }
+    await adapter.reorderInventoryPhotos(
+      establishment.id,
+      queue.photo_order_ids ?? inventory.manifest.map((photo) => photo.id),
+      token
+    );
+    await markSynced(
+      db,
+      establishment.id,
+      response.establishment.codigo,
+      inventory.localResult
+    );
+    return true;
+  } catch (err) {
+    const message =
+      err instanceof ApiError
+        ? `${err.message}${err.code ? ` (${err.code})` : ''}`
+        : err instanceof Error
+          ? err.message
+          : 'Error de red durante la sincronización de la edición.';
+    await markFailed(db, establishment, message);
+    return false;
+  }
+}
+
+function inventoryUpdatePayload(record: LocalEstablishmentRecord): InventoryUpdatePayload {
+  const scores = record.priorizacion;
+  if (
+    !record.tipo?.trim() ||
+    !record.nombre.trim() ||
+    !record.comuna_codigo ||
+    !record.gps ||
+    !isValidInventoryGps(record.gps) ||
+    !scores ||
+    !isCompletePrioritization(scores)
+  ) {
+    throw new Error('La edición no contiene los campos y datos GPS requeridos.');
+  }
+  return {
+    tipo: record.tipo,
+    nombre: record.nombre,
+    comuna_codigo: record.comuna_codigo,
+    barrio_codigo: record.barrio_codigo,
+    gps: record.gps,
+    priorizacion: scores,
+    ruta: record.ruta,
+    subruta: record.subruta,
+    descripcion: record.descripcion,
+    categoria: record.categoria,
+    direccion: record.direccion,
+    barrio_vereda_texto: record.barrio_vereda_texto,
+    contacto_privado: record.contacto_privado,
+    rnt: record.rnt,
+    operacion: record.operacion,
+    servicios: record.servicios,
+    accesibilidad: record.accesibilidad,
+    seguridad: record.seguridad,
+    sostenibilidad: record.sostenibilidad,
+    acuerdos: record.acuerdos,
+  };
 }
 
 async function markSynced(
@@ -972,6 +1423,10 @@ async function markSynced(
       status: 'synced',
       last_error: null,
       updated_at: nowIso,
+      photo_upload_ids: [],
+      photo_delete_ids: [],
+      photo_replacements: {},
+      photo_order_ids: [],
     });
   });
 }
@@ -1004,7 +1459,7 @@ async function markFailed(
 
 export async function runPendingSyncQueue(
   token: string | null | undefined,
-  options: { forceAll?: boolean; db?: GeoLocalDatabase; adapter?: SyncAdapter } = {}
+  options: SyncOptions & { forceAll?: boolean } = {}
 ): Promise<SyncRunSummary> {
   if (activeSyncPromise) {
     return activeSyncPromise;
@@ -1014,7 +1469,7 @@ export async function runPendingSyncQueue(
   const exec = async (): Promise<SyncRunSummary> => {
     const candidates = await db.establishments
       .where('sync_state')
-      .anyOf(['pending', 'failed'])
+      .anyOf(['pending', 'failed', 'syncing'])
       .toArray();
 
     if (candidates.length === 0) {
@@ -1067,6 +1522,8 @@ export async function loadLocalEstablishmentsForMap(
       r.sync_state === 'draft' ||
       r.latitud === null ||
       r.longitud === null ||
+      !Number.isFinite(r.latitud) ||
+      !Number.isFinite(r.longitud) ||
       r.precision_gps === null ||
       r.fecha_captura === null ||
       r.comuna_codigo === null ||

@@ -56,6 +56,16 @@ describe('GeoLocalDatabase schema migration', () => {
       mime_type: 'image/jpeg',
       size: 3,
     });
+    await legacy.table('syncQueue').put({
+      id,
+      establecimiento_id: id,
+      status: 'pending',
+      attempts: 2,
+      last_error: 'red interrumpida',
+      next_retry_at: Date.now() + 1000,
+      created_at: '2026-12-12T10:00:00.000Z',
+      updated_at: '2026-12-12T10:01:00.000Z',
+    });
     await legacy.close();
 
     try {
@@ -68,6 +78,12 @@ describe('GeoLocalDatabase schema migration', () => {
         establecimiento_id: id,
         tipo: 'fotografia',
         sha256: 'legacy-hash',
+      });
+      expect(await upgraded.syncQueue.get(id)).toMatchObject({
+        establecimiento_id: id,
+        status: 'pending',
+        attempts: 2,
+        last_error: 'red interrumpida',
       });
 
       await upgraded.fileBlobs.put({

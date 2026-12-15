@@ -80,6 +80,46 @@ export interface StagedPhotoUploadResponse {
   checksum: string;
 }
 
+/** Mutable inventory fields supported by the authenticated PATCH endpoint. */
+export interface InventoryUpdatePayload {
+  tipo?: string | null;
+  nombre?: string | null;
+  comuna_codigo?: string | null;
+  barrio_codigo?: string | null;
+  gps?: InventoryGpsCapture;
+  priorizacion?: InventoryPrioritizationScores;
+  ruta?: string | null;
+  subruta?: string | null;
+  descripcion?: string | null;
+  categoria?: string | null;
+  direccion?: string | null;
+  barrio_vereda_texto?: string | null;
+  contacto_privado?: string | null;
+  rnt?: string | null;
+  operacion?: string | null;
+  servicios?: string | null;
+  accesibilidad?: string | null;
+  seguridad?: string | null;
+  sostenibilidad?: string | null;
+  acuerdos?: string | null;
+}
+
+export interface InventoryMutationResponse {
+  establishment: {
+    id: string;
+    codigo: string;
+    priorizacion?: InventoryPrioritizationResult;
+  };
+}
+
+export interface InventoryPhotoUploadResponse {
+  id: string;
+  checksum: string;
+  mime_type?: string;
+  tamano?: number;
+  orden?: number;
+}
+
 export interface CommitStagedEstablishmentResponse {
   establishment: PublicEstablishment & {
     fotografias?: InventoryPhotoMetadata[];
