@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getInventoryMapCoordinates } from './CartographicMap';
+import { createInventoryMarker, getInventoryMapCoordinates } from './CartographicMap';
 import type { InventoryViewerItem } from '../inventory/InventoryExplorer';
 
 const baseRecord: InventoryViewerItem = {
@@ -10,6 +10,24 @@ const baseRecord: InventoryViewerItem = {
 };
 
 describe('inventory map pins', () => {
+  it('creates a visible, anchored hit target for pointer and keyboard interaction', () => {
+    const marker = createInventoryMarker(baseRecord, [6.234567, -75.56789], false);
+    const markerElement = marker.options.icon!.createIcon();
+    const hitTarget = markerElement.querySelector<HTMLElement>('[data-inventory-marker-id]');
+
+    expect(marker.options.keyboard).toBe(true);
+    expect(marker.options.title).toBe('Ficha de inventario · Casa cultural de prueba');
+    expect(marker.options.alt).toBe('Ficha de inventario: Casa cultural de prueba');
+    expect(markerElement.style.width).toBe('180px');
+    expect(markerElement.style.height).toBe('64px');
+    expect(markerElement.style.marginLeft).toBe('-90px');
+    expect(markerElement.style.marginTop).toBe('-64px');
+    expect(hitTarget?.style.width).toBe('180px');
+    expect(hitTarget?.style.height).toBe('64px');
+    expect(hitTarget?.style.pointerEvents).toBe('auto');
+    expect(hitTarget?.getAttribute('data-inventory-marker-id')).toBe(baseRecord.id);
+  });
+
   it('uses only a valid captured GPS fix and never invents a point', () => {
     expect(getInventoryMapCoordinates(baseRecord)).toBeNull();
     expect(getInventoryMapCoordinates({ ...baseRecord, gps: {

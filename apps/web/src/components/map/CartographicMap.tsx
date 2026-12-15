@@ -191,12 +191,16 @@ function createClusterNode(count: number): HTMLElement {
   return el;
 }
 
+const INVENTORY_MARKER_ICON_SIZE: [number, number] = [180, 64];
+const INVENTORY_MARKER_ICON_ANCHOR: [number, number] = [90, 64];
+
 function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: boolean): HTMLElement {
   const root = document.createElement('div');
   root.setAttribute('data-inventory-marker-id', record.id);
   root.style.cssText = `
-    display: flex; flex-direction: column; align-items: center; gap: 4px;
-    transform: translate(-50%, -100%); cursor: pointer; pointer-events: auto;
+    display: flex; width: 180px; height: 64px; box-sizing: border-box;
+    flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px;
+    cursor: pointer; pointer-events: auto;
   `;
 
   const pin = document.createElement('span');
@@ -206,11 +210,9 @@ function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: bool
     box-shadow: 0 3px 10px rgba(30, 20, 50, 0.30); color: #FFFFFF; font-size: 12px; font-weight: 700;
   `;
   pin.textContent = 'F';
-  root.appendChild(pin);
-
   const label = document.createElement('span');
   label.style.cssText = `
-    max-width: min(172px, 38vw); padding: 4px 8px; border-radius: 9999px;
+    box-sizing: border-box; max-width: min(172px, 38vw); padding: 4px 8px; border-radius: 9999px;
     background: ${isSelected ? '#004884' : 'rgba(255, 255, 255, 0.96)'};
     color: ${isSelected ? '#FFFFFF' : '#10202F'};
     border: 1px solid ${isSelected ? '#003666' : 'rgba(107, 63, 160, 0.35)'};
@@ -219,7 +221,31 @@ function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: bool
   `;
   label.textContent = record.nombre;
   root.appendChild(label);
+  root.appendChild(pin);
   return root;
+}
+
+export function createInventoryMarkerIcon(record: InventoryViewerItem, isSelected: boolean) {
+  return L.divIcon({
+    html: createInventoryMarkerNode(record, isSelected),
+    className: 'geo-inventory-divicon',
+    iconSize: INVENTORY_MARKER_ICON_SIZE,
+    iconAnchor: INVENTORY_MARKER_ICON_ANCHOR,
+  });
+}
+
+export function createInventoryMarker(
+  record: InventoryViewerItem,
+  coordinates: [number, number],
+  isSelected: boolean,
+) {
+  return L.marker(coordinates, {
+    icon: createInventoryMarkerIcon(record, isSelected),
+    keyboard: true,
+    title: `Ficha de inventario · ${record.nombre}`,
+    alt: `Ficha de inventario: ${record.nombre}`,
+    zIndexOffset: isSelected ? 1200 : 300,
+  });
 }
 
 export function getInventoryMapCoordinates(record: InventoryViewerItem): [number, number] | null {
@@ -499,19 +525,7 @@ export function CartographicMap({
       const coordinates = getInventoryMapCoordinates(record);
       if (!coordinates) continue;
       const isSelected = record.id === selectedId;
-      const icon = L.divIcon({
-        html: createInventoryMarkerNode(record, isSelected),
-        className: 'geo-inventory-divicon',
-        iconSize: [0, 0],
-        iconAnchor: [0, 0],
-      });
-      const marker = L.marker(coordinates, {
-        icon,
-        keyboard: true,
-        title: `Ficha de inventario · ${record.nombre}`,
-        alt: `Ficha de inventario: ${record.nombre}`,
-        zIndexOffset: isSelected ? 1200 : 300,
-      });
+      const marker = createInventoryMarker(record, coordinates, isSelected);
       marker.on('click', () => {
         selectEstablishment(record.id, {
           lat: coordinates[0],
