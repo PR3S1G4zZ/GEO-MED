@@ -83,7 +83,7 @@ func TestPostgresConcurrentConsecutiveAndSpatialQueries(t *testing.T) {
 					FirmaSHA256:      hash,
 				},
 			}
-			if _, err := repo.UpsertSyncStaging(ctx, payload, nil); err != nil {
+			if _, err := repo.UpsertSyncStaging(ctx, payload, nil, false); err != nil {
 				t.Errorf("staging %d failed: %v", idx, err)
 				return
 			}
@@ -94,12 +94,12 @@ func TestPostgresConcurrentConsecutiveAndSpatialQueries(t *testing.T) {
 					MimeType:   "image/jpeg",
 					Tamano:     100,
 					Checksum:   hash,
-				}); err != nil {
+				}, nil, false); err != nil {
 					t.Errorf("file %s failed: %v", tipo, err)
 					return
 				}
 			}
-			est, _, err := repo.CommitStagedEstablishment(ctx, estID, nil)
+			est, _, err := repo.CommitStagedEstablishment(ctx, estID, nil, false)
 			if err != nil {
 				t.Errorf("commit %d failed: %v", idx, err)
 				return

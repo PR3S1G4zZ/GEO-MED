@@ -51,7 +51,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   deps.Config.CORSAllowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-File-SHA256"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-File-SHA256", "X-Replace-Photo-ID"},
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))
@@ -109,10 +109,23 @@ func NewRouter(deps RouterDeps) http.Handler {
 				"/sync/establishments/{id}/files/{tipo}",
 				handleUploadStagedFile(deps.Sync, deps.Config.MaxUploadBytes),
 			)
+			authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador)).Put(
+				"/sync/establishments/{id}/files/fotografias/{photoId}",
+				handleUploadStagedInventoryPhoto(deps.Sync, deps.Config.MaxUploadBytes),
+			)
 			authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador)).Post(
 				"/sync/establishments/{id}/commit",
 				handleCommitStaging(deps.Sync),
 			)
+
+			// Owners and administrators can inspect and maintain committed inventory.
+			inventoryGroup := authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador))
+			inventoryGroup.Get("/inventory/{id}", handleInventoryDetail(deps.Establishments))
+			inventoryGroup.Patch("/inventory/{id}", handleInventoryPatch(deps.Establishments))
+			inventoryGroup.Put("/inventory/{id}/photos/order", handleInventoryPhotoReorder(deps.Establishments))
+			inventoryGroup.Put("/inventory/{id}/photos/{photoId}", handleUploadInventoryPhoto(deps.Sync, deps.Config.MaxUploadBytes))
+			inventoryGroup.Delete("/inventory/{id}/photos/{photoId}", handleDeleteInventoryPhoto(deps.Establishments))
+			inventoryGroup.Get("/inventory/{id}/photos/{photoId}", handleGetInventoryPhoto(deps.Repo, deps.Storage))
 
 			// Strict Administrator-only routes
 			authGroup.Route("/admin", func(adminGroup chi.Router) {
@@ -120,6 +133,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 				adminGroup.Get("/metrics", handleAdminMetrics(deps.Admin))
 				adminGroup.Get("/establishments", handleAdminList(deps.Establishments))
 				adminGroup.Get("/establishments/{id}", handleAdminDetail(deps.Establishments))
+				adminGroup.Get("/establishments/{id}/photos/{photoId}", handleAdminGetInventoryPhoto(deps.Repo, deps.Storage))
 				adminGroup.Patch("/establishments/{id}", handleAdminPatch(deps.Establishments))
 				adminGroup.Get("/arcgis/jobs", handleAdminListJobs(deps.Admin))
 				adminGroup.Post("/arcgis/jobs/{jobId}/retry", handleAdminRetryJob(deps.Admin))
@@ -238,7 +252,7 @@ func handleUpsertStaging(syncSvc *application.SyncService) http.HandlerFunc {
 		if claims != nil {
 			actorID = &claims.UserID
 		}
-		res, err := syncSvc.UpsertStaging(r.Context(), payload, actorID)
+		res, err := syncSvc.UpsertStaging(r.Context(), payload, actorID, claims.Rol)
 		if err != nil {
 			mapDomainError(w, err)
 			return
@@ -269,12 +283,64 @@ func handleUploadStagedFile(syncSvc *application.SyncService, maxBytes int64) ht
 		}
 		defer file.Close()
 
-		info, err := syncSvc.UploadStagedFile(r.Context(), id, tipo, expectedSHA, file)
+		claims := ClaimsFromContext(r.Context())
+		var actorID *uuid.UUID
+		if claims != nil {
+			actorID = &claims.UserID
+		}
+		info, err := syncSvc.UploadStagedFile(r.Context(), id, tipo, expectedSHA, actorID, claims.Rol, file)
 		if err != nil {
 			mapDomainError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, info)
+	}
+}
+
+func handleUploadStagedInventoryPhoto(syncSvc *application.SyncService, maxBytes int64) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		establishmentID, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador UUID inválido")
+			return
+		}
+		photoID, err := uuid.Parse(chi.URLParam(r, "photoId"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador de fotografía inválido")
+			return
+		}
+		expectedSHA := strings.TrimSpace(r.Header.Get("X-File-SHA256"))
+		if expectedSHA == "" {
+			writeError(w, http.StatusBadRequest, "CHECKSUM_REQUIRED", "X-File-SHA256 obligatorio")
+			return
+		}
+
+		r.Body = http.MaxBytesReader(w, r.Body, maxBytes+1024*1024)
+		if err := r.ParseMultipartForm(maxBytes + 512*1024); err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_MULTIPART", "Archivo demasiado grande o formulario inválido")
+			return
+		}
+		file, _, err := r.FormFile("file")
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "FILE_REQUIRED", "Campo 'file' obligatorio")
+			return
+		}
+		defer file.Close()
+
+		claims := ClaimsFromContext(r.Context())
+		var actorID *uuid.UUID
+		if claims != nil {
+			actorID = &claims.UserID
+		}
+		info, err := syncSvc.UploadStagedInventoryPhoto(r.Context(), establishmentID, photoID, expectedSHA, actorID, claims.Rol, file)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"tipo": info.Tipo, "id": info.ID, "mime_type": info.MimeType,
+			"tamano": info.Tamano, "checksum": info.Checksum,
+		})
 	}
 }
 
@@ -290,7 +356,7 @@ func handleCommitStaging(syncSvc *application.SyncService) http.HandlerFunc {
 		if claims != nil {
 			actorID = &claims.UserID
 		}
-		est, idempotent, err := syncSvc.Commit(r.Context(), id, actorID)
+		est, idempotent, err := syncSvc.Commit(r.Context(), id, actorID, claims.Rol)
 		if err != nil {
 			mapDomainError(w, err)
 			return
@@ -303,6 +369,178 @@ func handleCommitStaging(syncSvc *application.SyncService) http.HandlerFunc {
 			"establishment": est,
 			"idempotent":    idempotent,
 		})
+	}
+}
+
+func handleInventoryDetail(svc *application.EstablishmentService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador UUID inválido")
+			return
+		}
+		claims := ClaimsFromContext(r.Context())
+		item, err := svc.GetInventoryByID(r.Context(), id, &claims.UserID, claims.Rol)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"establishment": item})
+	}
+}
+
+func handleInventoryPatch(svc *application.EstablishmentService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador UUID inválido")
+			return
+		}
+		var patch domain.InventoryUpdate
+		decoder := json.NewDecoder(io.LimitReader(r.Body, 64*1024))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&patch); err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_JSON", "Payload de edición inválido")
+			return
+		}
+		claims := ClaimsFromContext(r.Context())
+		item, err := svc.UpdateInventory(r.Context(), id, patch, &claims.UserID, claims.Rol)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"establishment": item})
+	}
+}
+
+func handleUploadInventoryPhoto(syncSvc *application.SyncService, maxBytes int64) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador UUID inválido")
+			return
+		}
+		photoID, err := uuid.Parse(chi.URLParam(r, "photoId"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador de fotografía inválido")
+			return
+		}
+		expectedSHA := strings.TrimSpace(r.Header.Get("X-File-SHA256"))
+		if expectedSHA == "" {
+			writeError(w, http.StatusBadRequest, "CHECKSUM_REQUIRED", "X-File-SHA256 obligatorio")
+			return
+		}
+		var replacePhotoID *uuid.UUID
+		if raw := strings.TrimSpace(r.Header.Get("X-Replace-Photo-ID")); raw != "" {
+			parsed, err := uuid.Parse(raw)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador de fotografía a reemplazar inválido")
+				return
+			}
+			replacePhotoID = &parsed
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBytes+1024*1024)
+		if err := r.ParseMultipartForm(maxBytes + 512*1024); err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_MULTIPART", "Archivo demasiado grande o formulario inválido")
+			return
+		}
+		file, _, err := r.FormFile("file")
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "FILE_REQUIRED", "Campo 'file' obligatorio")
+			return
+		}
+		defer file.Close()
+		claims := ClaimsFromContext(r.Context())
+		photo, err := syncSvc.UploadInventoryPhoto(r.Context(), id, photoID, replacePhotoID, expectedSHA, &claims.UserID, claims.Rol, file)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, photo)
+	}
+}
+
+func handleDeleteInventoryPhoto(svc *application.EstablishmentService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador UUID inválido")
+			return
+		}
+		photoID, err := uuid.Parse(chi.URLParam(r, "photoId"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador de fotografía inválido")
+			return
+		}
+		claims := ClaimsFromContext(r.Context())
+		if err := svc.DeleteInventoryPhoto(r.Context(), id, photoID, &claims.UserID, claims.Rol); err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func handleInventoryPhotoReorder(svc *application.EstablishmentService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador UUID inválido")
+			return
+		}
+		var payload struct {
+			PhotoIDs []uuid.UUID `json:"photo_ids"`
+		}
+		decoder := json.NewDecoder(io.LimitReader(r.Body, 16*1024))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&payload); err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_JSON", "Orden de fotografías inválido")
+			return
+		}
+		claims := ClaimsFromContext(r.Context())
+		photos, err := svc.ReorderInventoryPhotos(r.Context(), id, payload.PhotoIDs, &claims.UserID, claims.Rol)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"fotografias": photos})
+	}
+}
+
+func handleGetInventoryPhoto(repo domain.GeospatialRepository, store domain.FileStorage) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador UUID inválido")
+			return
+		}
+		photoID, err := uuid.Parse(chi.URLParam(r, "photoId"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador de fotografía inválido")
+			return
+		}
+		claims := ClaimsFromContext(r.Context())
+		if err := repo.CanManageEstablishment(r.Context(), id, &claims.UserID, claims.Rol == domain.RoleAdministrador); err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		photo, err := repo.GetInventoryPhoto(r.Context(), id, photoID)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		reader, err := store.Open(r.Context(), photo.StorageKey)
+		if err != nil {
+			writeError(w, http.StatusNotFound, "FILE_NOT_FOUND", "Archivo no disponible en almacenamiento")
+			return
+		}
+		defer reader.Close()
+		w.Header().Set("Content-Type", photo.MimeType)
+		w.Header().Set("Content-Length", strconv.FormatInt(photo.Size, 10))
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Content-Disposition", "inline")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.Copy(w, reader)
 	}
 }
 
@@ -363,6 +601,36 @@ func handleGetPrivateFile(auth *application.AuthService, repo domain.GeospatialR
 			return
 		}
 		streamFile(w, r, store, f)
+	}
+}
+
+func handleAdminGetInventoryPhoto(repo domain.GeospatialRepository, store domain.FileStorage) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		establishmentID, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador UUID inválido")
+			return
+		}
+		photoID, err := uuid.Parse(chi.URLParam(r, "photoId"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador de fotografía inválido")
+			return
+		}
+		photo, err := repo.GetInventoryPhoto(r.Context(), establishmentID, photoID)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		reader, err := store.Open(r.Context(), photo.StorageKey)
+		if err != nil {
+			writeError(w, http.StatusNotFound, "FILE_NOT_FOUND", "Archivo no disponible en almacenamiento")
+			return
+		}
+		defer reader.Close()
+		w.Header().Set("Content-Type", photo.MimeType)
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.Copy(w, reader)
 	}
 }
 
@@ -565,6 +833,14 @@ func mapDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusForbidden, "FORBIDDEN", err.Error())
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, "NOT_FOUND", err.Error())
+	case errors.Is(err, domain.ErrLastPhoto):
+		writeError(w, http.StatusConflict, "LAST_PHOTO", err.Error())
+	case errors.Is(err, domain.ErrPhotoLimit):
+		writeError(w, http.StatusConflict, "PHOTO_LIMIT", err.Error())
+	case errors.Is(err, domain.ErrImmutableClass):
+		writeError(w, http.StatusConflict, "CLASSIFICATION_IMMUTABLE", err.Error())
+	case errors.Is(err, domain.ErrConflict):
+		writeError(w, http.StatusConflict, "CONFLICT", err.Error())
 	case errors.Is(err, domain.ErrCodeRangeExhausted):
 		writeError(w, http.StatusConflict, "CODE_RANGE_EXHAUSTED", err.Error())
 	case errors.Is(err, domain.ErrIncompleteUpload):

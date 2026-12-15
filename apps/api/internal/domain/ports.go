@@ -21,17 +21,37 @@ type EstablishmentFilter struct {
 
 // SyncStagingPayload holds validated metadata waiting for file completion & commit.
 type SyncStagingPayload struct {
-	EstablecimientoID uuid.UUID      `json:"establecimiento_id"`
-	Nombre            string         `json:"nombre"`
-	Responsable       string         `json:"responsable"`
-	ComunaCodigo      string         `json:"comuna_codigo"`
-	BarrioCodigo      *string        `json:"barrio_codigo"`
-	Latitud           float64        `json:"latitud"`
-	Longitud          float64        `json:"longitud"`
-	PrecisionGPS      float64        `json:"precision_gps"`
-	FechaCaptura      time.Time      `json:"fecha_captura"`
-	Consentimiento    ConsentPayload `json:"consentimiento"`
-	ExpectedFiles     ExpectedHashes `json:"expected_files"`
+	EstablecimientoID uuid.UUID                `json:"establecimiento_id"`
+	Nombre            string                   `json:"nombre"`
+	Responsable       string                   `json:"responsable"`
+	ComunaCodigo      string                   `json:"comuna_codigo"`
+	BarrioCodigo      *string                  `json:"barrio_codigo"`
+	Latitud           float64                  `json:"latitud"`
+	Longitud          float64                  `json:"longitud"`
+	PrecisionGPS      float64                  `json:"precision_gps"`
+	FechaCaptura      time.Time                `json:"fecha_captura"`
+	Consentimiento    ConsentPayload           `json:"consentimiento"`
+	ExpectedFiles     ExpectedHashes           `json:"expected_files"`
+	SectorCodigo      string                   `json:"sector_codigo,omitempty"`
+	Priorizacion      *PrioritizationScores    `json:"priorizacion,omitempty"`
+	VersionFormula    string                   `json:"version_formula,omitempty"`
+	Fotografias       []InventoryPhotoManifest `json:"fotografias,omitempty"`
+	GPS               *GPSCapture              `json:"gps,omitempty"`
+	Ruta              string                   `json:"ruta,omitempty"`
+	Subruta           string                   `json:"subruta,omitempty"`
+	Tipo              string                   `json:"tipo,omitempty"`
+	Descripcion       string                   `json:"descripcion,omitempty"`
+	Categoria         string                   `json:"categoria,omitempty"`
+	Direccion         string                   `json:"direccion,omitempty"`
+	BarrioVeredaTexto string                   `json:"barrio_vereda_texto,omitempty"`
+	ContactoPrivado   string                   `json:"contacto_privado,omitempty"`
+	RNT               string                   `json:"rnt,omitempty"`
+	Operacion         string                   `json:"operacion,omitempty"`
+	Servicios         string                   `json:"servicios,omitempty"`
+	Accesibilidad     string                   `json:"accesibilidad,omitempty"`
+	Seguridad         string                   `json:"seguridad,omitempty"`
+	Sostenibilidad    string                   `json:"sostenibilidad,omitempty"`
+	Acuerdos          string                   `json:"acuerdos,omitempty"`
 }
 
 // ConsentPayload carries versioned acceptance metadata from device.
@@ -51,11 +71,13 @@ type ExpectedHashes struct {
 
 // StagedFileInfo records an uploaded staged file waiting for atomic commit.
 type StagedFileInfo struct {
-	Tipo       string `json:"tipo"`
-	StorageKey string `json:"storage_key"`
-	MimeType   string `json:"mime_type"`
-	Tamano     int64  `json:"tamano"`
-	Checksum   string `json:"checksum"`
+	Tipo       string     `json:"tipo"`
+	ID         *uuid.UUID `json:"id,omitempty"`
+	StorageKey string     `json:"-"`
+	MimeType   string     `json:"mime_type"`
+	Tamano     int64      `json:"tamano"`
+	Checksum   string     `json:"checksum"`
+	CreadoPor  *uuid.UUID `json:"-"`
 }
 
 // SyncStagingRecord represents persisted staging state.
@@ -68,12 +90,12 @@ type SyncStagingRecord struct {
 
 // AdminMetrics summarizes operational status for the admin module.
 type AdminMetrics struct {
-	TotalActivos        int               `json:"total_activos"`
-	TotalInactivos      int               `json:"total_inactivos"`
-	Recientes7Dias      int               `json:"recientes_7_dias"`
-	PendientesArcGIS    int               `json:"pendientes_arcgis"`
-	ErroresSync         int               `json:"errores_sync"`
-	PorTerritorio       []TerritoryMetric `json:"por_territorio"`
+	TotalActivos     int               `json:"total_activos"`
+	TotalInactivos   int               `json:"total_inactivos"`
+	Recientes7Dias   int               `json:"recientes_7_dias"`
+	PendientesArcGIS int               `json:"pendientes_arcgis"`
+	ErroresSync      int               `json:"errores_sync"`
+	PorTerritorio    []TerritoryMetric `json:"por_territorio"`
 }
 
 // TerritoryMetric counts establishments per comuna/corregimiento.
@@ -85,11 +107,38 @@ type TerritoryMetric struct {
 
 // EstablishmentUpdate defines editable administrative fields.
 type EstablishmentUpdate struct {
-	Nombre       *string `json:"nombre,omitempty"`
-	Responsable  *string `json:"responsable,omitempty"`
-	ComunaCodigo *string `json:"comuna_codigo,omitempty"`
-	BarrioCodigo *string `json:"barrio_codigo,omitempty"`
-	Estado       *string `json:"estado,omitempty"`
+	Nombre         *string               `json:"nombre,omitempty"`
+	Responsable    *string               `json:"responsable,omitempty"`
+	ComunaCodigo   *string               `json:"comuna_codigo,omitempty"`
+	BarrioCodigo   *string               `json:"barrio_codigo,omitempty"`
+	Estado         *string               `json:"estado,omitempty"`
+	Prioritization *PrioritizationScores `json:"priorizacion,omitempty"`
+}
+
+// InventoryUpdate is the editable portion of an already numbered inventory
+// record. Code, sector, and creator are intentionally absent. Route and
+// subroute are accepted only when they match the values already assigned.
+type InventoryUpdate struct {
+	Nombre            *string               `json:"nombre,omitempty"`
+	ComunaCodigo      *string               `json:"comuna_codigo,omitempty"`
+	BarrioCodigo      *string               `json:"barrio_codigo,omitempty"`
+	Ruta              *string               `json:"ruta,omitempty"`
+	Subruta           *string               `json:"subruta,omitempty"`
+	Tipo              *string               `json:"tipo,omitempty"`
+	Descripcion       *string               `json:"descripcion,omitempty"`
+	Categoria         *string               `json:"categoria,omitempty"`
+	Direccion         *string               `json:"direccion,omitempty"`
+	BarrioVeredaTexto *string               `json:"barrio_vereda_texto,omitempty"`
+	ContactoPrivado   *string               `json:"contacto_privado,omitempty"`
+	RNT               *string               `json:"rnt,omitempty"`
+	Operacion         *string               `json:"operacion,omitempty"`
+	Servicios         *string               `json:"servicios,omitempty"`
+	Accesibilidad     *string               `json:"accesibilidad,omitempty"`
+	Seguridad         *string               `json:"seguridad,omitempty"`
+	Sostenibilidad    *string               `json:"sostenibilidad,omitempty"`
+	Acuerdos          *string               `json:"acuerdos,omitempty"`
+	GPS               *GPSCapture           `json:"gps,omitempty"`
+	Prioritization    *PrioritizationScores `json:"priorizacion,omitempty"`
 }
 
 // GeospatialRepository abstracts persistence (PostGIS in Stage 1).
@@ -109,9 +158,17 @@ type GeospatialRepository interface {
 	RetrySyncJob(ctx context.Context, jobID uuid.UUID) (*SyncJob, error)
 
 	GetByID(ctx context.Context, id uuid.UUID) (*Establecimiento, error)
-	UpsertSyncStaging(ctx context.Context, payload SyncStagingPayload, actorID *uuid.UUID) (*SyncStagingRecord, error)
-	RecordStagedFile(ctx context.Context, establecimientoID uuid.UUID, info StagedFileInfo) (*SyncStagingRecord, error)
-	CommitStagedEstablishment(ctx context.Context, establecimientoID uuid.UUID, actorID *uuid.UUID) (*Establecimiento, bool, error)
+	GetSyncStaging(ctx context.Context, establecimientoID uuid.UUID) (*SyncStagingRecord, error)
+	UpsertSyncStaging(ctx context.Context, payload SyncStagingPayload, actorID *uuid.UUID, isAdmin bool) (*SyncStagingRecord, error)
+	RecordStagedFile(ctx context.Context, establecimientoID uuid.UUID, info StagedFileInfo, actorID *uuid.UUID, isAdmin bool) (*SyncStagingRecord, error)
+	CommitStagedEstablishment(ctx context.Context, establecimientoID uuid.UUID, actorID *uuid.UUID, isAdmin bool) (*Establecimiento, bool, error)
+	CanManageEstablishment(ctx context.Context, establecimientoID uuid.UUID, actorID *uuid.UUID, isAdmin bool) error
+	UpdateInventoryEstablishment(ctx context.Context, establecimientoID uuid.UUID, patch InventoryUpdate, actorID uuid.UUID, isAdmin bool) (*AdminEstablecimiento, error)
+	SaveInventoryPhoto(ctx context.Context, establecimientoID uuid.UUID, photo InventoryPhoto, replacePhotoID *uuid.UUID, actorID uuid.UUID, isAdmin bool) (*InventoryPhoto, error)
+	DeleteInventoryPhoto(ctx context.Context, establecimientoID, photoID uuid.UUID, actorID uuid.UUID, isAdmin bool) error
+	ReorderInventoryPhotos(ctx context.Context, establecimientoID uuid.UUID, photoIDs []uuid.UUID, actorID uuid.UUID, isAdmin bool) ([]InventoryPhoto, error)
+	ListInventoryPhotos(ctx context.Context, establecimientoID uuid.UUID) ([]InventoryPhoto, error)
+	GetInventoryPhoto(ctx context.Context, establecimientoID, photoID uuid.UUID) (*InventoryPhoto, error)
 
 	GetFileByID(ctx context.Context, archivoID uuid.UUID) (*Archivo, error)
 }
