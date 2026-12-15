@@ -199,7 +199,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     deliverGpsReading = mockGpsSuccess();
   });
 
-  it('mantiene diseño cívico sobrio sin gradientes ni SignaturePad, con barra de progreso y salto rápido a los 10 bloques', () => {
+  it('mantiene diseño cívico sobrio sin gradientes ni SignaturePad, con barra de progreso y salto rápido a los nueve bloques', () => {
     const { baseElement } = renderDialog();
     const dialog = screen.getByRole('dialog');
 
@@ -211,9 +211,10 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
 
     const nav = screen.getByRole('navigation', { name: /Secciones de la ficha/i });
     expect(within(nav).getByRole('button', { name: /1\. Identificación/i })).toBeInTheDocument();
-    expect(within(nav).getByRole('button', { name: /9\. Priorización/i })).toBeInTheDocument();
-    expect(within(nav).getByRole('button', { name: /10\. Fotos/i })).toBeInTheDocument();
-    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: /8\. Priorización/i })).toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: /9\. Fotos/i })).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '9');
+    expect(within(nav).queryByRole('button', { name: /Acuerdos/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Guardar ficha' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeInTheDocument();
   });
@@ -490,7 +491,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     ]);
   }, 90_000);
 
-  it('mantiene Bloques 5, 6, 7 y 8 independientes sin colapsar sin_verificar ni auto-llenar guianza en inglés ni preseleccionar autorizaciones', async () => {
+  it('mantiene Servicios, Accesibilidad y Seguridad independientes sin añadir autorizaciones', async () => {
     const user = userEvent.setup({ delay: null });
     const { onSubmitRecord } = renderDialog();
     await completeRequiredFields(user);
@@ -513,12 +514,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     await user.selectOptions(screen.getByLabelText(/Restricciones territoriales/i), 'aplica');
     await user.type(screen.getByLabelText(/Detalle de restricciones/i), 'Reserva forestal protectora');
 
-    // Block 8: Authorizations default to pendiente and show provisional legal label
-    expect(screen.getByLabelText('Autorización de datos · Pendiente')).toBeChecked();
-    expect(screen.getByLabelText('Autorización de imagen · Pendiente')).toBeChecked();
-    expect(
-      screen.getByText(/Texto provisional pendiente de aprobación jurídica \(uso en piloto\/pruebas\)/i)
-    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Autorización de datos/i)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Guardar ficha' }));
     await waitFor(() => expect(onSubmitRecord).toHaveBeenCalledTimes(1));
@@ -541,15 +537,35 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(submitted?.seguridad_detalle).toEqual({ medidas_seguridad: 'Botiquín y extintor vigente' });
     expect(submitted?.sostenibilidad_detalle?.restricciones_aplica).toBe('aplica');
     expect(submitted?.sostenibilidad_detalle?.restricciones_detalle).toBe('Reserva forestal protectora');
-    expect(submitted?.acuerdos_autorizacion_detalle?.autorizacion_datos.estado).toBe('pendiente');
-    expect(submitted?.acuerdos_autorizacion_detalle?.autorizacion_imagen.estado).toBe('pendiente');
+    expect(submitted?.acuerdos_autorizacion_detalle).toBeUndefined();
   }, 60_000);
 
-  it('usa Anexo C completo con subtotales, observaciones opcionales, estado Sin diligenciar y clasificación sin redondeo', async () => {
+  it('preserva exactamente el acuerdo privado anterior al editar otra parte de la ficha', async () => {
+    const user = userEvent.setup({ delay: null });
+    const detail = {
+      disposicion_participar: 'si',
+      acuerdos_notas: 'Compromiso previo de prueba',
+      autorizacion_datos: { estado: 'aceptada', version: 'v0', fecha: '2026-12-10T18:22:15Z', evidencia_ref: 'documento-privado' },
+      autorizacion_imagen: { estado: 'pendiente' },
+    } as const;
+    const { onUpdateRecord } = renderDialog({
+      initialRecord: { ...makeEditableRecord(), acuerdos: 'Texto original', acuerdos_autorizacion_detalle: detail },
+    });
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => expect(onUpdateRecord).toHaveBeenCalledTimes(1));
+    expect(onUpdateRecord.mock.calls[0]?.[0]).toMatchObject({
+      acuerdos: 'Texto original',
+      acuerdos_autorizacion_detalle: detail,
+    });
+  });
+
+  it('usa Anexo C completo sin mostrar pesos, con observaciones opcionales, estado Sin diligenciar y clasificación sin redondeo', async () => {
     const user = userEvent.setup({ delay: null });
     renderDialog();
 
     expect(screen.getAllByText('Sin diligenciar').length).toBeGreaterThanOrEqual(7);
+    const annex = screen.getByRole('region', { name: /Priorización.*Anexo C/i });
+    expect(annex).not.toHaveTextContent(/\d\s*%|Subtotal:/);
     expect(screen.getByText(/Sin clasificación final hasta completar los 7 criterios/i)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/Pertinencia con el eje de entretenimiento, de 0 a 5/), '0');

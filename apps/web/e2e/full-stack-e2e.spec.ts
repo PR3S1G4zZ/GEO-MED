@@ -178,13 +178,12 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
 
     await loginThroughDialog(page, 'recolector.demo@medellin.local', 'Recolector2026!');
 
-    // 1. Unified Entry Point #1: Map -> "Registrar punto" opens Ficha A+C (no signature canvas, with authorization)
+    // 1. Unified Entry Point #1: Map -> "Registrar punto" opens Ficha A+C (no signature canvas or authorization section)
     await page.locator('button:has-text("Registrar punto"):visible').first().click();
     let dialog = page.getByRole('dialog', { name: 'Nueva ficha de inventario' });
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('canvas')).toHaveCount(0);
-    await expect(dialog.getByText('Autorización de datos', { exact: true })).toBeVisible();
-    await expect(dialog.getByText(/Texto provisional pendiente de aprobación jurídica/i)).toBeVisible();
+    await expect(dialog.getByText('Autorización de datos', { exact: true })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Cerrar ficha de inventario' }).click();
     await expect(dialog).toHaveCount(0);
 
@@ -268,11 +267,7 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await dialog.getByLabel(/Medidas de seguridad/i).fill('Extintor vigente y botiquín certificado');
     await dialog.getByLabel(/Manejo ambiental y de residuos/i).fill('Separación en 3 puntos ecológicos');
 
-    // Block 8: Acuerdos y autorización (sin firma en A+C)
-    await dialog.getByLabel('Disposición a participar · Sí').click();
-    await dialog.getByLabel('Autorización de datos · Aceptada').click();
-
-    // Block 9: Anexo C completo (49.99 -> 50 -> 69.99 -> 70, decimal coma 4,5, 0 vs vacío, observaciones)
+    // Block 8: Anexo C completo (49.99 -> 50 -> 69.99 -> 70, decimal coma 4,5, 0 vs vacío, observaciones)
     const criteriaLabels = [
       /Pertinencia con el eje de entretenimiento, de 0 a 5/,
       /Accesibilidad física y comunicacional, de 0 a 5/,
@@ -310,7 +305,7 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     // Capture Desktop 1440x900 screenshot of complete Ficha A+C with fictitious data
     await page.screenshot({ path: testInfo.outputPath('ficha-ac-desktop-1440x900.png'), fullPage: false });
 
-    // Block 10: Photo 1 + Metadata + Single Save -> creates ONE single record synced to server
+    // Block 9: Photo 1 + Metadata + Single Save -> creates ONE single record synced to server
     await dialog.getByLabel('Seleccionar fotografías de la galería').setInputFiles({
       name: 'casa-cultural-ficticia.png',
       mimeType: 'image/png',

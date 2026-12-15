@@ -7,7 +7,6 @@ import {
   Camera,
   CheckCircle2,
   ChevronDown,
-  ChevronUp,
   Crosshair,
   ImagePlus,
   Loader2,
@@ -24,28 +23,21 @@ import {
   getBarriosByComuna,
   getTerritorioByCodigo,
 } from '../../data/medellinTerritories';
-import { CURRENT_CONSENT_TERMS } from '../../data/consentTerms';
 import { processEstablishmentPhoto } from '../../utils/imageProcessing';
 import {
   calculateInventoryPrioritization,
-  computeCriterionSubtotal,
 } from '../../utils/inventoryPrioritization';
 import type { SyncState } from '../../types/establishment';
 import {
   INVENTORY_FORMULA_VERSION,
-  INVENTORY_PRIORITIZATION_WEIGHTS,
   INVENTORY_RECORD_TYPES,
   INVENTORY_ROUTE_OPTIONS,
   INVENTORY_SECTOR_CODES,
   type InventoryAccesibilidadBaseEstado,
   type InventoryAccesibilidadDetalle,
   type InventoryAccesibilidadIdiomaEstado,
-  type InventoryAcuerdosAutorizacionDetalle,
-  type InventoryAutorizacionDetalle,
-  type InventoryAutorizacionEstado,
   type InventoryCaptureDraft,
   type InventoryCaptureSubmission,
-  type InventoryDisposicionParticipar,
   type InventoryEditPhotoInput,
   type InventoryEditSubmission,
   type InventoryFormalidadEstado,
@@ -155,21 +147,6 @@ interface OperacionFormState {
   observaciones: string;
 }
 
-interface AutorizacionFormState {
-  estado: InventoryAutorizacionEstado;
-  alcance: string;
-  version: string;
-  fecha: string;
-  evidencia_ref: string;
-}
-
-interface AcuerdosFormState {
-  disposicion_participar: InventoryDisposicionParticipar;
-  acuerdos_notas: string;
-  autorizacion_datos: AutorizacionFormState;
-  autorizacion_imagen: AutorizacionFormState;
-}
-
 interface AccesibilidadFormState {
   movilidad_reducida: { estado: InventoryAccesibilidadBaseEstado; observacion: string };
   senalizacion: { estado: InventoryAccesibilidadBaseEstado; observacion: string };
@@ -244,13 +221,6 @@ const LANGUAGE_ACCESSIBILITY_STATES: Array<{
   { value: 'por_verificar', label: 'Por verificar' },
 ];
 
-const AUTHORIZATION_STATES: Array<{ value: InventoryAutorizacionEstado; label: string }> = [
-  { value: 'pendiente', label: 'Pendiente' },
-  { value: 'aceptada', label: 'Aceptada' },
-  { value: 'no_autorizada', label: 'No autorizada' },
-  { value: 'no_aplica', label: 'No aplica' },
-];
-
 const CRITERIA: Array<{
   key: InventoryPrioritizationCriterion;
   label: string;
@@ -301,9 +271,8 @@ const BLOCK_SECTIONS = [
   { id: 'bloque-5', shortLabel: '5. Servicios' },
   { id: 'bloque-6', shortLabel: '6. Accesibilidad' },
   { id: 'bloque-7', shortLabel: '7. Seguridad y sostenibilidad' },
-  { id: 'bloque-8', shortLabel: '8. Acuerdos' },
-  { id: 'bloque-9', shortLabel: '9. Priorización (Anexo C)' },
-  { id: 'bloque-10', shortLabel: '10. Fotos y cierre' },
+  { id: 'bloque-8', shortLabel: '8. Priorización (Anexo C)' },
+  { id: 'bloque-9', shortLabel: '9. Fotos y cierre' },
 ] as const;
 
 type BlockSectionId = (typeof BLOCK_SECTIONS)[number]['id'];
@@ -373,27 +342,6 @@ function createEmptySeguridadSostenibilidad(): SeguridadSostenibilidadFormState 
     manejo_ambiental_residuos: '',
     restricciones_aplica: 'por_verificar',
     restricciones_detalle: '',
-  };
-}
-
-function createEmptyAcuerdos(): AcuerdosFormState {
-  return {
-    disposicion_participar: 'por_confirmar',
-    acuerdos_notas: '',
-    autorizacion_datos: {
-      estado: 'pendiente',
-      alcance: '',
-      version: CURRENT_CONSENT_TERMS.version,
-      fecha: '',
-      evidencia_ref: '',
-    },
-    autorizacion_imagen: {
-      estado: 'pendiente',
-      alcance: '',
-      version: CURRENT_CONSENT_TERMS.version,
-      fecha: '',
-      evidencia_ref: '',
-    },
   };
 }
 
@@ -502,20 +450,6 @@ function blobToDataUrl(blob: Blob): Promise<string> {
     reader.onerror = () => reject(new Error('No se pudo preparar la vista previa de la fotografía.'));
     reader.readAsDataURL(blob);
   });
-}
-
-function isoDateToInput(value: string | undefined): string {
-  if (!value) return '';
-  const trimmed = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return trimmed.slice(0, 10);
-  return '';
-}
-
-function inputDateToRfc3339(dateInput: string): string | undefined {
-  const trimmed = dateInput.trim();
-  if (!trimmed) return undefined;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return undefined;
-  return `${trimmed}T00:00:00.000Z`;
 }
 
 type HydratableSource = InventoryResumableDraft | InventoryEditableRecord;
@@ -628,35 +562,6 @@ function hydrateSeguridadSostenibilidad(source: HydratableSource): SeguridadSost
   };
 }
 
-function hydrateAcuerdos(source: HydratableSource): AcuerdosFormState {
-  const base = createEmptyAcuerdos();
-  const detail = source.acuerdos_autorizacion_detalle;
-  if (!detail) {
-    return {
-      ...base,
-      acuerdos_notas: source.acuerdos ?? '',
-    };
-  }
-  return {
-    disposicion_participar: detail.disposicion_participar ?? 'por_confirmar',
-    acuerdos_notas: detail.acuerdos_notas ?? source.acuerdos ?? '',
-    autorizacion_datos: {
-      estado: detail.autorizacion_datos?.estado ?? 'pendiente',
-      alcance: detail.autorizacion_datos?.alcance ?? '',
-      version: detail.autorizacion_datos?.version ?? CURRENT_CONSENT_TERMS.version,
-      fecha: isoDateToInput(detail.autorizacion_datos?.fecha),
-      evidencia_ref: detail.autorizacion_datos?.evidencia_ref ?? '',
-    },
-    autorizacion_imagen: {
-      estado: detail.autorizacion_imagen?.estado ?? 'pendiente',
-      alcance: detail.autorizacion_imagen?.alcance ?? '',
-      version: detail.autorizacion_imagen?.version ?? CURRENT_CONSENT_TERMS.version,
-      fecha: isoDateToInput(detail.autorizacion_imagen?.fecha),
-      evidencia_ref: detail.autorizacion_imagen?.evidencia_ref ?? '',
-    },
-  };
-}
-
 function scoresToDraft(
   scores: Partial<InventoryPrioritizationScores> | null | undefined
 ): PrioritizationDraft {
@@ -762,26 +667,6 @@ function buildSostenibilidadPayload(
   };
 }
 
-function buildAutorizacionItem(item: AutorizacionFormState): InventoryAutorizacionDetalle {
-  const fecha = inputDateToRfc3339(item.fecha);
-  return {
-    estado: item.estado,
-    ...(item.alcance.trim() ? { alcance: item.alcance.trim() } : {}),
-    ...(item.version.trim() ? { version: item.version.trim() } : {}),
-    ...(fecha ? { fecha } : {}),
-    ...(item.evidencia_ref.trim() ? { evidencia_ref: item.evidencia_ref.trim() } : {}),
-  };
-}
-
-function buildAcuerdosPayload(state: AcuerdosFormState): InventoryAcuerdosAutorizacionDetalle {
-  return {
-    disposicion_participar: state.disposicion_participar,
-    ...(state.acuerdos_notas.trim() ? { acuerdos_notas: state.acuerdos_notas.trim() } : {}),
-    autorizacion_datos: buildAutorizacionItem(state.autorizacion_datos),
-    autorizacion_imagen: buildAutorizacionItem(state.autorizacion_imagen),
-  };
-}
-
 function summarizeOperacion(op: InventoryOperacionDetalle): string | undefined {
   const parts: string[] = [];
   if (op.modalidad_atencion === 'horario_fijo') {
@@ -881,30 +766,6 @@ function summarizeSostenibilidad(sos: InventorySostenibilidadDetalle | undefined
   return text ? text.slice(0, 4000) : undefined;
 }
 
-function summarizeAcuerdos(ac: InventoryAcuerdosAutorizacionDetalle): string | undefined {
-  const disp =
-    ac.disposicion_participar === 'si'
-      ? 'Sí'
-      : ac.disposicion_participar === 'no'
-        ? 'No'
-        : 'Por confirmar';
-  const authLabel = (estado: InventoryAutorizacionEstado) =>
-    estado === 'aceptada'
-      ? 'Aceptada'
-      : estado === 'no_autorizada'
-        ? 'No autorizada'
-        : estado === 'no_aplica'
-          ? 'No aplica'
-          : 'Pendiente';
-  const parts = [
-    `Disposición a participar: ${disp}`,
-    `Datos: ${authLabel(ac.autorizacion_datos.estado)}`,
-    `Imagen: ${authLabel(ac.autorizacion_imagen.estado)}`,
-  ];
-  if (ac.acuerdos_notas) parts.push(ac.acuerdos_notas);
-  return parts.join(' · ').slice(0, 4000);
-}
-
 function buildObservationsPayload(
   obsDraft: ObservationDraft,
   preserveEmptyMap = false
@@ -940,6 +801,8 @@ export function InventoryFormDialog({
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+  const sectionNavRef = useRef<HTMLElement | null>(null);
   const sectionRefs = useRef<Partial<Record<BlockSectionId, HTMLElement | null>>>({});
 
   const [values, setValues] = useState<GeneralFormValues>(EMPTY_GENERAL);
@@ -951,8 +814,6 @@ export function InventoryFormDialog({
   const [seguridadSost, setSeguridadSost] = useState<SeguridadSostenibilidadFormState>(() =>
     createEmptySeguridadSostenibilidad()
   );
-  const [acuerdos, setAcuerdos] = useState<AcuerdosFormState>(() => createEmptyAcuerdos());
-  const [termsExpanded, setTermsExpanded] = useState(false);
 
   const [scoreDraft, setScoreDraft] = useState<PrioritizationDraft>(EMPTY_SCORES);
   const [obsDraft, setObsDraft] = useState<ObservationDraft>(EMPTY_OBSERVATIONS);
@@ -1014,8 +875,6 @@ export function InventoryFormDialog({
       setServicios(createEmptyServicios());
       setAccesibilidad(createEmptyAccesibilidad());
       setSeguridadSost(createEmptySeguridadSostenibilidad());
-      setAcuerdos(createEmptyAcuerdos());
-      setTermsExpanded(false);
       setScoreDraft(EMPTY_SCORES);
       setObsDraft(EMPTY_OBSERVATIONS);
       setPhotos([]);
@@ -1040,7 +899,6 @@ export function InventoryFormDialog({
     setSeguridadSost(
       source ? hydrateSeguridadSostenibilidad(source) : createEmptySeguridadSostenibilidad()
     );
-    setAcuerdos(source ? hydrateAcuerdos(source) : createEmptyAcuerdos());
     setScoreDraft(scoresToDraft(source?.priorizacion));
     setObsDraft(observationsToDraft(source?.priorizacion_observaciones));
     setGps(source?.gps ?? null);
@@ -1391,8 +1249,8 @@ export function InventoryFormDialog({
       .every(({ estado, observacion }) => estado === 'por_verificar' && !observacion.trim());
     const segDetail = buildSeguridadPayload(seguridadSost);
     const sosDetail = buildSostenibilidadPayload(seguridadSost);
-    const acDetail = buildAcuerdosPayload(acuerdos);
     const obsPayload = buildObservationsPayload(obsDraft, isEditing);
+    const previous = initialRecord ?? initialDraft;
 
     return {
       ruta: resolvedRuta,
@@ -1425,8 +1283,9 @@ export function InventoryFormDialog({
       seguridad_detalle: segDetail,
       sostenibilidad: summarizeSostenibilidad(sosDetail),
       sostenibilidad_detalle: sosDetail,
-      acuerdos: summarizeAcuerdos(acDetail),
-      acuerdos_autorizacion_detalle: acDetail,
+      // Not editable in the form. Preserve evidence and timestamps from any older ficha or draft.
+      acuerdos: previous?.acuerdos ?? undefined,
+      acuerdos_autorizacion_detalle: previous?.acuerdos_autorizacion_detalle ?? undefined,
       priorizacion_observaciones: obsPayload,
     };
   };
@@ -1600,14 +1459,6 @@ export function InventoryFormDialog({
     ) {
       count++;
     }
-    if (
-      acuerdos.disposicion_participar !== 'por_confirmar' ||
-      acuerdos.autorizacion_datos.estado !== 'pendiente' ||
-      acuerdos.autorizacion_imagen.estado !== 'pendiente' ||
-      acuerdos.acuerdos_notas.trim()
-    ) {
-      count++;
-    }
     if (result !== null) count++;
     if (photos.length >= 1 && photos.length <= 5) count++;
     return count;
@@ -1618,14 +1469,43 @@ export function InventoryFormDialog({
     servicios,
     accesibilidad,
     seguridadSost,
-    acuerdos,
     result,
     photos.length,
   ]);
 
+  useEffect(() => {
+    const nav = sectionNavRef.current;
+    const current = nav?.querySelector('[aria-current="step"]');
+    if (!nav || !current) return;
+    const navBounds = nav.getBoundingClientRect();
+    const currentBounds = current.getBoundingClientRect();
+    // Do not scroll any ancestor, including the fixed modal on iPad.
+    if (currentBounds.left < navBounds.left) nav.scrollLeft += currentBounds.left - navBounds.left;
+    else if (currentBounds.right > navBounds.right) nav.scrollLeft += currentBounds.right - navBounds.right;
+  }, [activeSection, open]);
+
+  const syncSectionFromScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    const area = event.currentTarget;
+    const { scrollTop, scrollHeight, clientHeight } = area;
+    const anchor = area.getBoundingClientRect().top + 48;
+    let current: BlockSectionId = 'bloque-1';
+    if (scrollTop > 0 && scrollTop + clientHeight >= scrollHeight - 2) {
+      current = BLOCK_SECTIONS.at(-1)?.id ?? current;
+    } else {
+      for (const { id } of BLOCK_SECTIONS) {
+        const section = sectionRefs.current[id];
+        if (section && section.getBoundingClientRect().top <= anchor) current = id;
+      }
+    }
+    setActiveSection(current);
+  };
+
   const jumpToSection = (sectionId: BlockSectionId) => {
+    const area = scrollAreaRef.current;
+    const section = sectionRefs.current[sectionId];
+    if (!area || !section) return;
+    area.scrollTop += section.getBoundingClientRect().top - area.getBoundingClientRect().top;
     setActiveSection(sectionId);
-    sectionRefs.current[sectionId]?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   };
 
   const syncStatusLabel = (() => {
@@ -1738,7 +1618,7 @@ export function InventoryFormDialog({
           <div className="shrink-0 border-b border-border-subtle bg-canvas px-4 py-2.5 md:px-6">
             <div className="flex items-center justify-between gap-2 text-xs text-ink-secondary">
               <span className="font-semibold text-ink-primary">
-                Avance de ficha: {completedBlocksCount} de 10 bloques
+                Avance de ficha: {completedBlocksCount} de {BLOCK_SECTIONS.length} bloques
               </span>
               <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${syncStatusClasses}`}>
                 {syncStatusLabel}
@@ -1748,16 +1628,17 @@ export function InventoryFormDialog({
               role="progressbar"
               aria-label="Progreso de diligenciamiento de la ficha A+C"
               aria-valuemin={0}
-              aria-valuemax={10}
+              aria-valuemax={BLOCK_SECTIONS.length}
               aria-valuenow={completedBlocksCount}
               className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted"
             >
               <div
                 className="h-full rounded-full bg-accent transition-all duration-150"
-                style={{ width: `${(completedBlocksCount / 10) * 100}%` }}
+                style={{ width: `${(completedBlocksCount / BLOCK_SECTIONS.length) * 100}%` }}
               />
             </div>
             <nav
+              ref={sectionNavRef}
               aria-label="Secciones de la ficha A+C"
               className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5"
             >
@@ -1783,7 +1664,11 @@ export function InventoryFormDialog({
           </div>
 
           <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
-            <div className="min-h-0 flex-1 divide-y divide-border-subtle overflow-y-auto px-4 py-2 md:px-6">
+            <div
+              ref={scrollAreaRef}
+              onScroll={syncSectionFromScroll}
+              className="min-h-0 flex-1 divide-y divide-border-subtle overflow-y-auto overscroll-y-contain px-4 py-2 md:px-6"
+            >
               {authorError && (
                 <div
                   role="alert"
@@ -2918,7 +2803,7 @@ export function InventoryFormDialog({
                 </div>
               </section>
 
-              {/* BLOQUE 8: Acuerdos y autorización */}
+              {/* BLOQUE 8: Priorización completa (Anexo C) */}
               <section
                 id="bloque-8"
                 ref={(node) => {
@@ -2932,247 +2817,7 @@ export function InventoryFormDialog({
                     id="inventory-block8-heading"
                     className="font-display text-base font-semibold text-ink-primary"
                   >
-                    8. Acuerdos y autorización
-                  </h2>
-                  <p className={hintClassName}>
-                    Texto provisional pendiente de aprobación jurídica (uso en piloto/pruebas). No se
-                    captura firma manuscrita en esta ficha.
-                  </p>
-                  <button
-                    type="button"
-                    aria-expanded={termsExpanded}
-                    onClick={() => setTermsExpanded((v) => !v)}
-                    className="mt-1 inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-accent underline underline-offset-2"
-                  >
-                    {termsExpanded ? (
-                      <>
-                        <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                        Ocultar texto provisional de autorización
-                      </>
-                    ) : (
-                      <>
-                        <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                        Consultar texto provisional de autorización
-                      </>
-                    )}
-                  </button>
-                  {termsExpanded && (
-                    <p className="mt-2 border-l-2 border-border-strong pl-3 text-xs leading-relaxed text-ink-secondary">
-                      {CURRENT_CONSENT_TERMS.text}
-                    </p>
-                  )}
-                </div>
-
-                <fieldset className="space-y-2">
-                  <legend className={labelClassName}>Disposición a participar en la ruta</legend>
-                  <div className="flex flex-wrap gap-2">
-                    {(
-                      [
-                        ['si', 'Sí'],
-                        ['no', 'No'],
-                        ['por_confirmar', 'Por confirmar'],
-                      ] as const
-                    ).map(([val, lbl]) => (
-                      <label
-                        key={val}
-                        htmlFor={`acu-disp-${val}`}
-                        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold ${
-                          acuerdos.disposicion_participar === val
-                            ? 'border-accent bg-accent-soft text-accent'
-                            : 'border-border-strong bg-surface text-ink-primary hover:bg-muted'
-                        }`}
-                      >
-                        <input
-                          id={`acu-disp-${val}`}
-                          type="radio"
-                          name="acuerdos-disposicion"
-                          value={val}
-                          checked={acuerdos.disposicion_participar === val}
-                          onChange={() =>
-                            setAcuerdos((current) => ({ ...current, disposicion_participar: val }))
-                          }
-                          className="h-4 w-4 accent-accent"
-                        />
-                        <span>
-                          <span className="sr-only">Disposición a participar · </span>
-                          {lbl}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-
-                <div>
-                  <label className={labelClassName} htmlFor="acu-notas">
-                    Notas de acuerdos o compromisos
-                  </label>
-                  <textarea
-                    id="acu-notas"
-                    value={acuerdos.acuerdos_notas}
-                    onChange={(event) =>
-                      setAcuerdos((current) => ({ ...current, acuerdos_notas: event.target.value }))
-                    }
-                    rows={2}
-                    maxLength={2000}
-                    className={`${fieldClassName} min-h-20 resize-y`}
-                    placeholder="Acuerdos preliminares o condiciones manifestadas en campo"
-                  />
-                </div>
-
-                {(
-                  [
-                    {
-                      key: 'autorizacion_datos',
-                      title: 'Autorización de datos',
-                      prefix: 'auth-datos',
-                    },
-                    {
-                      key: 'autorizacion_imagen',
-                      title: 'Autorización de imagen',
-                      prefix: 'auth-imagen',
-                    },
-                  ] as const
-                ).map(({ key, title, prefix }) => (
-                  <fieldset
-                    key={key}
-                    className="space-y-3 rounded-xl border border-border-subtle bg-canvas p-3.5"
-                  >
-                    <legend className="px-1 text-sm font-semibold text-ink-primary">{title}</legend>
-                    <div className="flex flex-wrap gap-2">
-                      {AUTHORIZATION_STATES.map((opt) => (
-                        <label
-                          key={opt.value}
-                          htmlFor={`${prefix}-${opt.value}`}
-                          className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold ${
-                            acuerdos[key].estado === opt.value
-                              ? 'border-accent bg-accent-soft text-accent'
-                              : 'border-border-strong bg-surface text-ink-primary hover:bg-muted'
-                          }`}
-                        >
-                          <input
-                            id={`${prefix}-${opt.value}`}
-                            type="radio"
-                            name={prefix}
-                            value={opt.value}
-                            checked={acuerdos[key].estado === opt.value}
-                            onChange={() =>
-                              setAcuerdos((current) => ({
-                                ...current,
-                                [key]: { ...current[key], estado: opt.value },
-                              }))
-                            }
-                            className="h-4 w-4 accent-accent"
-                          />
-                          <span>
-                            <span className="sr-only">{title} · </span>
-                            {opt.label}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <label
-                          htmlFor={`${prefix}-alcance`}
-                          className="mb-1 block text-xs font-medium text-ink-secondary"
-                        >
-                          Alcance ({title.toLowerCase()})
-                        </label>
-                        <input
-                          id={`${prefix}-alcance`}
-                          value={acuerdos[key].alcance}
-                          onChange={(event) =>
-                            setAcuerdos((current) => ({
-                              ...current,
-                              [key]: { ...current[key], alcance: event.target.value },
-                            }))
-                          }
-                          maxLength={500}
-                          className={fieldClassName}
-                          placeholder="Alcance autorizado o notas"
-                        />
-                      </div>
-                      <div>
-                        <label
-                          htmlFor={`${prefix}-version`}
-                          className="mb-1 block text-xs font-medium text-ink-secondary"
-                        >
-                          Versión del texto ({title.toLowerCase()})
-                        </label>
-                        <input
-                          id={`${prefix}-version`}
-                          value={acuerdos[key].version}
-                          onChange={(event) =>
-                            setAcuerdos((current) => ({
-                              ...current,
-                              [key]: { ...current[key], version: event.target.value },
-                            }))
-                          }
-                          maxLength={64}
-                          className={fieldClassName}
-                        />
-                      </div>
-                      <div>
-                        <label
-                          htmlFor={`${prefix}-fecha`}
-                          className="mb-1 block text-xs font-medium text-ink-secondary"
-                        >
-                          Fecha ({title.toLowerCase()})
-                        </label>
-                        <input
-                          id={`${prefix}-fecha`}
-                          type="date"
-                          value={acuerdos[key].fecha}
-                          onChange={(event) =>
-                            setAcuerdos((current) => ({
-                              ...current,
-                              [key]: { ...current[key], fecha: event.target.value },
-                            }))
-                          }
-                          className={fieldClassName}
-                        />
-                      </div>
-                      <div>
-                        <label
-                          htmlFor={`${prefix}-evidencia`}
-                          className="mb-1 block text-xs font-medium text-ink-secondary"
-                        >
-                          Referencia de evidencia ({title.toLowerCase()})
-                        </label>
-                        <input
-                          id={`${prefix}-evidencia`}
-                          value={acuerdos[key].evidencia_ref}
-                          onChange={(event) =>
-                            setAcuerdos((current) => ({
-                              ...current,
-                              [key]: { ...current[key], evidencia_ref: event.target.value },
-                            }))
-                          }
-                          maxLength={500}
-                          className={fieldClassName}
-                          placeholder="Ej. Acta física, correo o registro verbal"
-                        />
-                      </div>
-                    </div>
-                  </fieldset>
-                ))}
-              </section>
-
-              {/* BLOQUE 9: Priorización completa (Anexo C) */}
-              <section
-                id="bloque-9"
-                ref={(node) => {
-                  sectionRefs.current['bloque-9'] = node;
-                }}
-                aria-labelledby="inventory-block9-heading"
-                className="space-y-4 py-5"
-              >
-                <div>
-                  <h2
-                    id="inventory-block9-heading"
-                    className="font-display text-base font-semibold text-ink-primary"
-                  >
-                    9. Priorización completa (Anexo C)
+                    8. Priorización completa (Anexo C)
                   </h2>
                   <p className={hintClassName}>
                     Puntúa los 7 criterios de 0 a 5 (0 es válido; usa coma o punto decimal). Las
@@ -3182,11 +2827,8 @@ export function InventoryFormDialog({
 
                 <div className="divide-y divide-border-subtle border-y border-border-subtle">
                   {CRITERIA.map(({ key, label, help }) => {
-                    const weight = INVENTORY_PRIORITIZATION_WEIGHTS[key];
                     const rawVal = scoreDraft[key];
                     const parsedVal = parseScoreInput(rawVal);
-                    const subtotal =
-                      parsedVal !== null ? computeCriterionSubtotal(key, parsedVal) : null;
                     const errorId = `inventory-score-error-${key}`;
                     const helpId = `inventory-score-help-${key}`;
                     const hasError = Boolean(errors[`score-${key}`]);
@@ -3200,20 +2842,11 @@ export function InventoryFormDialog({
                           >
                             {label}
                           </label>
-                          <div className="flex items-center gap-2 text-xs">
-                            <span className="rounded-full bg-muted px-2.5 py-0.5 font-semibold text-ink-secondary">
-                              {weight} %
+                          {parsedVal === null && (
+                            <span className="text-xs font-semibold text-ink-secondary">
+                              {rawVal.trim() ? 'Valor fuera de rango' : 'Sin diligenciar'}
                             </span>
-                            <span className="font-mono font-semibold tabular-nums text-ink-primary">
-                              {subtotal !== null
-                                ? `Subtotal: ${subtotal.toLocaleString('es-CO', {
-                                    maximumFractionDigits: 4,
-                                  })} / ${weight}`
-                                : rawVal.trim()
-                                  ? 'Valor fuera de rango'
-                                  : 'Sin diligenciar'}
-                            </span>
-                          </div>
+                          )}
                         </div>
 
                         <div className="grid gap-3 md:grid-cols-[160px_minmax(0,1fr)]">
@@ -3314,21 +2947,21 @@ export function InventoryFormDialog({
                 </div>
               </section>
 
-              {/* BLOQUE 10: Fotos (1-5) y cierre */}
+              {/* BLOQUE 9: Fotos (1-5) y cierre */}
               <section
-                id="bloque-10"
+                id="bloque-9"
                 ref={(node) => {
-                  sectionRefs.current['bloque-10'] = node;
+                  sectionRefs.current['bloque-9'] = node;
                 }}
-                aria-labelledby="inventory-block10-heading"
+                aria-labelledby="inventory-block9-heading"
                 className="space-y-4 py-5"
               >
                 <div>
                   <h2
-                    id="inventory-block10-heading"
+                    id="inventory-block9-heading"
                     className="font-display text-base font-semibold text-ink-primary"
                   >
-                    10. Fotos y cierre <span aria-hidden="true">*</span>
+                    9. Fotos y cierre <span aria-hidden="true">*</span>
                   </h2>
                   <p className={hintClassName}>
                     {isFinalizedLocal
