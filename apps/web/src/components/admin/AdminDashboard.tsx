@@ -19,7 +19,49 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { TerritoryFilters } from '../explorer/TerritoryFilters';
 import { CartographicMap } from '../map/CartographicMap';
 import { AdminDetailDrawer } from './AdminDetailDrawer';
-import type { PublicEstablishment } from '../../types/establishment';
+import {
+  INVENTORY_SECTOR_CODES,
+  INVENTORY_SECTOR_LABELS,
+  type InventorySectorCode,
+} from '../../types/inventory';
+import type { AdminEstablishment, PublicEstablishment } from '../../types/establishment';
+import type { InventoryPrivateFicha } from '../../types/sync';
+
+const NO_CAPTURADO = 'No capturado';
+
+interface AdminEstablishmentRow extends AdminEstablishment {
+  creado_por?: string | null;
+  creado_por_nombre?: string;
+  ficha?: InventoryPrivateFicha | null;
+}
+
+function isInventorySectorCode(value: unknown): value is InventorySectorCode {
+  return typeof value === 'string' && (INVENTORY_SECTOR_CODES as readonly string[]).includes(value);
+}
+
+function resolveRowResponsible(row: AdminEstablishmentRow): string {
+  const fichaResp = row.ficha?.responsable_nombre?.trim();
+  if (fichaResp) return fichaResp;
+  const legacyResp = row.responsable?.trim();
+  return legacyResp || NO_CAPTURADO;
+}
+
+function resolveRowSector(row: AdminEstablishmentRow): string {
+  return isInventorySectorCode(row.sector_codigo)
+    ? INVENTORY_SECTOR_LABELS[row.sector_codigo]
+    : 'Sin ruta asignada';
+}
+
+function resolveRowAuthor(row: AdminEstablishmentRow): string {
+  return row.creado_por_nombre?.trim() || NO_CAPTURADO;
+}
+
+function formatCaptureDate(value: string | null | undefined): string {
+  if (!value) return NO_CAPTURADO;
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) return NO_CAPTURADO;
+  return new Date(parsed).toLocaleDateString('es-CO');
+}
 
 function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -47,6 +89,7 @@ export function AdminDashboard() {
   const [layoutMode, setLayoutMode] = useState<'table' | 'map'>('table');
   const [inspectId, setInspectId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const token = authSession?.token ?? '';
   const isAdmin = authSession?.user.rol === 'administrador';
@@ -107,14 +150,15 @@ export function AdminDashboard() {
     );
   }
 
-  const items = listQuery.data?.items ?? [];
+  const items: AdminEstablishmentRow[] = listQuery.data?.items ?? [];
   const mapItems: PublicEstablishment[] = items.map((i) => ({
     ...i,
     sync_state: 'synced',
   }));
 
-  const handleExport = async (kind: 'geojson' | 'esri') => {
+  const handleExport = async (kind: 'geojson' | 'esri' | 'authorized-inventory') => {
     setExporting(true);
+    setExportError(null);
     try {
       const filters = {
         q: search || undefined,
@@ -125,10 +169,15 @@ export function AdminDashboard() {
       if (kind === 'geojson') {
         const blob = await apiClient.exportGeoJSON(token, filters);
         triggerDownload(blob, 'establecimientos-medellin.geojson');
-      } else {
+      } else if (kind === 'esri') {
         const blob = await apiClient.exportEsriJSON(token, filters);
         triggerDownload(blob, 'establecimientos-medellin.esri.json');
+      } else {
+        const blob = await apiClient.exportAuthorizedInventory(token, filters);
+        triggerDownload(blob, 'inventario-autorizado-medellin.geojson');
       }
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'No se pudo completar la exportación.');
     } finally {
       setExporting(false);
     }
@@ -174,19 +223,31 @@ export function AdminDashboard() {
             <button
               type="button"
               disabled={exporting}
-              onClick={() => void handleExport('geojson')}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40"
+              aria-busy={exporting}
+              onClick={() => void handleExport('authorized-inventory')}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-accent hover:bg-accent-soft/40 disabled:opacity-60"
             >
-              <Download className="h-3.5 w-3.5 text-brand-blue" />
+              <Download className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+              <span>Exportar inventario autorizado</span>
+            </button>
+            <button
+              type="button"
+              disabled={exporting}
+              aria-busy={exporting}
+              onClick={() => void handleExport('geojson')}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40 disabled:opacity-60"
+            >
+              <Download className="h-3.5 w-3.5 text-brand-blue" aria-hidden="true" />
               <span>Exportar GeoJSON</span>
             </button>
             <button
               type="button"
               disabled={exporting}
+              aria-busy={exporting}
               onClick={() => void handleExport('esri')}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-cyan hover:bg-accent-soft/40"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-cyan hover:bg-accent-soft/40 disabled:opacity-60"
             >
-              <Download className="h-3.5 w-3.5 text-brand-cyan" />
+              <Download className="h-3.5 w-3.5 text-brand-cyan" aria-hidden="true" />
               <span>Exportar Esri JSON</span>
             </button>
             <button
@@ -205,6 +266,17 @@ export function AdminDashboard() {
       </header>
 
       <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 p-4 md:p-6">
+        {exporting && (
+          <p role="status" className="rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-xs font-semibold text-ink-secondary">
+            Preparando descarga de exportación...
+          </p>
+        )}
+        {exportError && (
+          <p role="alert" className="rounded-xl border border-status-error/30 bg-status-error-bg px-4 py-2.5 text-xs font-semibold text-status-error">
+            {exportError}
+          </p>
+        )}
+
         <Tabs.Root defaultValue="records" className="space-y-4">
           <Tabs.List className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl border border-border-subtle bg-surface p-1">
             <Tabs.Trigger
@@ -310,9 +382,14 @@ export function AdminDashboard() {
                       className="space-y-2 px-2 py-4"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-semibold text-accent">
-                          {row.codigo}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-semibold text-accent">
+                            {row.codigo}
+                          </span>
+                          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-ink-secondary">
+                            {resolveRowSector(row)}
+                          </span>
+                        </div>
                         <span
                           className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${
                             row.estado === 'activo'
@@ -324,6 +401,9 @@ export function AdminDashboard() {
                         </span>
                       </div>
                       <h3 className="font-display text-sm font-semibold text-ink-primary">{row.nombre}</h3>
+                      <p className="text-xs text-ink-secondary">
+                        Responsable: {resolveRowResponsible(row)} · Autoría: {resolveRowAuthor(row)}
+                      </p>
                       <p className="text-xs text-ink-secondary">
                         {row.comuna_codigo} · {row.comuna_nombre}
                         {row.barrio_nombre ? ` / ${row.barrio_nombre}` : ''}
@@ -347,9 +427,10 @@ export function AdminDashboard() {
                 <table className="w-full border-collapse text-left text-sm">
                   <thead className="border-b border-border-subtle bg-muted text-xs font-semibold text-ink-secondary">
                     <tr>
-                      <th className="px-3 py-3 lg:px-4">Código</th>
+                      <th className="px-3 py-3 lg:px-4">Código / Sector</th>
                       <th className="px-3 py-3 lg:px-4">Establecimiento</th>
                       <th className="px-3 py-3 lg:px-4">Responsable</th>
+                      <th className="px-3 py-3 lg:px-4">Autoría</th>
                       <th className="px-3 py-3 lg:px-4">Territorio</th>
                       <th className="px-3 py-3 lg:px-4">Estado</th>
                       <th className="hidden px-4 py-3 lg:table-cell">Captura</th>
@@ -359,21 +440,29 @@ export function AdminDashboard() {
                   <tbody className="divide-y divide-border-subtle">
                     {items.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="px-4 py-8 text-center text-sm text-ink-secondary">
+                        <td colSpan={8} className="px-4 py-8 text-center text-sm text-ink-secondary">
                           No hay establecimientos que coincidan con los filtros actuales.
                         </td>
                       </tr>
                     ) : (
                       items.map((row) => (
                         <tr key={row.id} className="hover:bg-canvas/70">
-                          <td className="px-3 py-3 font-mono text-xs font-semibold text-accent lg:px-4">
-                            {row.codigo}
+                          <td className="px-3 py-3 lg:px-4">
+                            <span className="block font-mono text-xs font-semibold text-accent">
+                              {row.codigo}
+                            </span>
+                            <span className="mt-1 inline-block rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-ink-secondary">
+                              {resolveRowSector(row)}
+                            </span>
                           </td>
                           <td className="px-3 py-3 font-semibold text-ink-primary lg:px-4">
                             {row.nombre}
                           </td>
                           <td className="px-3 py-3 text-ink-secondary lg:px-4">
-                            {row.responsable}
+                            {resolveRowResponsible(row)}
+                          </td>
+                          <td className="px-3 py-3 text-xs text-ink-secondary lg:px-4">
+                            {resolveRowAuthor(row)}
                           </td>
                           <td className="px-3 py-3 text-xs text-ink-secondary lg:px-4">
                             {row.comuna_codigo} · {row.comuna_nombre}
@@ -391,7 +480,7 @@ export function AdminDashboard() {
                             </span>
                           </td>
                           <td className="hidden px-4 py-3 font-mono text-xs text-ink-secondary lg:table-cell">
-                            {new Date(row.fecha_captura).toLocaleDateString('es-CO')}
+                            {formatCaptureDate(row.fecha_captura)}
                           </td>
                           <td className="px-3 py-3 text-right lg:px-4">
                             <button
