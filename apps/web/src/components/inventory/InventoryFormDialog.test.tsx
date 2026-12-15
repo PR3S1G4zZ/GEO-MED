@@ -396,89 +396,98 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(submitted?.rnt).toBeUndefined();
   }, 90_000);
 
-  it('valida Bloque 4 Operación: horario_fijo (Todos los días, segundo turno, replicar, solapamiento y modalidades)', async () => {
+  it('guarda horarios por grupo, valida turnos, conserva la reserva y no exige un monto', async () => {
     const user = userEvent.setup({ delay: null });
     const { onSubmitRecord } = renderDialog();
     await completeRequiredFields(user);
 
-    // Default por_confirmar shows clarification text
-    expect(screen.getByText(/Canal u horario no conocido no equivale a cerrado/i)).toBeInTheDocument();
-
-    // solo_con_cita hides fixed schedule and shows canal/disponibilidad
     await user.click(screen.getByLabelText('Solo con cita'));
-    expect(screen.queryByRole('button', { name: 'Todos los días' })).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/Canal o instrucciones de reserva/i)).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Horario 1' })).not.toBeInTheDocument();
     expect(screen.getByLabelText(/Disponibilidad habitual/i)).toBeInTheDocument();
 
-    // horario_fijo with 0 active days is rejected
     await user.click(screen.getByLabelText('Horario fijo'));
     await user.click(screen.getByRole('button', { name: 'Guardar ficha' }));
     expect(await screen.findByText(/Selecciona al menos un día activo/i)).toBeInTheDocument();
+
+    const first = within(screen.getByRole('group', { name: 'Horario 1' }));
+    await user.click(first.getByRole('button', { name: 'Lunes a viernes' }));
+    const fill = (group: typeof first, index: number, inicio: string, fin: string) => {
+      fireEvent.change(group.getByLabelText('Hora de inicio turno ' + index), { target: { value: inicio } });
+      fireEvent.change(group.getByLabelText('Hora de fin turno ' + index), { target: { value: fin } });
+    };
+    fill(first, 1, '08:00', '12:00');
+    await user.click(first.getByRole('button', { name: 'Agregar turno' }));
+    fill(first, 2, '11:00', '15:00');
+    expect(await screen.findByText(/los turnos no pueden solaparse/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Guardar ficha' }));
     expect(onSubmitRecord).not.toHaveBeenCalled();
 
-    // "Todos los días" activates all 7 and allows unchecking Sunday
-    await user.click(screen.getByRole('button', { name: 'Todos los días' }));
-    expect(screen.getByLabelText('Domingo')).toBeChecked();
-    await user.click(screen.getByLabelText('Domingo'));
-    expect(screen.getByLabelText('Domingo')).not.toBeChecked();
-
-    // Set Lunes 08:00 - 12:00 and add second turn 14:00 - 18:00
-    const lunesFieldset = screen.getByRole('group', { name: 'Horario de Lunes' });
-    fireEvent.change(within(lunesFieldset).getByLabelText('Hora de inicio turno 1'), {
-      target: { value: '08:00' },
-    });
-    fireEvent.change(within(lunesFieldset).getByLabelText('Hora de fin turno 1'), {
-      target: { value: '12:00' },
-    });
-    await user.click(within(lunesFieldset).getByRole('button', { name: /Agregar segundo turno/i }));
-    fireEvent.change(within(lunesFieldset).getByLabelText('Hora de inicio turno 2'), {
-      target: { value: '11:00' },
-    });
-    fireEvent.change(within(lunesFieldset).getByLabelText('Hora de fin turno 2'), {
-      target: { value: '15:00' },
-    });
-
-    await user.click(screen.getByRole('button', { name: 'Guardar ficha' }));
-    expect(await screen.findByText(/Lunes: los turnos no pueden solaparse/i)).toBeInTheDocument();
-    expect(onSubmitRecord).not.toHaveBeenCalled();
-
-    // Reject fin <= inicio
-    fireEvent.change(within(lunesFieldset).getByLabelText('Hora de inicio turno 2'), {
-      target: { value: '18:00' },
-    });
-    fireEvent.change(within(lunesFieldset).getByLabelText('Hora de fin turno 2'), {
-      target: { value: '17:00' },
-    });
-    await user.click(screen.getByRole('button', { name: 'Guardar ficha' }));
-    expect(await screen.findByText(/la hora de fin debe ser posterior a la hora de inicio/i)).toBeInTheDocument();
-
-    // Fix turn 2 and replicate to all checked days
-    fireEvent.change(within(lunesFieldset).getByLabelText('Hora de inicio turno 2'), {
-      target: { value: '14:00' },
-    });
-    fireEvent.change(within(lunesFieldset).getByLabelText('Hora de fin turno 2'), {
-      target: { value: '18:00' },
-    });
-    await user.click(within(lunesFieldset).getByRole('button', { name: /Replicar horario a días marcados/i }));
+    fill(first, 2, '14:00', '18:00');
+    await user.click(screen.getByRole('button', { name: 'Agregar horario distinto' }));
+    const second = within(screen.getByRole('group', { name: 'Horario 2' }));
+    expect(second.getByLabelText('Lunes')).toBeDisabled();
+    await user.click(second.getByLabelText('Sábado'));
+    fill(second, 1, '09:00', '13:00');
 
     await user.click(screen.getByLabelText('¿Requiere reserva previa? · Sí'));
-    await user.selectOptions(screen.getByLabelText(/Tipo de tarifa/i), 'con_costo');
-    await user.type(screen.getByLabelText(/Detalle de tarifa/i), '$15.000 por persona');
-
+    await user.selectOptions(screen.getByLabelText('Tipo de tarifa'), 'segun_actividad');
+    expect(screen.getByText('Agregar detalle de tarifa o cupo (opcional)').closest('details')).not.toHaveAttribute('open');
     await user.click(screen.getByRole('button', { name: 'Guardar ficha' }));
     await waitFor(() => expect(onSubmitRecord).toHaveBeenCalledTimes(1));
+    const op = onSubmitRecord.mock.calls[0]?.[0]?.operacion_detalle;
+    expect(op).toMatchObject({ modalidad_atencion: 'horario_fijo', reserva_previa: 'si', tarifa_tipo: 'segun_actividad' });
+    expect(op?.tarifa_detalle).toBeUndefined();
+    expect(op?.dias).toHaveLength(7);
+    for (const dia of ['lunes', 'martes', 'miercoles', 'jueves', 'viernes']) {
+      expect(op?.dias?.find(d => d.dia === dia)).toMatchObject({
+        activo: true, turnos: [{ inicio: '08:00', fin: '12:00' }, { inicio: '14:00', fin: '18:00' }],
+      });
+    }
+    expect(op?.dias?.find(d => d.dia === 'sabado')).toMatchObject({
+      activo: true, turnos: [{ inicio: '09:00', fin: '13:00' }],
+    });
+    expect(op?.dias?.find(d => d.dia === 'domingo')?.activo).toBe(false);
+  }, 90_000);
 
-    const submitted = onSubmitRecord.mock.calls[0]?.[0];
-    expect(submitted?.operacion_detalle?.modalidad_atencion).toBe('horario_fijo');
-    expect(submitted?.operacion_detalle?.dias).toHaveLength(7);
-    expect(submitted?.operacion_detalle?.dias?.find((d) => d.dia === 'domingo')?.activo).toBe(false);
-    expect(submitted?.operacion_detalle?.dias?.find((d) => d.dia === 'sabado')?.turnos).toEqual([
-      { inicio: '08:00', fin: '12:00' },
-      { inicio: '14:00', fin: '18:00' },
+  it('reabre horarios guardados por día y conserva tarifa y cupo al editar otro dato', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { onUpdateRecord } = renderDialog({
+      initialRecord: {
+        ...makeEditableRecord(),
+        operacion_detalle: {
+          modalidad_atencion: 'horario_fijo',
+          reserva_previa: 'no',
+          dias: [
+            { dia: 'lunes', activo: true, turnos: [{ inicio: '08:00', fin: '14:00' }] },
+            { dia: 'miercoles', activo: true, turnos: [{ inicio: '08:00', fin: '14:00' }] },
+            { dia: 'sabado', activo: true, turnos: [{ inicio: '09:00', fin: '13:00' }] },
+          ],
+          tarifa_tipo: 'no_aplica',
+          tarifa_detalle: 'Según el escenario',
+          capacidad: 'Máximo 16',
+        },
+      },
+    });
+    const first = within(screen.getByRole('group', { name: 'Horario 1' }));
+    expect(first.getByLabelText('Lunes')).toBeChecked();
+    expect(first.getByLabelText('Miércoles')).toBeChecked();
+    expect(first.getByLabelText('Martes')).not.toBeChecked();
+    expect(within(screen.getByRole('group', { name: 'Horario 2' })).getByLabelText('Sábado')).toBeChecked();
+    expect(screen.getByLabelText('Tipo de tarifa')).toHaveValue('no_aplica');
+    expect(screen.getByText('Ver o editar detalle de tarifa y cupo').closest('details')).not.toHaveAttribute('open');
+    await user.clear(screen.getByRole('textbox', { name: 'Nombre' }));
+    await user.type(screen.getByRole('textbox', { name: 'Nombre' }), 'Punto de prueba editado');
+    await user.click(screen.getByRole('button', { name: /Guardar cambios/i }));
+    await waitFor(() => expect(onUpdateRecord).toHaveBeenCalledTimes(1));
+    const updated = onUpdateRecord.mock.calls[0]?.[0];
+    expect(updated?.operacion_detalle).toMatchObject({
+      reserva_previa: 'no', tarifa_tipo: 'no_aplica', tarifa_detalle: 'Según el escenario', capacidad: 'Máximo 16',
+    });
+    expect(updated?.operacion_detalle?.dias?.filter(d => d.activo)).toEqual([
+      { dia: 'lunes', activo: true, turnos: [{ inicio: '08:00', fin: '14:00' }] },
+      { dia: 'miercoles', activo: true, turnos: [{ inicio: '08:00', fin: '14:00' }] },
+      { dia: 'sabado', activo: true, turnos: [{ inicio: '09:00', fin: '13:00' }] },
     ]);
-    expect(submitted?.operacion_detalle?.reserva_previa).toBe('si');
-    expect(submitted?.operacion_detalle?.tarifa_tipo).toBe('con_costo');
-    expect(submitted?.operacion).toContain('Horario fijo');
   }, 90_000);
 
   it('mantiene Bloques 5, 6, 7 y 8 independientes sin colapsar sin_verificar ni auto-llenar guianza en inglés ni preseleccionar autorizaciones', async () => {

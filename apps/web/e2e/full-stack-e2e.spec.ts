@@ -226,31 +226,30 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await dialog.getByLabel(/Estado de formalidad/i).selectOption('organizacion_comunitaria');
     await dialog.getByLabel(/Estado de RNT/i).selectOption('no_aplica');
 
-    // Block 4: Horarios (Todos los días 06:00-21:00, luego 2 turnos Lunes, solapamiento rechazado, replicar, reserva previa Sí)
+    // Block 4: weekday group with two shifts, a different Saturday, and no required price
     await dialog.getByLabel('Horario fijo').click();
-    await dialog.getByRole('button', { name: 'Todos los días' }).click();
-    await dialog.locator('#op-day-lunes-t0-start').fill('06:00');
-    await dialog.locator('#op-day-lunes-t0-end').fill('21:00');
-    await dialog.getByRole('button', { name: 'Replicar horario a días marcados desde Lunes' }).click();
-    await expect(dialog.locator('#op-day-domingo-t0-end')).toHaveValue('21:00');
-
-    // Test overlapping / invalid 2-turn schedule rejection before fixing
-    await dialog.locator('#op-day-lunes-t0-start').fill('08:00');
-    await dialog.locator('#op-day-lunes-t0-end').fill('12:00');
-    await dialog.getByRole('button', { name: 'Agregar segundo turno para Lunes' }).click();
-    await dialog.locator('#op-day-lunes-t1-start').fill('11:00');
-    await dialog.locator('#op-day-lunes-t1-end').fill('15:00');
+    const weekdays = dialog.getByRole('group', { name: 'Horario 1' });
+    await weekdays.getByRole('button', { name: 'Todos los días' }).click();
+    await expect(weekdays.getByLabel('Domingo', { exact: true })).toBeChecked();
+    await weekdays.getByLabel('Domingo', { exact: true }).uncheck();
+    await weekdays.getByLabel('Sábado', { exact: true }).uncheck();
+    await weekdays.getByLabel('Hora de inicio turno 1').fill('08:00');
+    await weekdays.getByLabel('Hora de fin turno 1').fill('12:00');
+    await weekdays.getByRole('button', { name: 'Agregar turno' }).click();
+    await weekdays.getByLabel('Hora de inicio turno 2').fill('11:00');
+    await weekdays.getByLabel('Hora de fin turno 2').fill('15:00');
     await expect(dialog.getByText(/no pueden solaparse/i)).toBeVisible();
-
-    // Fix 2nd turn and replicate to checked days (Mon-Sat; uncheck Sunday)
-    await dialog.locator('#op-day-lunes-t1-start').fill('14:00');
-    await dialog.locator('#op-day-lunes-t1-end').fill('18:00');
+    await weekdays.getByLabel('Hora de inicio turno 2').fill('14:00');
+    await weekdays.getByLabel('Hora de fin turno 2').fill('18:00');
     await expect(dialog.getByText(/no pueden solaparse/i)).toHaveCount(0);
-    await dialog.locator('#op-day-domingo').uncheck();
-    await dialog.getByRole('button', { name: 'Replicar horario a días marcados desde Lunes' }).click();
+    await dialog.getByRole('button', { name: 'Agregar horario distinto' }).click();
+    const saturday = dialog.getByRole('group', { name: 'Horario 2' });
+    await saturday.getByLabel('Sábado', { exact: true }).check();
+    await saturday.getByLabel('Hora de inicio turno 1').fill('09:00');
+    await saturday.getByLabel('Hora de fin turno 1').fill('13:00');
     await dialog.getByLabel('¿Requiere reserva previa? · Sí').click();
-    await dialog.getByLabel(/Tipo de tarifa/i).selectOption('con_costo');
-    await dialog.getByLabel(/Detalle de tarifa/i).fill('$25.000 por visitante (incluye guianza ficticia)');
+    await dialog.getByLabel('Tipo de tarifa').selectOption('segun_actividad');
+    await expect(dialog.getByLabel('Detalle de tarifa (opcional)')).not.toBeVisible();
 
     // Block 5: Servicios
     await dialog.getByLabel('Alimentación · Ofrece').click();
@@ -339,7 +338,7 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await dialog.getByLabel(/^Comuna o corregimiento/).selectOption('14');
     await dialog.getByLabel('Barrio oficial').selectOption('1414');
     await dialog.getByLabel('Solo con cita').click();
-    await expect(dialog.locator('#op-day-lunes')).toHaveCount(0);
+    await expect(dialog.getByRole('group', { name: 'Horario 1' })).toHaveCount(0);
     await dialog.getByLabel(/Canal o instrucciones de reserva/i).fill('WhatsApp institucional ficticio');
     await dialog.getByLabel(/Disponibilidad habitual/i).fill('Martes a sábado bajo cita');
     await dialog.getByRole('button', { name: 'Guardar borrador' }).click();
@@ -451,6 +450,9 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await expect(drawer.getByRole('region', { name: 'Inspección autorizada Ficha A' }).getByText('Marta Posada Ficticia')).toBeVisible();
     await expect(drawer.getByText('Observación C privada de promoción', { exact: true })).toBeVisible();
     await expect(drawer.getByText('Disponible con reserva previa de 48h', { exact: true })).toBeVisible();
+    await expect(drawer.getByText('Depende de la actividad', { exact: true })).toBeVisible();
+    await expect(drawer.getByText('08:00–12:00, 14:00–18:00', { exact: true })).toHaveCount(5);
+    await expect(drawer.getByText('09:00–13:00', { exact: true })).toBeVisible();
     await drawer.getByRole('button', { name: /Cerrar panel administrativo/i }).click();
 
     // Inspect historical establishment -> signature PNG loads for admin ONLY + "No capturado" for missing A fields

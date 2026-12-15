@@ -113,6 +113,13 @@ func TestValidateOperacionDetalle(t *testing.T) {
 		t.Fatalf("expected valid por_confirmar without days/tarifa, got %v", err)
 	}
 
+	for _, tipo := range []string{"segun_actividad", "no_aplica"} {
+		op := &OperacionDetalle{ModalidadAtencion: "por_confirmar", TarifaTipo: tipo}
+		if err := ValidateOperacionDetalle(op); err != nil {
+			t.Errorf("expected %q without a price to be valid: %v", tipo, err)
+		}
+	}
+
 	invalidCases := []struct {
 		name string
 		op   *OperacionDetalle

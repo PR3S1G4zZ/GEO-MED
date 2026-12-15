@@ -353,6 +353,7 @@ function formatTarifaSummary(op: InventoryOperacionDetalle): string {
   const tipoMap: Record<InventoryTarifaTipo, string> = {
     gratuito: 'Gratuito',
     con_costo: 'Con costo',
+    segun_actividad: 'Depende de la actividad',
     por_confirmar: 'Por confirmar',
     no_aplica: 'No aplica',
   };

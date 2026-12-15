@@ -254,7 +254,7 @@ func ValidateOperacionDetalle(op *OperacionDetalle) error {
 	}
 	if op.TarifaTipo != "" {
 		switch op.TarifaTipo {
-		case "gratuito", "con_costo", "por_confirmar", "no_aplica":
+		case "gratuito", "con_costo", "segun_actividad", "por_confirmar", "no_aplica":
 		default:
 			return fmt.Errorf("%w: tarifa_tipo inválido", ErrValidation)
 		}

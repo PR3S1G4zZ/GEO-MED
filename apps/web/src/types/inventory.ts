@@ -124,7 +124,7 @@ export type InventoryDiaSemana =
 
 export type InventoryReservaPrevia = 'si' | 'no' | 'por_confirmar';
 
-export type InventoryTarifaTipo = 'gratuito' | 'con_costo' | 'por_confirmar' | 'no_aplica';
+export type InventoryTarifaTipo = 'gratuito' | 'con_costo' | 'segun_actividad' | 'por_confirmar' | 'no_aplica';
 
 export interface InventoryTurnoHorario {
   inicio: string;

@@ -45,8 +45,6 @@ import {
   type InventoryAutorizacionEstado,
   type InventoryCaptureDraft,
   type InventoryCaptureSubmission,
-  type InventoryDiaHorario,
-  type InventoryDiaSemana,
   type InventoryDisposicionParticipar,
   type InventoryEditPhotoInput,
   type InventoryEditSubmission,
@@ -68,6 +66,15 @@ import {
   type InventoryTarifaTipo,
   type InventoryTurnoHorario,
 } from '../../types/inventory';
+
+import {
+  DAYS_OF_WEEK,
+  emptyScheduleGroup,
+  expandWeeklySchedule,
+  groupWeeklySchedule,
+  WeeklyScheduleFields,
+  type ScheduleGroup,
+} from './WeeklyScheduleFields';
 
 export interface InventoryFormDialogProps {
   open: boolean;
@@ -137,7 +144,7 @@ interface GeneralFormValues {
 
 interface OperacionFormState {
   modalidad_atencion: InventoryModalidadAtencion;
-  dias: InventoryDiaHorario[];
+  scheduleGroups: ScheduleGroup[];
   reserva_previa: InventoryReservaPrevia;
   reserva_canal: string;
   disponibilidad_cita: string;
@@ -187,16 +194,6 @@ interface ServiciosFormState {
   otros: InventoryServicioEstado;
   otros_detalle: string;
 }
-
-const DAYS_OF_WEEK: Array<{ key: InventoryDiaSemana; label: string }> = [
-  { key: 'lunes', label: 'Lunes' },
-  { key: 'martes', label: 'Martes' },
-  { key: 'miercoles', label: 'Miércoles' },
-  { key: 'jueves', label: 'Jueves' },
-  { key: 'viernes', label: 'Viernes' },
-  { key: 'sabado', label: 'Sábado' },
-  { key: 'domingo', label: 'Domingo' },
-];
 
 const FORMALIDAD_OPTIONS: Array<{ value: InventoryFormalidadEstado; label: string }> = [
   { value: 'por_verificar', label: 'Por verificar' },
@@ -333,14 +330,10 @@ const EMPTY_GENERAL: GeneralFormValues = {
   rnt: '',
 };
 
-function createEmptyDias(): InventoryDiaHorario[] {
-  return DAYS_OF_WEEK.map(({ key }) => ({ dia: key, activo: false, turnos: [] }));
-}
-
 function createEmptyOperacion(): OperacionFormState {
   return {
     modalidad_atencion: 'por_confirmar',
-    dias: createEmptyDias(),
+    scheduleGroups: [emptyScheduleGroup()],
     reserva_previa: 'por_confirmar',
     reserva_canal: '',
     disponibilidad_cita: '',
@@ -565,23 +558,9 @@ function hydrateOperacion(source: HydratableSource): OperacionFormState {
       observaciones: source.operacion ?? '',
     };
   }
-  const incomingByDay = new Map((detail.dias ?? []).map((item) => [item.dia, item]));
-  const dias = DAYS_OF_WEEK.map(({ key }) => {
-    const found = incomingByDay.get(key);
-    if (!found) return { dia: key, activo: false, turnos: [] };
-    return {
-      dia: key,
-      activo: Boolean(found.activo),
-      turnos: found.turnos?.length
-        ? found.turnos.map((t) => ({ inicio: t.inicio, fin: t.fin }))
-        : found.activo
-          ? [{ inicio: '', fin: '' }]
-          : [],
-    };
-  });
   return {
     modalidad_atencion: detail.modalidad_atencion ?? 'por_confirmar',
-    dias,
+    scheduleGroups: groupWeeklySchedule(detail.dias ?? []),
     reserva_previa: detail.reserva_previa ?? 'por_confirmar',
     reserva_canal: detail.reserva_canal ?? '',
     disponibilidad_cita: detail.disponibilidad_cita ?? '',
@@ -701,18 +680,7 @@ function buildOperacionPayload(state: OperacionFormState): InventoryOperacionDet
     tarifa_tipo: state.tarifa_tipo,
   };
   if (state.modalidad_atencion === 'horario_fijo') {
-    out.dias = state.dias.map((day) => ({
-      dia: day.dia,
-      activo: day.activo,
-      ...(day.activo && day.turnos?.length
-        ? {
-            turnos: day.turnos.map((t) => ({
-              inicio: t.inicio.trim(),
-              fin: t.fin.trim(),
-            })),
-          }
-        : {}),
-    }));
+    out.dias = expandWeeklySchedule(state.scheduleGroups);
   }
   if (state.reserva_canal.trim()) out.reserva_canal = state.reserva_canal.trim();
   if (state.modalidad_atencion === 'solo_con_cita' && state.disponibilidad_cita.trim()) {
@@ -842,6 +810,7 @@ function summarizeOperacion(op: InventoryOperacionDetalle): string | undefined {
     const tarifaMap: Record<InventoryTarifaTipo, string> = {
       gratuito: 'Gratuito',
       con_costo: 'Con costo',
+      segun_actividad: 'Depende de la actividad',
       por_confirmar: 'Por confirmar',
       no_aplica: 'No aplica',
     };
@@ -1216,96 +1185,11 @@ export function InventoryFormDialog({
     }
   };
 
-  const toggleDayActive = (dia: InventoryDiaSemana, active: boolean) => {
-    setOperacion((current) => ({
-      ...current,
-      dias: current.dias.map((d) => {
-        if (d.dia !== dia) return d;
-        return {
-          ...d,
-          activo: active,
-          turnos: active
-            ? d.turnos && d.turnos.length > 0
-              ? d.turnos
-              : [{ inicio: '', fin: '' }]
-            : d.turnos,
-        };
-      }),
-    }));
-    clearError('operacion-dias');
-    clearError(`operacion-dia-${dia}`);
-  };
-
-  const activateAllDays = () => {
-    setOperacion((current) => ({
-      ...current,
-      dias: current.dias.map((d) => ({
-        ...d,
-        activo: true,
-        turnos: d.turnos && d.turnos.length > 0 ? d.turnos : [{ inicio: '', fin: '' }],
-      })),
-    }));
-    clearError('operacion-dias');
-  };
-
-  const updateDayTurn = (
-    dia: InventoryDiaSemana,
-    turnIndex: number,
-    field: 'inicio' | 'fin',
-    value: string
-  ) => {
-    setOperacion((current) => ({
-      ...current,
-      dias: current.dias.map((d) => {
-        if (d.dia !== dia) return d;
-        const turnos = (d.turnos ?? []).map((t, i) =>
-          i === turnIndex ? { ...t, [field]: value } : t
-        );
-        return { ...d, turnos };
-      }),
-    }));
-    clearError(`operacion-dia-${dia}`);
-  };
-
-  const addDayTurn = (dia: InventoryDiaSemana) => {
-    setOperacion((current) => ({
-      ...current,
-      dias: current.dias.map((d) => {
-        if (d.dia !== dia) return d;
-        return { ...d, turnos: [...(d.turnos ?? []), { inicio: '', fin: '' }] };
-      }),
-    }));
-    clearError(`operacion-dia-${dia}`);
-  };
-
-  const removeDayTurn = (dia: InventoryDiaSemana, turnIndex: number) => {
-    setOperacion((current) => ({
-      ...current,
-      dias: current.dias.map((d) => {
-        if (d.dia !== dia) return d;
-        return { ...d, turnos: (d.turnos ?? []).filter((_, i) => i !== turnIndex) };
-      }),
-    }));
-    clearError(`operacion-dia-${dia}`);
-  };
-
-  const replicateScheduleToCheckedDays = (sourceDia: InventoryDiaSemana) => {
-    setOperacion((current) => {
-      const source = current.dias.find((d) => d.dia === sourceDia);
-      if (!source) return current;
-      const clonedTurnos = (source.turnos ?? []).map((t) => ({ ...t }));
-      return {
-        ...current,
-        dias: current.dias.map((d) =>
-          d.activo ? { ...d, turnos: clonedTurnos.map((t) => ({ ...t })) } : d
-        ),
-      };
-    });
-    setErrors((current) => {
-      const next = { ...current };
-      for (const { key } of DAYS_OF_WEEK) delete next[`operacion-dia-${key}`];
-      return next;
-    });
+  const updateScheduleGroups = (scheduleGroups: ScheduleGroup[]) => {
+    setOperacion((current) => ({ ...current, scheduleGroups }));
+    setErrors((current) => Object.fromEntries(
+      Object.entries(current).filter(([key]) => key !== 'operacion-dias' && !key.startsWith('operacion-grupo-'))
+    ));
   };
 
   const appendFiles = async (fileList: FileList | null) => {
@@ -1452,16 +1336,14 @@ export function InventoryFormDialog({
     }
 
     if (operacion.modalidad_atencion === 'horario_fijo') {
-      const activeDays = operacion.dias.filter((d) => d.activo);
-      if (activeDays.length === 0) {
-        nextErrors['operacion-dias'] =
-          'Selecciona al menos un día activo para el horario fijo.';
+      if (!operacion.scheduleGroups.some(({ days }) => days.length)) {
+        nextErrors['operacion-dias'] = 'Selecciona al menos un día activo para el horario fijo.';
       } else {
-        for (const day of activeDays) {
-          const dayLabel = DAYS_OF_WEEK.find((item) => item.key === day.dia)?.label ?? day.dia;
-          const dayErr = validateDayTurns(dayLabel, day.turnos);
-          if (dayErr) nextErrors[`operacion-dia-${day.dia}`] = dayErr;
-        }
+        operacion.scheduleGroups.forEach(({ days, turns }, index) => {
+          if (!days.length) return;
+          const error = validateDayTurns('Horario ' + (index + 1), turns);
+          if (error) nextErrors['operacion-grupo-' + index] = error;
+        });
       }
     }
 
@@ -1692,11 +1574,13 @@ export function InventoryFormDialog({
     }
     const hasValidFixedDays =
       operacion.modalidad_atencion === 'horario_fijo' &&
-      operacion.dias.some((d) => d.activo && !validateDayTurns(d.dia, d.turnos));
+      operacion.scheduleGroups.some(({ days, turns }) => days.length > 0 && !validateDayTurns('', turns));
     if (
       (operacion.modalidad_atencion === 'horario_fijo' && hasValidFixedDays) ||
       (operacion.modalidad_atencion === 'solo_con_cita' &&
         Boolean(operacion.reserva_canal.trim() || operacion.disponibilidad_cita.trim())) ||
+      operacion.reserva_previa !== 'por_confirmar' ||
+      operacion.tarifa_tipo !== 'por_confirmar' ||
       Boolean(operacion.capacidad.trim() || operacion.tarifa_detalle.trim())
     ) {
       count++;
@@ -2467,7 +2351,7 @@ export function InventoryFormDialog({
                     4. Operación
                   </h2>
                   <p className={hintClassName}>
-                    Registra la modalidad de atención, horarios por día, reserva previa, capacidad
+                    Registra la modalidad de atención, horarios, reserva previa, capacidad
                     y tarifa.
                   </p>
                 </div>
@@ -2498,7 +2382,10 @@ export function InventoryFormDialog({
                           value={value}
                           checked={operacion.modalidad_atencion === value}
                           onChange={() => {
-                            setOperacion((current) => ({ ...current, modalidad_atencion: value }));
+                            setOperacion((current) => ({
+                              ...current,
+                              modalidad_atencion: value,
+                            }));
                             clearError('operacion-dias');
                           }}
                           className="h-4 w-4 accent-accent"
@@ -2519,201 +2406,55 @@ export function InventoryFormDialog({
                 )}
 
                 {operacion.modalidad_atencion === 'horario_fijo' && (
-                  <div className="space-y-3 rounded-xl border border-border-subtle bg-canvas p-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-ink-primary">
-                        Días y turnos de atención
-                      </span>
-                      <button
-                        type="button"
-                        onClick={activateAllDays}
-                        className="min-h-11 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-accent hover:bg-accent-soft"
+                  <WeeklyScheduleFields
+                    groups={operacion.scheduleGroups}
+                    onChange={updateScheduleGroups}
+                    errors={errors}
+                    validateTurns={validateDayTurns}
+                  />
+                )}
+
+                <fieldset className="space-y-2">
+                  <legend className={labelClassName}>¿Requiere reserva previa?</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        ['si', 'Sí'],
+                        ['no', 'No'],
+                        ['por_confirmar', 'Por confirmar'],
+                      ] as const
+                    ).map(([val, lbl]) => (
+                      <label
+                        key={val}
+                        htmlFor={`op-reserva-${val}`}
+                        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold ${
+                          operacion.reserva_previa === val
+                            ? 'border-accent bg-accent-soft text-accent'
+                            : 'border-border-strong bg-surface text-ink-primary hover:bg-muted'
+                        }`}
                       >
-                        Todos los días
-                      </button>
-                    </div>
-
-                    {errors['operacion-dias'] && (
-                      <p role="alert" className="text-xs font-semibold text-status-error">
-                        {errors['operacion-dias']}
-                      </p>
-                    )}
-
-                    <div className="divide-y divide-border-subtle">
-                      {DAYS_OF_WEEK.map(({ key, label }) => {
-                        const dayState = operacion.dias.find((d) => d.dia === key) ?? {
-                          dia: key,
-                          activo: false,
-                          turnos: [],
-                        };
-                        const dayError = errors[`operacion-dia-${key}`];
-                        const liveError = dayState.activo
-                          ? (() => {
-                              const filled = (dayState.turnos ?? []).filter(
-                                (t) => t.inicio.trim() && t.fin.trim()
-                              );
-                              if (!filled.length) return null;
-                              return validateDayTurns(label, filled);
-                            })()
-                          : null;
-                        const shownError = dayError || liveError;
-
-                        return (
-                          <div key={key} className="py-2.5">
-                            <label
-                              htmlFor={`op-day-${key}`}
-                              className="inline-flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold text-ink-primary"
-                            >
-                              <input
-                                id={`op-day-${key}`}
-                                type="checkbox"
-                                checked={dayState.activo}
-                                onChange={(event) => toggleDayActive(key, event.target.checked)}
-                                className="h-4 w-4 rounded border-border-strong accent-accent"
-                              />
-                              <span>{label}</span>
-                            </label>
-
-                            {dayState.activo && (
-                              <fieldset
-                                aria-label={`Horario de ${label}`}
-                                className="mt-2 space-y-2 pl-6"
-                              >
-                                {(dayState.turnos ?? []).map((turno, tIndex) => (
-                                  <div
-                                    key={`${key}-t-${tIndex}`}
-                                    className="flex flex-wrap items-end gap-2"
-                                  >
-                                    <div>
-                                      <label
-                                        htmlFor={`op-day-${key}-t${tIndex}-start`}
-                                        className="mb-1 block text-xs font-medium text-ink-secondary"
-                                      >
-                                        Hora de inicio turno {tIndex + 1}
-                                      </label>
-                                      <input
-                                        id={`op-day-${key}-t${tIndex}-start`}
-                                        type="time"
-                                        value={turno.inicio}
-                                        onChange={(event) =>
-                                          updateDayTurn(key, tIndex, 'inicio', event.target.value)
-                                        }
-                                        aria-invalid={Boolean(shownError)}
-                                        className="min-h-11 rounded-xl border border-border-strong bg-surface px-3 text-base text-ink-primary md:text-sm"
-                                      />
-                                    </div>
-                                    <div>
-                                      <label
-                                        htmlFor={`op-day-${key}-t${tIndex}-end`}
-                                        className="mb-1 block text-xs font-medium text-ink-secondary"
-                                      >
-                                        Hora de fin turno {tIndex + 1}
-                                      </label>
-                                      <input
-                                        id={`op-day-${key}-t${tIndex}-end`}
-                                        type="time"
-                                        value={turno.fin}
-                                        onChange={(event) =>
-                                          updateDayTurn(key, tIndex, 'fin', event.target.value)
-                                        }
-                                        aria-invalid={Boolean(shownError)}
-                                        className="min-h-11 rounded-xl border border-border-strong bg-surface px-3 text-base text-ink-primary md:text-sm"
-                                      />
-                                    </div>
-                                    {(dayState.turnos?.length ?? 0) > 1 && (
-                                      <button
-                                        type="button"
-                                        onClick={() => removeDayTurn(key, tIndex)}
-                                        aria-label={`Quitar turno ${tIndex + 1} de ${label}`}
-                                        className="min-h-11 rounded-full border border-status-error/30 px-3 text-xs font-semibold text-status-error hover:bg-status-error-bg"
-                                      >
-                                        Quitar turno
-                                      </button>
-                                    )}
-                                  </div>
-                                ))}
-
-                                <div className="flex flex-wrap gap-2 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => addDayTurn(key)}
-                                    aria-label={`Agregar segundo turno para ${label}`}
-                                    className="min-h-11 rounded-full border border-border-strong bg-surface px-3 text-xs font-semibold text-ink-primary hover:bg-muted"
-                                  >
-                                    {(dayState.turnos?.length ?? 0) >= 2
-                                      ? 'Agregar otro turno'
-                                      : 'Agregar segundo turno'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => replicateScheduleToCheckedDays(key)}
-                                    aria-label={`Replicar horario a días marcados desde ${label}`}
-                                    className="min-h-11 rounded-full border border-border-strong bg-surface px-3 text-xs font-semibold text-accent hover:bg-accent-soft"
-                                  >
-                                    Replicar horario a días marcados
-                                  </button>
-                                </div>
-
-                                {shownError && (
-                                  <p
-                                    role="alert"
-                                    className="text-xs font-semibold text-status-error"
-                                  >
-                                    {shownError}
-                                  </p>
-                                )}
-                              </fieldset>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
+                        <input
+                          id={`op-reserva-${val}`}
+                          type="radio"
+                          name="operacion-reserva-previa"
+                          value={val}
+                          checked={operacion.reserva_previa === val}
+                          onChange={() =>
+                            setOperacion((current) => ({ ...current, reserva_previa: val }))
+                          }
+                          className="h-4 w-4 accent-accent"
+                        />
+                        <span>
+                          <span className="sr-only">¿Requiere reserva previa? · </span>
+                          {lbl}
+                        </span>
+                      </label>
+                    ))}
                   </div>
-                )}
-
-                {operacion.modalidad_atencion === 'horario_fijo' && (
-                  <fieldset className="space-y-2">
-                    <legend className={labelClassName}>¿Requiere reserva previa?</legend>
-                    <div className="flex flex-wrap gap-2">
-                      {(
-                        [
-                          ['si', 'Sí'],
-                          ['no', 'No'],
-                          ['por_confirmar', 'Por confirmar'],
-                        ] as const
-                      ).map(([val, lbl]) => (
-                        <label
-                          key={val}
-                          htmlFor={`op-reserva-${val}`}
-                          className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold ${
-                            operacion.reserva_previa === val
-                              ? 'border-accent bg-accent-soft text-accent'
-                              : 'border-border-strong bg-surface text-ink-primary hover:bg-muted'
-                          }`}
-                        >
-                          <input
-                            id={`op-reserva-${val}`}
-                            type="radio"
-                            name="operacion-reserva-previa"
-                            value={val}
-                            checked={operacion.reserva_previa === val}
-                            onChange={() =>
-                              setOperacion((current) => ({ ...current, reserva_previa: val }))
-                            }
-                            className="h-4 w-4 accent-accent"
-                          />
-                          <span>
-                            <span className="sr-only">¿Requiere reserva previa? · </span>
-                            {lbl}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                )}
+                </fieldset>
 
                 <div className="grid gap-4 md:grid-cols-2">
-                  {operacion.modalidad_atencion !== 'por_confirmar' && (
+                  {(operacion.modalidad_atencion === 'solo_con_cita' || operacion.reserva_previa === 'si' || operacion.reserva_canal) && (
                     <div>
                       <label className={labelClassName} htmlFor="op-reserva-canal">
                         Canal o instrucciones de reserva
@@ -2756,22 +2497,6 @@ export function InventoryFormDialog({
                   )}
 
                   <div>
-                    <label className={labelClassName} htmlFor="op-capacidad">
-                      Capacidad aproximada
-                    </label>
-                    <input
-                      id="op-capacidad"
-                      value={operacion.capacidad}
-                      onChange={(event) =>
-                        setOperacion((current) => ({ ...current, capacidad: event.target.value }))
-                      }
-                      maxLength={255}
-                      className={fieldClassName}
-                      placeholder="Ej. 25 personas por recorrido"
-                    />
-                  </div>
-
-                  <div>
                     <label className={labelClassName} htmlFor="op-duracion">
                       Duración estimada del recorrido o visita
                     </label>
@@ -2806,30 +2531,57 @@ export function InventoryFormDialog({
                       className={fieldClassName}
                     >
                       <option value="por_confirmar">Por confirmar</option>
-                      <option value="gratuito">Gratuito</option>
-                      <option value="con_costo">Con costo</option>
-                      <option value="no_aplica">No aplica</option>
+                      <option value="gratuito">Sin costo</option>
+                      <option value="con_costo">Tiene costo</option>
+                      <option value="segun_actividad">Depende de la actividad</option>
+                      {operacion.tarifa_tipo === 'no_aplica' && <option value="no_aplica">No aplica (valor anterior)</option>}
                     </select>
                   </div>
 
-                  <div>
-                    <label className={labelClassName} htmlFor="op-tarifa-detalle">
-                      Detalle de tarifa o condiciones
-                    </label>
-                    <input
-                      id="op-tarifa-detalle"
-                      value={operacion.tarifa_detalle}
-                      onChange={(event) =>
-                        setOperacion((current) => ({
-                          ...current,
-                          tarifa_detalle: event.target.value,
-                        }))
-                      }
-                      maxLength={500}
-                      className={fieldClassName}
-                      placeholder="Valor aproximado, rangos o condiciones"
-                    />
-                  </div>
+                  <details className="rounded-lg border border-border-subtle p-3 md:col-span-2">
+                    <summary className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-accent [&::-webkit-details-marker]:hidden">
+                      <ChevronDown aria-hidden="true" className="h-4 w-4" />
+                      {operacion.tarifa_detalle || operacion.capacidad
+                        ? 'Ver o editar detalle de tarifa y cupo'
+                        : 'Agregar detalle de tarifa o cupo (opcional)'}
+                    </summary>
+                    <div className="grid gap-3 pt-2 md:grid-cols-2">
+                      <div>
+                        <label className={labelClassName} htmlFor="op-capacidad">
+                          Capacidad aproximada (opcional)
+                        </label>
+                        <input
+                          id="op-capacidad"
+                          value={operacion.capacidad}
+                          onChange={(event) =>
+                            setOperacion((current) => ({ ...current, capacidad: event.target.value }))
+                          }
+                          maxLength={255}
+                          className={fieldClassName}
+                          placeholder="Ej. 25 personas por recorrido"
+                        />
+                      </div>
+
+                      <div>
+                        <label className={labelClassName} htmlFor="op-tarifa-detalle">
+                          Detalle de tarifa (opcional)
+                        </label>
+                        <input
+                          id="op-tarifa-detalle"
+                          value={operacion.tarifa_detalle}
+                          onChange={(event) =>
+                            setOperacion((current) => ({
+                              ...current,
+                              tarifa_detalle: event.target.value,
+                            }))
+                          }
+                          maxLength={500}
+                          className={fieldClassName}
+                          placeholder="Ej. La entrada es libre; la guianza tiene costo"
+                        />
+                      </div>
+                    </div>
+                  </details>
                 </div>
 
                 <div>

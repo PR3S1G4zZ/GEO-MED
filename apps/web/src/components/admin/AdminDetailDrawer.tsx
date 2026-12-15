@@ -989,6 +989,7 @@ function formatTarifaTipo(value?: InventoryTarifaTipo | null): string {
   switch (value) {
     case 'gratuito': return 'Gratuito';
     case 'con_costo': return 'Con costo';
+    case 'segun_actividad': return 'Depende de la actividad';
     case 'por_confirmar': return 'Por confirmar';
     case 'no_aplica': return 'No aplica';
     default: return NO_CAPTURADO;
