@@ -43,7 +43,7 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
     const manifestRes = await page.request.get('/manifest.webmanifest');
     expect(manifestRes.status()).toBe(200);
     const manifestJson = (await manifestRes.json()) as { name?: string };
-    expect(manifestJson.name).toContain('GeoEstablecimientos');
+    expect(manifestJson.name).toContain('GEO-MED');
 
     await page.evaluate(async () => {
       if ('serviceWorker' in navigator) {
@@ -95,7 +95,7 @@ test.describe('Suite E2E Full-Stack (PWA + Go API + Offline + Admin)', () => {
     await expect(page.getByText(/Sin conexión/i).first()).toBeVisible();
 
     await page.getByRole('button', { name: /Registrar establecimiento/i }).click();
-    await expect(page.getByText(/Pendiente de asignación \(sin conexión\)/i)).toBeVisible();
+    await expect(page.getByText(/Código pendiente de sincronización/i)).toBeVisible();
 
     await page.getByLabel(/Nombre del establecimiento/i).fill('Finca Café Santa Elena');
     await page.getByLabel(/Persona responsable/i).fill('Pedro Ospina Privado');

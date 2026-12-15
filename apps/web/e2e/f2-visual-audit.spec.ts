@@ -43,6 +43,30 @@ test.describe('Auditoría visual F2 — Experiencia cartográfica', () => {
 
       if (vp.isMobile) await expect(page.getByText('Filtros', { exact: true }).first()).toBeVisible();
 
+      if (vp.isMobile) {
+        await page.getByRole('button', { name: 'Abrir menú principal' }).click();
+        const menu = page.getByRole('dialog', { name: 'GEO-MED' });
+        await expect(menu.getByRole('button', { name: 'Acceso', exact: true })).toBeVisible();
+        await menu.getByRole('button', { name: 'Cerrar menú' }).click();
+      } else {
+        const actions = page.getByRole('group', { name: 'Acciones del mapa' });
+        await expect(actions.getByRole('button', { name: 'Acceso', exact: true })).toBeVisible();
+      }
+
+      await page.getByRole('button', { name: /^Registrar( establecimiento)?$/ }).click();
+      const form = page.getByRole('dialog', { name: 'Registrar establecimiento' });
+      await expect(form.getByRole('button', { name: 'Guardar registro' })).toBeVisible();
+      await expect(form.getByText(/Asignación automática \(1001/i)).toHaveCount(0);
+      await expect(form.getByText(/v1\.0-provisional/i)).toHaveCount(0);
+      const terms = form.getByRole('button', { name: 'Leer autorización completa' });
+      await terms.click();
+      await expect(terms).toHaveCount(0);
+      await expect(form.getByRole('button', { name: 'Ocultar autorización completa' })).toHaveAttribute('aria-expanded', 'true');
+      await expect(form.getByText(/no constituye por sí sola una firma digital certificada/i)).toBeVisible();
+      await form.getByRole('button', { name: 'Ocultar autorización completa' }).click();
+      await expect(form.getByText(/no constituye por sí sola una firma digital certificada/i)).toHaveCount(0);
+      await form.getByRole('button', { name: 'Cerrar formulario' }).click();
+
       // Verify selection opens contextual detail and highlights marker
       if (vp.isMobile) {
         // Expand mobile bottom sheet and select an item
