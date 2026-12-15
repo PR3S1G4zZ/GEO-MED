@@ -713,4 +713,200 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
     expect(adapter.uploadInventoryPhoto).not.toHaveBeenCalled();
     expect(await db.establishments.get(ESTABLISHMENT_ID)).toMatchObject({ sync_state: 'synced' });
   });
+
+  it('guarda y re-guarda borrador es_inventario sin sector y sincroniza todos los campos estructurados A+C sin duplicados', async () => {
+    const draft = await saveLocalInventoryDraft(
+      {
+        id: ESTABLISHMENT_ID,
+        capturado_por_id: CAPTURE_USER_ID,
+        capturado_por_nombre: CAPTURE_USER.nombre,
+        nombre: 'Borrador sin ruta todavía',
+        formalidad_estado: 'en_proceso',
+        rnt_estado: 'por_verificar',
+        operacion_detalle: {
+          modalidad_atencion: 'solo_con_cita',
+          reserva_previa: 'si',
+        },
+        priorizacion_observaciones: {
+          pertinencia: 'Borrador inicial',
+        },
+      },
+      db
+    );
+    expect(draft.es_inventario).toBe(true);
+    expect(draft.sector_codigo).toBeUndefined();
+
+    // Re-guardar sin sector no debe fallar ni tratarse como registro legado
+    const updatedDraft = await saveLocalInventoryDraft(
+      {
+        id: ESTABLISHMENT_ID,
+        capturado_por_id: CAPTURE_USER_ID,
+        capturado_por_nombre: CAPTURE_USER.nombre,
+        responsable_nombre: 'Contacto reservado',
+        responsable_correo: 'contacto@ejemplo.invalid',
+      },
+      db
+    );
+    expect(updatedDraft.es_inventario).toBe(true);
+    expect(updatedDraft.responsable_nombre).toBe('Contacto reservado');
+    expect(updatedDraft.operacion_detalle).toMatchObject({ modalidad_atencion: 'solo_con_cita' });
+
+    // Debe aparecer en el explorador local para poder reanudarse, sin exponer campos privados
+    const explorer = await loadLocalInventoryExplorerRecords(db);
+    expect(explorer.some((item) => item.id === ESTABLISHMENT_ID)).toBe(true);
+    const explorerItem = explorer.find((item) => item.id === ESTABLISHMENT_ID)!;
+    expect(explorerItem).not.toHaveProperty('responsable_nombre');
+    expect(explorerItem).not.toHaveProperty('responsable_correo');
+
+    // Finalizar el borrador asignando sector, GPS, fotos y todos los bloques estructurados A+C
+    const fullSubmission: InventoryCaptureSubmission = {
+      ...makeSubmission(),
+      responsable_nombre: 'Contacto reservado',
+      responsable_cargo: 'Directora',
+      responsable_telefono: '3009998877',
+      responsable_correo: 'contacto@ejemplo.invalid',
+      formalidad_estado: 'formalizado',
+      rnt_estado: 'tiene_rnt',
+      rnt: 'RNT-777',
+      operacion_detalle: {
+        modalidad_atencion: 'horario_fijo',
+        dias: [{ dia: 'sabado', activo: true, turnos: [{ inicio: '09:00', fin: '16:00' }] }],
+        reserva_previa: 'no',
+        tarifa_tipo: 'con_costo',
+      },
+      servicios_detalle: {
+        alimentacion: 'ofrece',
+        banos: 'ofrece',
+        parqueadero: 'sin_verificar',
+        guianza: 'ofrece',
+        transporte: 'no_ofrece',
+        otros: 'sin_verificar',
+      },
+      accesibilidad_detalle: {
+        movilidad_reducida: { estado: 'si' },
+        senalizacion: { estado: 'parcial' },
+        material_ingles: { estado: 'si' },
+        atencion_oral_ingles: { estado: 'bajo_reserva' },
+        guianza_ingles: { estado: 'no' },
+      },
+      seguridad_detalle: { medidas_seguridad: 'Señalización de emergencia' },
+      sostenibilidad_detalle: {
+        manejo_ambiental_residuos: 'Compostaje',
+        restricciones_aplica: 'no_aplica',
+      },
+      acuerdos_autorizacion_detalle: {
+        disposicion_participar: 'si',
+        autorizacion_datos: { estado: 'aceptada', version: 'v1.0-provisional' },
+        autorizacion_imagen: { estado: 'pendiente' },
+      },
+      priorizacion_observaciones: {
+        pertinencia: 'Alineado con ruta deporte',
+        promocion: 'Requiere pauta',
+      },
+    };
+    await saveLocalInventoryCharacterization(fullSubmission, db);
+
+    const serverResult = calculateInventoryPrioritization(SCORES);
+    let stagingAttempts = 0;
+    const adapter: SyncAdapter = {
+      upsertStaging: vi.fn(async () => {
+        stagingAttempts += 1;
+        return {
+          already_synced: false,
+          missing_photos: stagingAttempts === 1 ? [COVER_ID, SECOND_PHOTO_ID] : [],
+          priorizacion_resultado: serverResult,
+        };
+      }),
+      uploadStagedFile: vi.fn(),
+      uploadStagedGalleryPhoto: vi.fn(async (_id, photoId, _blob, checksum) => ({
+        tipo: 'fotografia',
+        id: photoId,
+        mime_type: 'image/jpeg',
+        tamano: 4,
+        checksum,
+      })),
+      commitStagedEstablishment: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('Error temporal antes de commit'))
+        .mockResolvedValueOnce({
+          establishment: commitRecord(ESTABLISHMENT_ID, serverResult),
+          idempotent: false,
+        }),
+    };
+
+    expect(
+      await syncOneRecord(ESTABLISHMENT_ID, 'tok', { db, adapter, currentUser: CAPTURE_USER })
+    ).toBe(false);
+    expect(
+      await syncOneRecord(ESTABLISHMENT_ID, 'tok', { db, adapter, currentUser: CAPTURE_USER })
+    ).toBe(true);
+
+    const stagedPayload = vi.mocked(adapter.upsertStaging).mock.calls[0]?.[1];
+    expect(stagedPayload).toMatchObject({
+      responsable_nombre: 'Contacto reservado',
+      responsable_cargo: 'Directora',
+      responsable_telefono: '3009998877',
+      responsable_correo: 'contacto@ejemplo.invalid',
+      formalidad_estado: 'formalizado',
+      rnt_estado: 'tiene_rnt',
+      rnt: 'RNT-777',
+      operacion_detalle: { modalidad_atencion: 'horario_fijo' },
+      servicios_detalle: { parqueadero: 'sin_verificar' },
+      accesibilidad_detalle: { guianza_ingles: { estado: 'no' } },
+      seguridad_detalle: { medidas_seguridad: 'Señalización de emergencia' },
+      sostenibilidad_detalle: { restricciones_aplica: 'no_aplica' },
+      acuerdos_autorizacion_detalle: {
+        autorizacion_datos: { estado: 'aceptada' },
+        autorizacion_imagen: { estado: 'pendiente' },
+      },
+      priorizacion_observaciones: {
+        pertinencia: 'Alineado con ruta deporte',
+        promocion: 'Requiere pauta',
+      },
+    });
+    expect(stagedPayload).not.toHaveProperty('responsable');
+    expect(adapter.commitStagedEstablishment).toHaveBeenCalledTimes(2);
+    expect(await db.establishments.get(ESTABLISHMENT_ID)).toMatchObject({
+      codigo: 'DEP-001',
+      sync_state: 'synced',
+      es_inventario: true,
+    });
+
+    // Verificar edición offline de campos estructurados A+C y observaciones por PATCH
+    const edited: InventoryEditSubmission = {
+      ...fullSubmission,
+      codigo: 'DEP-001',
+      formalidad_estado: 'organizacion_comunitaria',
+      rnt_estado: 'no_aplica',
+      rnt: null,
+      priorizacion_observaciones: { pertinencia: 'Observación actualizada en edición' },
+      fotografias: fullSubmission.fotografias.map((p) => ({ ...p, isNew: false })),
+      fotografias_eliminadas: [],
+      editor: CAPTURE_USER,
+    };
+    await saveLocalInventoryEdit(edited, db);
+    const editAdapter: SyncAdapter = {
+      upsertStaging: vi.fn(),
+      uploadStagedFile: vi.fn(),
+      uploadStagedGalleryPhoto: vi.fn(),
+      commitStagedEstablishment: vi.fn(),
+      updateInventory: vi.fn(async (id) => ({ establishment: { id, codigo: 'DEP-001' } })),
+      uploadInventoryPhoto: vi.fn(),
+      deleteInventoryPhoto: vi.fn(),
+      reorderInventoryPhotos: vi.fn(),
+    };
+    expect(
+      await syncOneRecord(ESTABLISHMENT_ID, 'tok', { db, adapter: editAdapter, currentUser: CAPTURE_USER })
+    ).toBe(true);
+    expect(editAdapter.updateInventory).toHaveBeenCalledWith(
+      ESTABLISHMENT_ID,
+      expect.objectContaining({
+        formalidad_estado: 'organizacion_comunitaria',
+        rnt_estado: 'no_aplica',
+        rnt: null,
+        priorizacion_observaciones: { pertinencia: 'Observación actualizada en edición' },
+      }),
+      'tok'
+    );
+  });
 });

@@ -184,4 +184,21 @@ describe('adaptador HTTP de fotos de inventario', () => {
     expect(new Headers(photoInit.headers).get('Authorization')).toBe('Bearer admin-token');
     expect(new Headers(photoInit.headers).get('Accept')).toBe('image/*');
   });
+
+  it('exporta GeoJSON autorizado de inventario A+C con token admin', async () => {
+    const geojson = { type: 'FeatureCollection', features: [] };
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify(geojson), {
+        status: 200,
+        headers: { 'Content-Type': 'application/geo+json' },
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const blob = await apiClient.exportAuthorizedInventory('admin-token', { comuna: '90' });
+    expect(blob.size).toBeGreaterThan(0);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/v1/admin/export/inventory?comuna=90');
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer admin-token');
+  });
 });

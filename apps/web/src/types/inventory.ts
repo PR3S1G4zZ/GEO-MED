@@ -12,6 +12,55 @@ export const INVENTORY_SECTOR_LABELS: Record<InventorySectorCode, string> = {
   'SEC-DEP': 'Santa Elena · Deporte',
 };
 
+export interface InventoryRouteOption {
+  value: InventorySectorCode;
+  label: string;
+  sector_codigo: InventorySectorCode;
+  ruta: string;
+  subruta: string;
+}
+
+export const INVENTORY_ROUTE_OPTIONS: readonly InventoryRouteOption[] = [
+  {
+    value: 'DEP',
+    label: 'Ruta Deporte',
+    sector_codigo: 'DEP',
+    ruta: 'Ruta Deporte',
+    subruta: 'Deporte',
+  },
+  {
+    value: 'SEC-CUL',
+    label: 'Santa Elena · Cultura',
+    sector_codigo: 'SEC-CUL',
+    ruta: 'Santa Elena',
+    subruta: 'Cultura',
+  },
+  {
+    value: 'SEC-SOC',
+    label: 'Santa Elena · Social',
+    sector_codigo: 'SEC-SOC',
+    ruta: 'Santa Elena',
+    subruta: 'Social',
+  },
+  {
+    value: 'SEC-DEP',
+    label: 'Santa Elena · Deporte',
+    sector_codigo: 'SEC-DEP',
+    ruta: 'Santa Elena',
+    subruta: 'Deporte',
+  },
+] as const;
+
+export const INVENTORY_RECORD_TYPES = [
+  'Atractivo',
+  'Operador',
+  'Prestador',
+  'Escenario',
+  'Servicio complementario',
+  'Infraestructura de apoyo',
+] as const;
+export type InventoryRecordType = (typeof INVENTORY_RECORD_TYPES)[number];
+
 export const INVENTORY_PRIORITIZATION_WEIGHTS = {
   pertinencia: 20,
   accesibilidad: 15,
@@ -36,12 +85,137 @@ export interface InventoryPrioritizationScores {
 
 export type InventoryPrioritizationDraftScores = Partial<InventoryPrioritizationScores>;
 
+export type InventoryPrioritizationObservations = Partial<
+  Record<InventoryPrioritizationCriterion, string | null>
+>;
+
 export type InventoryClassification = 'incluida' | 'complementaria' | 'solo_inventario';
 
 export interface InventoryPrioritizationResult {
   version_formula: string;
   puntaje_total: number;
   clasificacion: InventoryClassification;
+}
+
+export type InventoryFormalidadEstado =
+  | 'formalizado'
+  | 'en_proceso'
+  | 'informal'
+  | 'organizacion_comunitaria'
+  | 'no_aplica'
+  | 'por_verificar';
+
+export type InventoryRntEstado =
+  | 'tiene_rnt'
+  | 'otra_habilitacion'
+  | 'no_aplica'
+  | 'por_verificar';
+
+export type InventoryModalidadAtencion = 'horario_fijo' | 'solo_con_cita' | 'por_confirmar';
+
+export type InventoryDiaSemana =
+  | 'lunes'
+  | 'martes'
+  | 'miercoles'
+  | 'jueves'
+  | 'viernes'
+  | 'sabado'
+  | 'domingo';
+
+export type InventoryReservaPrevia = 'si' | 'no' | 'por_confirmar';
+
+export type InventoryTarifaTipo = 'gratuito' | 'con_costo' | 'por_confirmar' | 'no_aplica';
+
+export interface InventoryTurnoHorario {
+  inicio: string;
+  fin: string;
+}
+
+export interface InventoryDiaHorario {
+  dia: InventoryDiaSemana;
+  activo: boolean;
+  turnos?: InventoryTurnoHorario[];
+}
+
+export interface InventoryOperacionDetalle {
+  modalidad_atencion: InventoryModalidadAtencion;
+  dias?: InventoryDiaHorario[];
+  reserva_previa?: InventoryReservaPrevia;
+  reserva_canal?: string;
+  disponibilidad_cita?: string;
+  capacidad?: string;
+  tarifa_tipo?: InventoryTarifaTipo;
+  tarifa_detalle?: string;
+  duracion_recorrido?: string;
+  observaciones?: string;
+}
+
+export type InventoryServicioEstado = 'ofrece' | 'no_ofrece' | 'sin_verificar';
+
+export interface InventoryServiciosDetalle {
+  alimentacion: InventoryServicioEstado;
+  banos: InventoryServicioEstado;
+  parqueadero: InventoryServicioEstado;
+  guianza: InventoryServicioEstado;
+  transporte: InventoryServicioEstado;
+  otros: InventoryServicioEstado;
+  otros_detalle?: string;
+}
+
+export type InventoryAccesibilidadBaseEstado = 'si' | 'no' | 'parcial' | 'por_verificar';
+
+export type InventoryAccesibilidadIdiomaEstado =
+  | InventoryAccesibilidadBaseEstado
+  | 'bajo_reserva';
+
+export interface InventoryAccesibilidadItem<
+  TState extends string = InventoryAccesibilidadIdiomaEstado,
+> {
+  estado: TState;
+  observacion?: string;
+}
+
+export interface InventoryAccesibilidadDetalle {
+  movilidad_reducida: InventoryAccesibilidadItem<InventoryAccesibilidadBaseEstado>;
+  senalizacion: InventoryAccesibilidadItem<InventoryAccesibilidadBaseEstado>;
+  material_ingles: InventoryAccesibilidadItem<InventoryAccesibilidadBaseEstado>;
+  atencion_oral_ingles: InventoryAccesibilidadItem<InventoryAccesibilidadIdiomaEstado>;
+  guianza_ingles: InventoryAccesibilidadItem<InventoryAccesibilidadIdiomaEstado>;
+}
+
+export interface InventorySeguridadDetalle {
+  medidas_seguridad?: string;
+}
+
+export type InventoryRestriccionesEstado = 'aplica' | 'no_aplica' | 'por_verificar';
+
+export interface InventorySostenibilidadDetalle {
+  manejo_ambiental_residuos?: string;
+  restricciones_aplica?: InventoryRestriccionesEstado;
+  restricciones_detalle?: string;
+}
+
+export type InventoryDisposicionParticipar = 'si' | 'no' | 'por_confirmar';
+
+export type InventoryAutorizacionEstado =
+  | 'aceptada'
+  | 'pendiente'
+  | 'no_autorizada'
+  | 'no_aplica';
+
+export interface InventoryAutorizacionDetalle {
+  estado: InventoryAutorizacionEstado;
+  alcance?: string;
+  version?: string;
+  fecha?: string;
+  evidencia_ref?: string;
+}
+
+export interface InventoryAcuerdosAutorizacionDetalle {
+  disposicion_participar: InventoryDisposicionParticipar;
+  acuerdos_notas?: string;
+  autorizacion_datos: InventoryAutorizacionDetalle;
+  autorizacion_imagen: InventoryAutorizacionDetalle;
 }
 
 export interface InventoryGpsCapture {
@@ -83,6 +257,7 @@ export interface InventoryPhotoMetadata {
 export interface InventoryAssessmentInput {
   sector_codigo: InventorySectorCode;
   priorizacion: InventoryPrioritizationScores;
+  priorizacion_observaciones?: InventoryPrioritizationObservations | null;
   fotografias: InventoryPhotoInput[];
   version_formula?: typeof INVENTORY_FORMULA_VERSION;
 }
@@ -90,12 +265,13 @@ export interface InventoryAssessmentInput {
 export interface InventoryAssessmentDraft {
   sector_codigo?: InventorySectorCode;
   priorizacion?: InventoryPrioritizationDraftScores;
+  priorizacion_observaciones?: InventoryPrioritizationObservations | null;
   fotografias?: InventoryPhotoInput[];
   version_formula?: typeof INVENTORY_FORMULA_VERSION;
 }
 
 export interface InventoryRecordTextFields {
-  /** Localized kind chosen by the field worker; free text until an official catalog exists. */
+  /** Localized kind chosen by the field worker; structured catalog with historical edit compatibility. */
   tipo: string;
   nombre: string;
   comuna_codigo: string;
@@ -110,13 +286,25 @@ export interface InventoryRecordTextFields {
   direccion?: string | null;
   barrio_vereda_texto?: string | null;
   contacto_privado?: string | null;
+  responsable_nombre?: string | null;
+  responsable_cargo?: string | null;
+  responsable_telefono?: string | null;
+  responsable_correo?: string | null;
+  formalidad_estado?: InventoryFormalidadEstado | null;
+  rnt_estado?: InventoryRntEstado | null;
   rnt?: string | null;
   operacion?: string | null;
+  operacion_detalle?: InventoryOperacionDetalle | null;
   servicios?: string | null;
+  servicios_detalle?: InventoryServiciosDetalle | null;
   accesibilidad?: string | null;
+  accesibilidad_detalle?: InventoryAccesibilidadDetalle | null;
   seguridad?: string | null;
+  seguridad_detalle?: InventorySeguridadDetalle | null;
   sostenibilidad?: string | null;
+  sostenibilidad_detalle?: InventorySostenibilidadDetalle | null;
   acuerdos?: string | null;
+  acuerdos_autorizacion_detalle?: InventoryAcuerdosAutorizacionDetalle | null;
 }
 
 /** Complete inventory form output accepted by local persistence and the inventory staging adapter. */
@@ -150,6 +338,7 @@ export interface InventoryEditSubmission extends Omit<InventoryCaptureSubmission
 
 /** Partial offline draft. Missing GPS remains absent and never becomes a fabricated map point. */
 export interface InventoryCaptureDraft extends InventoryAssessmentDraft {
+  es_inventario?: boolean;
   capturado_por_id: string;
   capturado_por_nombre: string;
   id?: string;
@@ -166,13 +355,25 @@ export interface InventoryCaptureDraft extends InventoryAssessmentDraft {
   direccion?: string | null;
   barrio_vereda_texto?: string | null;
   contacto_privado?: string | null;
+  responsable_nombre?: string | null;
+  responsable_cargo?: string | null;
+  responsable_telefono?: string | null;
+  responsable_correo?: string | null;
+  formalidad_estado?: InventoryFormalidadEstado | null;
+  rnt_estado?: InventoryRntEstado | null;
   rnt?: string | null;
   operacion?: string | null;
+  operacion_detalle?: InventoryOperacionDetalle | null;
   servicios?: string | null;
+  servicios_detalle?: InventoryServiciosDetalle | null;
   accesibilidad?: string | null;
+  accesibilidad_detalle?: InventoryAccesibilidadDetalle | null;
   seguridad?: string | null;
+  seguridad_detalle?: InventorySeguridadDetalle | null;
   sostenibilidad?: string | null;
+  sostenibilidad_detalle?: InventorySostenibilidadDetalle | null;
   acuerdos?: string | null;
+  acuerdos_autorizacion_detalle?: InventoryAcuerdosAutorizacionDetalle | null;
   gps?: InventoryGpsCapture | null;
 }
 
@@ -185,6 +386,7 @@ export interface InventoryExplorerRecord {
   id: string;
   codigo: string;
   sync_state: 'draft' | 'pending' | 'syncing' | 'synced' | 'failed';
+  es_inventario?: boolean;
   sector_codigo: InventorySectorCode;
   tipo: string | null;
   nombre: string;

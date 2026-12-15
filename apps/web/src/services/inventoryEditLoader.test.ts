@@ -208,4 +208,78 @@ describe('carga privada de ficha para edición', () => {
     ).rejects.toThrow('captura GPS real');
     expect(adapter.fetchPrivateInventoryPhoto).not.toHaveBeenCalled();
   });
+
+  it('hidrata campos estructurados A+C y observaciones de priorización manteniendo null cuando faltan', async () => {
+    const { detail, blobs } = await makeFixture();
+    detail.establishment.ficha = {
+      ...detail.establishment.ficha!,
+      responsable_nombre: 'Responsable Estructurada',
+      responsable_cargo: 'Coordinación',
+      responsable_telefono: '3001234567',
+      responsable_correo: 'resp@ejemplo.invalid',
+      formalidad_estado: 'formalizado',
+      rnt_estado: 'tiene_rnt',
+      rnt: 'RNT-555',
+      operacion_detalle: {
+        modalidad_atencion: 'horario_fijo',
+        dias: [{ dia: 'sabado', activo: true, turnos: [{ inicio: '08:00', fin: '16:00' }] }],
+        reserva_previa: 'si',
+        tarifa_tipo: 'con_costo',
+      },
+      servicios_detalle: {
+        alimentacion: 'ofrece',
+        banos: 'ofrece',
+        parqueadero: 'sin_verificar',
+        guianza: 'ofrece',
+        transporte: 'no_ofrece',
+        otros: 'sin_verificar',
+      },
+      accesibilidad_detalle: {
+        movilidad_reducida: { estado: 'parcial', observacion: 'Rampa lateral' },
+        senalizacion: { estado: 'si' },
+        material_ingles: { estado: 'no' },
+        atencion_oral_ingles: { estado: 'bajo_reserva' },
+        guianza_ingles: { estado: 'no' },
+      },
+      seguridad_detalle: { medidas_seguridad: 'Botiquín' },
+      sostenibilidad_detalle: { restricciones_aplica: 'no_aplica' },
+      acuerdos_autorizacion_detalle: {
+        disposicion_participar: 'si',
+        autorizacion_datos: { estado: 'aceptada', version: 'v1.0-provisional' },
+        autorizacion_imagen: { estado: 'pendiente' },
+      },
+    };
+    detail.establishment.priorizaciones[0]!.observaciones = {
+      pertinencia: 'Alta relevancia territorial',
+      promocion: 'Falta señalética',
+    };
+    const adapter: InventoryEditLoaderAdapter = {
+      fetchInventoryDetail: vi.fn(async () => detail),
+      fetchPrivateInventoryPhoto: vi.fn(async (_id, photoId) => blobs.get(photoId)!),
+    };
+
+    const submission = await loadInventoryEditSubmission(ESTABLISHMENT_ID, editor, 'admin-token', adapter);
+    expect(submission).toMatchObject({
+      responsable_nombre: 'Responsable Estructurada',
+      responsable_cargo: 'Coordinación',
+      responsable_telefono: '3001234567',
+      responsable_correo: 'resp@ejemplo.invalid',
+      formalidad_estado: 'formalizado',
+      rnt_estado: 'tiene_rnt',
+      rnt: 'RNT-555',
+      operacion_detalle: { modalidad_atencion: 'horario_fijo' },
+      servicios_detalle: { parqueadero: 'sin_verificar' },
+      accesibilidad_detalle: { guianza_ingles: { estado: 'no' } },
+      seguridad_detalle: { medidas_seguridad: 'Botiquín' },
+      sostenibilidad_detalle: { restricciones_aplica: 'no_aplica' },
+      acuerdos_autorizacion_detalle: {
+        autorizacion_datos: { estado: 'aceptada' },
+        autorizacion_imagen: { estado: 'pendiente' },
+      },
+      priorizacion_observaciones: {
+        pertinencia: 'Alta relevancia territorial',
+        promocion: 'Falta señalética',
+      },
+    });
+  });
 });

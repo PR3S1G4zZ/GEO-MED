@@ -108,4 +108,65 @@ describe('GeoLocalDatabase schema migration', () => {
       await Dexie.delete(dbName);
     }
   });
+
+  it('conserva borradores de inventario sin sector con campos estructurados A+C tras reabrir', async () => {
+    const dbName = `geo_ac_draft_${Math.random().toString(36).slice(2)}`;
+    const id = '33333333-3333-4333-8333-333333333333';
+    const db = new GeoLocalDatabase(dbName);
+    try {
+      await db.open();
+      await db.establishments.put({
+        id,
+        codigo: 'BORR',
+        nombre: 'Borrador AC sin ruta',
+        responsable: null,
+        comuna_codigo: '90',
+        comuna_nombre: 'Santa Elena',
+        barrio_codigo: null,
+        barrio_nombre: null,
+        latitud: null,
+        longitud: null,
+        precision_gps: null,
+        fecha_captura: null,
+        fecha_sincronizacion: null,
+        estado: 'activo',
+        sync_state: 'draft',
+        consentimiento: null,
+        sync_error: null,
+        retry_count: 0,
+        next_retry_at: null,
+        created_at: '2026-12-15T10:00:00.000Z',
+        updated_at: '2026-12-15T10:00:00.000Z',
+        es_inventario: true,
+        sector_codigo: null,
+        formalidad_estado: 'en_proceso',
+        rnt_estado: 'por_verificar',
+        operacion_detalle: {
+          modalidad_atencion: 'solo_con_cita',
+          reserva_previa: 'si',
+        },
+        priorizacion_observaciones: {
+          pertinencia: 'Pendiente validar sector',
+        },
+      });
+      db.close();
+
+      const reopened = new GeoLocalDatabase(dbName);
+      await reopened.open();
+      const loaded = await reopened.establishments.get(id);
+      expect(loaded).toMatchObject({
+        id,
+        es_inventario: true,
+        sector_codigo: null,
+        formalidad_estado: 'en_proceso',
+        rnt_estado: 'por_verificar',
+        operacion_detalle: { modalidad_atencion: 'solo_con_cita', reserva_previa: 'si' },
+        priorizacion_observaciones: { pertinencia: 'Pendiente validar sector' },
+      });
+      reopened.close();
+    } finally {
+      db.close();
+      await Dexie.delete(dbName);
+    }
+  });
 });

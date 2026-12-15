@@ -20,6 +20,8 @@ import {
   type InventoryGpsCapture,
   type InventoryPhotoInput,
   type InventoryPhotoManifestItem,
+  type InventoryPrioritizationCriterion,
+  type InventoryPrioritizationObservations,
   type InventoryPrioritizationResult,
   type InventoryPrioritizationScores,
 } from '../types/inventory';
@@ -235,7 +237,12 @@ export async function saveLocalInventoryCharacterization(
   validateInventoryCaptureSubmission(submission);
   const now = new Date().toISOString();
   const existing = await db.establishments.get(submission.id);
-  if (existing && !existing.sector_codigo) {
+  const isExistingInventory = Boolean(
+    existing?.es_inventario ||
+      existing?.sector_codigo ||
+      (existing?.capturado_por_id && existing.consentimiento === null)
+  );
+  if (existing && !isExistingInventory) {
     throw new Error('No se puede convertir un registro histórico en ficha de inventario.');
   }
   if (existing?.sync_state === 'synced') {
@@ -279,6 +286,7 @@ export async function saveLocalInventoryCharacterization(
     next_retry_at: Date.now(),
     created_at: existing?.created_at ?? now,
     updated_at: now,
+    es_inventario: true,
     sector_codigo: submission.sector_codigo,
     priorizacion: submission.priorizacion,
     version_formula: INVENTORY_FORMULA_VERSION,
@@ -336,10 +344,15 @@ export async function saveLocalInventoryDraft(
   if (existing?.sync_state === 'synced') {
     throw new Error('La ficha ya está numerada; usa el flujo de edición de inventario.');
   }
-  if (existing?.sector_codigo && existing.capturado_por_id !== draft.capturado_por_id) {
+  const isExistingInventory = Boolean(
+    existing?.es_inventario ||
+      existing?.sector_codigo ||
+      (existing?.capturado_por_id && existing.consentimiento === null)
+  );
+  if (existing && isExistingInventory && existing.capturado_por_id !== draft.capturado_por_id) {
     throw new Error('El borrador pertenece a otra persona y no se puede reasignar.');
   }
-  if (existing && !existing.sector_codigo) {
+  if (existing && !isExistingInventory) {
     throw new Error('No se puede convertir un registro histórico en borrador de inventario.');
   }
   const resolved = mergeDefinedDraft(existing, { ...draft, id });
@@ -349,6 +362,7 @@ export async function saveLocalInventoryDraft(
     ...(existing ?? {} as LocalEstablishmentRecord),
     id,
     codigo: 'BORR',
+    es_inventario: true,
     tipo: nullableText(resolved.tipo),
     nombre: resolved.nombre?.trim() ?? '',
     responsable: null,
@@ -408,7 +422,7 @@ export async function saveLocalInventoryEdit(
   if (existing && existing.sync_state !== 'synced') {
     throw new Error('Sincroniza o descarta el cambio pendiente antes de volver a editar la ficha.');
   }
-  if (existing && !existing.sector_codigo) {
+  if (existing && !existing.es_inventario && !existing.sector_codigo) {
     throw new Error('No se puede editar como inventario un registro histórico.');
   }
   if (existing && existing.codigo !== submission.codigo) {
@@ -490,6 +504,7 @@ export async function saveLocalInventoryEdit(
     next_retry_at: nextRetryAt,
     created_at: existing?.created_at ?? now,
     updated_at: now,
+    es_inventario: true,
     sector_codigo: existing?.sector_codigo ?? submission.sector_codigo,
     priorizacion: submission.priorizacion,
     version_formula: INVENTORY_FORMULA_VERSION,
@@ -603,13 +618,26 @@ function optionalInventoryTextFields(
   | 'direccion'
   | 'barrio_vereda_texto'
   | 'contacto_privado'
+  | 'responsable_nombre'
+  | 'responsable_cargo'
+  | 'responsable_telefono'
+  | 'responsable_correo'
+  | 'formalidad_estado'
+  | 'rnt_estado'
   | 'rnt'
   | 'operacion'
+  | 'operacion_detalle'
   | 'servicios'
+  | 'servicios_detalle'
   | 'accesibilidad'
+  | 'accesibilidad_detalle'
   | 'seguridad'
+  | 'seguridad_detalle'
   | 'sostenibilidad'
+  | 'sostenibilidad_detalle'
   | 'acuerdos'
+  | 'acuerdos_autorizacion_detalle'
+  | 'priorizacion_observaciones'
 > {
   return {
     ruta: nullableText(fields.ruta),
@@ -619,19 +647,33 @@ function optionalInventoryTextFields(
     direccion: nullableText(fields.direccion),
     barrio_vereda_texto: nullableText(fields.barrio_vereda_texto),
     contacto_privado: nullableText(fields.contacto_privado),
+    responsable_nombre: nullableText(fields.responsable_nombre),
+    responsable_cargo: nullableText(fields.responsable_cargo),
+    responsable_telefono: nullableText(fields.responsable_telefono),
+    responsable_correo: nullableText(fields.responsable_correo),
+    formalidad_estado: fields.formalidad_estado ?? null,
+    rnt_estado: fields.rnt_estado ?? null,
     rnt: nullableText(fields.rnt),
     operacion: nullableText(fields.operacion),
+    operacion_detalle: fields.operacion_detalle ?? null,
     servicios: nullableText(fields.servicios),
+    servicios_detalle: fields.servicios_detalle ?? null,
     accesibilidad: nullableText(fields.accesibilidad),
+    accesibilidad_detalle: fields.accesibilidad_detalle ?? null,
     seguridad: nullableText(fields.seguridad),
+    seguridad_detalle: fields.seguridad_detalle ?? null,
     sostenibilidad: nullableText(fields.sostenibilidad),
+    sostenibilidad_detalle: fields.sostenibilidad_detalle ?? null,
     acuerdos: nullableText(fields.acuerdos),
+    acuerdos_autorizacion_detalle: fields.acuerdos_autorizacion_detalle ?? null,
+    priorizacion_observaciones: normalizeObservations(fields.priorizacion_observaciones),
   };
 }
 
 function inventoryPayloadTextFields(
   record: LocalEstablishmentRecord
 ): Partial<InventoryStagingPayload> {
+  const nonEmptyObs = compactObservations(record.priorizacion_observaciones);
   return {
     ...(record.ruta ? { ruta: record.ruta } : {}),
     ...(record.subruta ? { subruta: record.subruta } : {}),
@@ -640,14 +682,68 @@ function inventoryPayloadTextFields(
     ...(record.direccion ? { direccion: record.direccion } : {}),
     ...(record.barrio_vereda_texto ? { barrio_vereda_texto: record.barrio_vereda_texto } : {}),
     ...(record.contacto_privado ? { contacto_privado: record.contacto_privado } : {}),
+    ...(record.responsable_nombre ? { responsable_nombre: record.responsable_nombre } : {}),
+    ...(record.responsable_cargo ? { responsable_cargo: record.responsable_cargo } : {}),
+    ...(record.responsable_telefono ? { responsable_telefono: record.responsable_telefono } : {}),
+    ...(record.responsable_correo ? { responsable_correo: record.responsable_correo } : {}),
+    ...(record.formalidad_estado ? { formalidad_estado: record.formalidad_estado } : {}),
+    ...(record.rnt_estado ? { rnt_estado: record.rnt_estado } : {}),
     ...(record.rnt ? { rnt: record.rnt } : {}),
     ...(record.operacion ? { operacion: record.operacion } : {}),
+    ...(record.operacion_detalle ? { operacion_detalle: record.operacion_detalle } : {}),
     ...(record.servicios ? { servicios: record.servicios } : {}),
+    ...(record.servicios_detalle ? { servicios_detalle: record.servicios_detalle } : {}),
     ...(record.accesibilidad ? { accesibilidad: record.accesibilidad } : {}),
+    ...(record.accesibilidad_detalle ? { accesibilidad_detalle: record.accesibilidad_detalle } : {}),
     ...(record.seguridad ? { seguridad: record.seguridad } : {}),
+    ...(record.seguridad_detalle ? { seguridad_detalle: record.seguridad_detalle } : {}),
     ...(record.sostenibilidad ? { sostenibilidad: record.sostenibilidad } : {}),
+    ...(record.sostenibilidad_detalle ? { sostenibilidad_detalle: record.sostenibilidad_detalle } : {}),
     ...(record.acuerdos ? { acuerdos: record.acuerdos } : {}),
+    ...(record.acuerdos_autorizacion_detalle
+      ? { acuerdos_autorizacion_detalle: record.acuerdos_autorizacion_detalle }
+      : {}),
+    ...(nonEmptyObs ? { priorizacion_observaciones: nonEmptyObs } : {}),
   };
+}
+
+function normalizeObservations(
+  obs: InventoryPrioritizationObservations | null | undefined
+): InventoryPrioritizationObservations | null {
+  if (!obs) return null;
+  const criteria: InventoryPrioritizationCriterion[] = [
+    'pertinencia',
+    'accesibilidad',
+    'sostenibilidad',
+    'calidad_seguridad',
+    'logistica',
+    'articulacion',
+    'promocion',
+  ];
+  const out: InventoryPrioritizationObservations = {};
+  for (const key of criteria) {
+    const val = obs[key];
+    if (val !== undefined) {
+      out[key] = nullableText(val);
+    }
+  }
+  return out;
+}
+
+function compactObservations(
+  obs: InventoryPrioritizationObservations | null | undefined
+): InventoryPrioritizationObservations | undefined {
+  if (!obs) return undefined;
+  const out: InventoryPrioritizationObservations = {};
+  let hasAny = false;
+  for (const [key, value] of Object.entries(obs)) {
+    const clean = nullableText(value);
+    if (clean) {
+      out[key as InventoryPrioritizationCriterion] = clean;
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : undefined;
 }
 
 function nullableText(value: string | null | undefined): string | null {
@@ -972,6 +1068,7 @@ async function fetchInventoryPrioritizationResult(
   submittedResult: InventoryPrioritizationResult;
   latestScores: InventoryPrioritizationScores;
   latestResult: InventoryPrioritizationResult;
+  latestObservations?: InventoryPrioritizationObservations | null;
 }> {
   if (!adapter.fetchInventoryDetail) {
     throw new Error('Se requiere consultar el detalle privado para validar la ficha ya sincronizada.');
@@ -1008,7 +1105,12 @@ async function fetchInventoryPrioritizationResult(
   if (!inventoryPrioritizationResultsMatch(calculatedLatestResult, latestResult)) {
     throw new Error('La priorización más reciente del servidor no coincide con la fórmula local.');
   }
-  return { submittedResult, latestScores, latestResult };
+  return {
+    submittedResult,
+    latestScores,
+    latestResult,
+    latestObservations: latestEvaluation.observaciones ?? null,
+  };
 }
 
 function scoresFromEvaluation(
@@ -1131,7 +1233,7 @@ export async function syncOneRecord(
     return true;
   }
 
-  if (est.sector_codigo) {
+  if (est.es_inventario || est.sector_codigo) {
     const currentUser = resolveCurrentUser(options.currentUser);
     const queue = await db.syncQueue.get(est.id);
     const operation = queue?.operation ?? 'create';
@@ -1306,7 +1408,8 @@ async function syncInventoryRecord(
         establishment.id,
         stagingRes.codigo,
         serverState.latestResult,
-        serverState.latestScores
+        serverState.latestScores,
+        serverState.latestObservations
       );
       return true;
     }
@@ -1492,6 +1595,9 @@ function inventoryUpdatePayload(record: LocalEstablishmentRecord): InventoryUpda
     barrio_codigo: record.barrio_codigo,
     gps: record.gps,
     priorizacion: scores,
+    ...(record.priorizacion_observaciones != null
+      ? { priorizacion_observaciones: record.priorizacion_observaciones }
+      : {}),
     version_formula: INVENTORY_FORMULA_VERSION,
     ruta: record.ruta,
     subruta: record.subruta,
@@ -1500,13 +1606,27 @@ function inventoryUpdatePayload(record: LocalEstablishmentRecord): InventoryUpda
     direccion: record.direccion,
     barrio_vereda_texto: record.barrio_vereda_texto,
     contacto_privado: record.contacto_privado,
+    ...(record.responsable_nombre !== undefined ? { responsable_nombre: record.responsable_nombre } : {}),
+    ...(record.responsable_cargo !== undefined ? { responsable_cargo: record.responsable_cargo } : {}),
+    ...(record.responsable_telefono !== undefined ? { responsable_telefono: record.responsable_telefono } : {}),
+    ...(record.responsable_correo !== undefined ? { responsable_correo: record.responsable_correo } : {}),
+    ...(record.formalidad_estado !== undefined ? { formalidad_estado: record.formalidad_estado } : {}),
+    ...(record.rnt_estado !== undefined ? { rnt_estado: record.rnt_estado } : {}),
     rnt: record.rnt,
     operacion: record.operacion,
+    ...(record.operacion_detalle !== undefined ? { operacion_detalle: record.operacion_detalle } : {}),
     servicios: record.servicios,
+    ...(record.servicios_detalle !== undefined ? { servicios_detalle: record.servicios_detalle } : {}),
     accesibilidad: record.accesibilidad,
+    ...(record.accesibilidad_detalle !== undefined ? { accesibilidad_detalle: record.accesibilidad_detalle } : {}),
     seguridad: record.seguridad,
+    ...(record.seguridad_detalle !== undefined ? { seguridad_detalle: record.seguridad_detalle } : {}),
     sostenibilidad: record.sostenibilidad,
+    ...(record.sostenibilidad_detalle !== undefined ? { sostenibilidad_detalle: record.sostenibilidad_detalle } : {}),
     acuerdos: record.acuerdos,
+    ...(record.acuerdos_autorizacion_detalle !== undefined
+      ? { acuerdos_autorizacion_detalle: record.acuerdos_autorizacion_detalle }
+      : {}),
   };
 }
 
@@ -1515,7 +1635,8 @@ async function markSynced(
   id: string,
   codigo: string,
   authoritativeResult?: InventoryPrioritizationResult,
-  authoritativeScores?: InventoryPrioritizationScores
+  authoritativeScores?: InventoryPrioritizationScores,
+  authoritativeObservations?: InventoryPrioritizationObservations | null
 ): Promise<void> {
   const nowIso = new Date().toISOString();
   await db.transaction('rw', db.establishments, db.syncQueue, async () => {
@@ -1528,6 +1649,9 @@ async function markSynced(
       updated_at: nowIso,
       ...(authoritativeScores ? { priorizacion: authoritativeScores } : {}),
       ...(authoritativeResult ? { priorizacion_resultado: authoritativeResult } : {}),
+      ...(authoritativeObservations !== undefined
+        ? { priorizacion_observaciones: authoritativeObservations }
+        : {}),
     });
     await db.syncQueue.update(id, {
       status: 'synced',
@@ -1629,7 +1753,7 @@ export async function loadLocalEstablishmentsForMap(
   for (const r of rows) {
     // Inventory records are projected by the inventory explorer, which owns gallery URLs.
     // Keep them out of this legacy map path before reading blobs or allocating object URLs.
-    if (r.sector_codigo) continue;
+    if (r.es_inventario || r.sector_codigo) continue;
     if (
       r.estado !== 'activo' ||
       r.sync_state === 'draft' ||

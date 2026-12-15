@@ -340,6 +340,10 @@ export const apiClient = {
   async exportEsriJSON(token: string, params?: { q?: string; comuna?: string; barrio?: string; estado?: string }): Promise<Blob> {
     return fetchExportBlob('/admin/export/esri-json', token, params);
   },
+
+  async exportAuthorizedInventory(token: string, params?: { q?: string; comuna?: string; barrio?: string; estado?: string }): Promise<Blob> {
+    return fetchExportBlob('/admin/export/inventory', token, params);
+  },
 };
 
 async function fetchExportBlob(
