@@ -1,22 +1,44 @@
-# Demo del recorrido piloto: preguntas pendientes para líder
+# Demo del recorrido piloto (Anexo B): preguntas abiertas para validar con el líder
 
-La pantalla `Evaluación del recorrido piloto` es una demostración sintética. Sus respuestas solo viven en memoria y se descartan al salir. No está conectada a API, IndexedDB, la cola offline ni al formulario de caracterización. No se debe usar con participantes reales hasta resolver estas preguntas.
+La pantalla `Evaluación del recorrido piloto` es una **demostración interactiva del Anexo B** (`Demo: usa solo datos y firmas ficticios`). Todas sus respuestas, casillas y firma simulada viven únicamente en memoria de React y se descartan al salir o al pulsar `Restablecer demo`. No está conectada a API, `IndexedDB`, `localStorage` ni a la cola offline, **no aplica a cada punto del inventario** y **no bloquea el guardado ni la sincronización de la ficha única A + C**.
 
-## Decisiones requeridas
+No debe utilizarse para recolectar información ni firmas de participantes reales hasta validar con el líder las decisiones jurídicas y operativas siguientes.
 
-1. **Líneas del recorrido:** ¿Las opciones son cuatro categorías independientes (`Deporte`, `Santa Elena · Cultura`, `Santa Elena · Social`, `Santa Elena · Deporte`), o deben representarse como territorio y actividad en dos campos separados?
-2. **Dimensiones:** ¿Cuáles son los nombres y definiciones oficiales de las ocho dimensiones? ¿Aplican igual a todas las líneas del recorrido?
-3. **Escala:** ¿Qué significan 1, 2, 3, 4 y 5? ¿Se permite “no aplica” o una respuesta sin calificación? ¿El promedio excluye respuestas omitidas o exige las ocho?
-4. **Revisión:** La demo marca revisión cuando el promedio completo es estrictamente menor que 4. ¿Ese umbral y el paso de revisión son los acordados? ¿Quién revisa y cómo se resuelve el resultado?
-5. **Actor y nombre:** ¿Qué opciones oficiales integran “tipo de actor”? La demo usa categorías provisionales. Como el alcance excluye identificación real, ¿se debe omitir el nombre o aceptar únicamente un alias? No se deben capturar documento, teléfono, correo ni otro identificador.
-6. **Comentarios y sugerencias:** ¿Qué límites de longitud y contenido se requieren? ¿Deben ser opcionales? ¿Qué regla evita incluir nombres u otros datos personales en texto libre?
-7. **Participación:** ¿Cuáles son las reglas, criterios de inclusión, forma de invitar, retiro voluntario y tratamiento de respuestas? La etiqueta visible advierte que estas reglas siguen por confirmar.
-8. **Operación fuera de línea y almacenamiento:** La demo descarta todo al salir. ¿La versión de campo deberá guardar borradores localmente? Si sí, ¿por cuánto tiempo, con qué controles y cómo se sincronizan o eliminan?
-9. **Fotos, firma y consentimiento:** Están intencionalmente fuera de esta demo. ¿Se necesitarán en una fase operativa? Si se aprueban, ¿qué base, aviso, acceso, retención y proceso jurídico los rige?
+## Decisiones clave para validar con el líder
 
-## Supuestos visibles de la demo
+1. **Quién responde la encuesta (cada participante vs. representante de grupo):**
+   - La demo no fuerza todavía elegir entre respuesta individual o grupal y deja el alias ficticio como opcional.
+   - **Por definir:** En campo real, ¿responde una encuesta cada participante individual del recorrido piloto, un representante por grupo/organización, o coexistirán ambas modalidades?
 
-- Los nombres de las dimensiones y las categorías de actor son marcadores provisionales, no un instrumento aprobado.
-- Se pueden escribir comentarios y sugerencias ficticios; no se transmiten ni quedan guardados.
-- El promedio parcial es informativo; el botón de revisión solo se habilita al responder las ocho dimensiones y completar línea, alias y tipo de actor.
-- La revisión se señala únicamente cuando el promedio de las ocho respuestas es `< 4`.
+2. **Quién firma y con qué texto y alcance jurídico (tratamiento de datos e imagen):**
+   - La demo incluye dos casillas sin premarcar (`Autorización de tratamiento de datos de prueba (demo)` y `Autorización simulada de uso de imagen (solo prueba, opcional)`) más un panel de firma interactiva solo en memoria.
+   - **Por definir:** ¿Quién debe firmar en la operación real (participante, acudiente/representante, facilitador)? ¿Cuál es el texto jurídico aprobado de autorización de tratamiento de datos personales (Ley 1581) y de uso de imagen, su versión, vigencia, alcance y mecanismo de revocación o archivo?
+
+3. **Opción por grupo o por participante individual:**
+   - **Por definir:** Si se habilita la evaluación por grupo, ¿el formulario deberá pedir nombre/tipo de grupo, tamaño del grupo o rol del representante, y cómo se contabilizará cada respuesta en los reportes del piloto frente a respuestas individuales?
+
+4. **Cómo se utiliza el promedio de las ocho dimensiones frente a la valoración global y recomendación:**
+   - La demo separa explícitamente el **Promedio de las ocho dimensiones** (`Organización`, `Guianza y narrativa`, `Itinerario y tiempos`, `Experiencias`, `Accesibilidad e inclusión`, `Seguridad`, `Sostenibilidad` y `Servicios`, con alerta de ajuste cuando el promedio completo es `< 4,0`) de las escalas independientes **Valoración global del recorrido (1 a 5)** y **Probabilidad de recomendar la ruta (1 a 5)**.
+   - **Por definir:** ¿Cómo se ponderan o interpretan ambos indicadores en la toma de decisiones del piloto? ¿Una valoración global `< 4,0` o una recomendación baja disparan plan de ajuste aunque el promedio de las 8 dimensiones sea `>= 4,0` (y viceversa)?
+
+## Otras definiciones operativas pendientes
+
+5. **Contexto y catálogos (`Recorrido piloto`, `Tipo de actor` y `Procedencia`):**
+   - La demo usa las líneas `Ruta Deporte`, `Santa Elena · Cultura`, `Santa Elena · Social` y `Santa Elena · Deporte`, y los tipos de actor del Anexo B (`Operador`, `Prestador`, `Institución`, `Medio`, `Comunidad`, `Otro`).
+   - **Por definir:** ¿Qué nivel de detalle tendrá `Procedencia` en campo (comuna/corregimiento, ciudad/país, entidad) sin capturar datos sensibles innecesarios?
+
+6. **Preguntas abiertas y protección de datos personales:**
+   - Se incluyen `¿Qué fue lo mejor del recorrido?`, `¿Qué mejoraría?` y `Sugerencias` (opcionales, hasta 1000 caracteres en la demo).
+   - **Por definir:** ¿Qué lineamiento evita registrar nombres propios, teléfonos o identificadores en texto libre cuando la evaluación sea anónima?
+
+7. **Persistencia offline y sincronización futura:**
+   - La demo descarta todo al salir y realiza cero peticiones HTTP o escrituras locales.
+   - **Por definir:** Cuando el Anexo B pase a fase operativa, ¿requerirá almacenamiento temporal offline cifrado o en `IndexedDB`, flujo propio de sincronización independiente de A + C y ventana de retención?
+
+## Alcance visible en la demo actual
+
+- Etiqueta visible permanente: **`Demo: usa solo datos y firmas ficticios`**.
+- Contexto con `Recorrido piloto`, `Tipo de actor`, `Procedencia ficticia` y `Nombre o alias ficticio` (opcional).
+- Ocho dimensiones reales del Anexo B (escala 1–5) con descripción oficial y promedio separado del umbral `< 4,0`.
+- Escalas separadas 1–5 para **Valoración global del recorrido** y **Probabilidad de recomendar la ruta**, más tres preguntas abiertas.
+- Casillas sin premarcar de datos e imagen simuladas y firma manuscrita interactiva en memoria con botón **`Borrar firma`**.
