@@ -197,6 +197,9 @@ func (s *EstablishmentService) UpdateInventory(ctx context.Context, id uuid.UUID
 			return nil, err
 		}
 	}
+	if patch.VersionFormula != "" && patch.VersionFormula != domain.PrioritizationFormulaV1 {
+		return nil, fmt.Errorf("%w: versión de fórmula de priorización desconocida", domain.ErrValidation)
+	}
 	if patch.Prioritization != nil {
 		if _, err := domain.ComputePrioritization(*patch.Prioritization, domain.PrioritizationFormulaV1); err != nil {
 			return nil, err

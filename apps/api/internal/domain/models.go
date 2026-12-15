@@ -170,18 +170,19 @@ type PublicEstablecimiento struct {
 // AdminEstablecimiento extends public info with restricted PII, consent, signature, and ArcGIS fields.
 type AdminEstablecimiento struct {
 	PublicEstablecimiento
-	CreadoPor      *uuid.UUID                 `json:"creado_por,omitempty"`
-	SectorCodigo   string                     `json:"sector_codigo,omitempty"`
-	GPS            *GPSCapture                `json:"gps,omitempty"`
-	Ficha          *FichaInventario           `json:"ficha,omitempty"`
-	Priorizaciones []PrioritizationEvaluation `json:"priorizaciones,omitempty"`
-	Fotografias    []InventoryPhoto           `json:"fotografias,omitempty"`
-	Responsable    string                     `json:"responsable"`
-	Consentimiento *Consentimiento            `json:"consentimiento,omitempty"`
-	FirmaURL       *string                    `json:"firma_url"`
-	ArcGISObjectID *int64                     `json:"arcgis_object_id,omitempty"`
-	ArcGISGlobalID *uuid.UUID                 `json:"arcgis_global_id,omitempty"`
-	ActualizadoEn  time.Time                  `json:"actualizado_en"`
+	CreadoPor       *uuid.UUID                 `json:"creado_por,omitempty"`
+	CreadoPorNombre string                     `json:"creado_por_nombre,omitempty"`
+	SectorCodigo    string                     `json:"sector_codigo,omitempty"`
+	GPS             *GPSCapture                `json:"gps,omitempty"`
+	Ficha           *FichaInventario           `json:"ficha,omitempty"`
+	Priorizaciones  []PrioritizationEvaluation `json:"priorizaciones,omitempty"`
+	Fotografias     []InventoryPhoto           `json:"fotografias,omitempty"`
+	Responsable     string                     `json:"responsable"`
+	Consentimiento  *Consentimiento            `json:"consentimiento,omitempty"`
+	FirmaURL        *string                    `json:"firma_url"`
+	ArcGISObjectID  *int64                     `json:"arcgis_object_id,omitempty"`
+	ArcGISGlobalID  *uuid.UUID                 `json:"arcgis_global_id,omitempty"`
+	ActualizadoEn   time.Time                  `json:"actualizado_en"`
 }
 
 // GPSCapture records an actual browser geolocation result. A nil GPSCapture

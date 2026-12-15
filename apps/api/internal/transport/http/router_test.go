@@ -655,7 +655,8 @@ func TestInventoryOwnerAdminEditsAndPhotoTransactions(t *testing.T) {
 
 	// An administrator can edit another person's inventory; the creator remains unchanged and the editor is audited.
 	zeroScores, _ := json.Marshal(map[string]any{
-		"nombre": "Ficha ajustada por administración",
+		"nombre":          "Ficha ajustada por administración",
+		"version_formula": "v1",
 		"priorizacion": map[string]float64{
 			"pertinencia": 0, "accesibilidad": 0, "sostenibilidad": 0,
 			"calidad_seguridad": 0, "logistica": 0, "articulacion": 0, "promocion": 0,
@@ -674,12 +675,23 @@ func TestInventoryOwnerAdminEditsAndPhotoTransactions(t *testing.T) {
 	if stored.CreadoPor == nil || *stored.CreadoPor != ownerID || stored.Codigo != "SEC-CUL-001" {
 		t.Fatalf("admin edit changed immutable creator or code: creator=%v code=%s", stored.CreadoPor, stored.Codigo)
 	}
-	adminDetail, _, err := repo.GetAdminByID(t.Context(), id)
+	adminDetail, auditBeforeRetry, err := repo.GetAdminByID(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if adminDetail.CreadoPor == nil || *adminDetail.CreadoPor != ownerID || adminDetail.CreadoPorNombre != "Recolector Piloto" {
+		t.Fatalf("private detail should preserve the original creator ID and display name: %+v", adminDetail)
+	}
 	if len(adminDetail.Priorizaciones) != 2 || adminDetail.Priorizaciones[1].UsuarioID == nil || *adminDetail.Priorizaciones[1].UsuarioID != adminID {
 		t.Fatalf("rescoring should append an evaluation attributed to the admin, got %+v", adminDetail.Priorizaciones)
+	}
+	if retry := request(http.MethodPatch, base, adminToken, zeroScores); retry.Code != http.StatusOK {
+		t.Fatalf("repeating the same PATCH should succeed idempotently, got %d: %s", retry.Code, retry.Body.String())
+	}
+	adminDetailAfterRetry, auditAfterRetry, err := repo.GetAdminByID(t.Context(), id)
+	if err != nil || len(adminDetailAfterRetry.Priorizaciones) != len(adminDetail.Priorizaciones) || len(auditAfterRetry) != len(auditBeforeRetry) {
+		t.Fatalf("repeating an identical PATCH must not duplicate score history or audit: history=%d/%d audit=%d/%d err=%v",
+			len(adminDetail.Priorizaciones), len(adminDetailAfterRetry.Priorizaciones), len(auditBeforeRetry), len(auditAfterRetry), err)
 	}
 
 	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10}
@@ -763,10 +775,39 @@ func TestInventoryOwnerAdminEditsAndPhotoTransactions(t *testing.T) {
 	if err := json.Unmarshal(reordered.Body.Bytes(), &ordered); err != nil || len(ordered.Photos) != 5 || ordered.Photos[0].ID != order[0] || ordered.Photos[0].Orden != 1 {
 		t.Fatalf("reorder response should reflect the requested cover order: %+v err=%v", ordered.Photos, err)
 	}
+	_, photoAuditBeforeRetry, err := repo.GetAdminByID(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retryOrder := request(http.MethodPut, base+"/photos/order", ownerToken, orderBody)
+	if retryOrder.Code != http.StatusOK {
+		t.Fatalf("repeated photo order should be idempotent, got %d: %s", retryOrder.Code, retryOrder.Body.String())
+	}
+	_, photoAuditAfterRetry, err := repo.GetAdminByID(t.Context(), id)
+	if err != nil || len(photoAuditAfterRetry) != len(photoAuditBeforeRetry) {
+		t.Fatalf("repeated photo order should not duplicate audit entries: before=%d after=%d err=%v", len(photoAuditBeforeRetry), len(photoAuditAfterRetry), err)
+	}
 
+	_, photoAuditBeforeDelete, err := repo.GetAdminByID(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
 	deleteReq := request(http.MethodDelete, base+"/photos/"+order[0].String(), ownerToken, nil)
 	if deleteReq.Code != http.StatusNoContent {
 		t.Fatalf("owner should delete a photo while others remain, got %d: %s", deleteReq.Code, deleteReq.Body.String())
+	}
+	_, photoAuditAfterDelete, err := repo.GetAdminByID(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deletedRetry := request(http.MethodDelete, base+"/photos/"+order[0].String(), ownerToken, nil)
+	if deletedRetry.Code != http.StatusNoContent {
+		t.Fatalf("repeated photo deletion should be idempotent, got %d: %s", deletedRetry.Code, deletedRetry.Body.String())
+	}
+	_, photoAuditAfterDeleteRetry, err := repo.GetAdminByID(t.Context(), id)
+	if err != nil || len(photoAuditAfterDeleteRetry) != len(photoAuditAfterDelete) || len(photoAuditAfterDelete) != len(photoAuditBeforeDelete)+1 {
+		t.Fatalf("repeated photo deletion must not duplicate its audit: before=%d after delete=%d after retry=%d err=%v",
+			len(photoAuditBeforeDelete), len(photoAuditAfterDelete), len(photoAuditAfterDeleteRetry), err)
 	}
 	active, err = repo.ListInventoryPhotos(t.Context(), id)
 	if err != nil || len(active) != 4 {

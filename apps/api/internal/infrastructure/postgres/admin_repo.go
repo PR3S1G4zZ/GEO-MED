@@ -30,7 +30,7 @@ func (r *Repository) GetAdminByID(ctx context.Context, id uuid.UUID) (*domain.Ad
 			e.barrio_codigo, b.nombre,
 			ST_X(e.ubicacion), ST_Y(e.ubicacion), e.precision_gps,
 			e.fecha_captura, e.fecha_sincronizacion, e.actualizado_en, e.estado,
-			e.arcgis_object_id, e.arcgis_global_id, e.creado_por, COALESCE(e.sector_codigo, ''),
+			e.arcgis_object_id, e.arcgis_global_id, e.creado_por, COALESCE(autor.nombre, ''), COALESCE(e.sector_codigo, ''),
 			e.ruta, e.subruta, e.tipo, e.descripcion, e.categoria, e.direccion,
 			e.barrio_vereda_texto, COALESCE(e.contacto_privado, ''), COALESCE(e.rnt, ''),
 			e.operacion, e.servicios, e.accesibilidad, e.seguridad, e.sostenibilidad, e.acuerdos,
@@ -40,6 +40,7 @@ func (r *Repository) GetAdminByID(ctx context.Context, id uuid.UUID) (*domain.Ad
 		FROM establecimientos e
 		JOIN comunas_corregimientos c ON c.codigo = e.comuna_codigo
 		LEFT JOIN barrios b ON b.codigo = e.barrio_codigo
+		LEFT JOIN usuarios autor ON autor.id = e.creado_por
 		LEFT JOIN archivos af ON af.establecimiento_id = e.id AND af.tipo = 'fotografia'
 		LEFT JOIN archivos am ON am.establecimiento_id = e.id AND am.tipo = 'miniatura'
 		LEFT JOIN consentimientos co ON co.establecimiento_id = e.id
@@ -50,7 +51,7 @@ func (r *Repository) GetAdminByID(ctx context.Context, id uuid.UUID) (*domain.Ad
 		&item.BarrioCodigo, &item.BarrioNombre,
 		&item.Longitud, &item.Latitud, &item.PrecisionGPS,
 		&item.FechaCaptura, &item.FechaSincronizacion, &item.ActualizadoEn, &item.Estado,
-		&item.ArcGISObjectID, &item.ArcGISGlobalID, &item.CreadoPor,
+		&item.ArcGISObjectID, &item.ArcGISGlobalID, &item.CreadoPor, &item.CreadoPorNombre,
 		&item.SectorCodigo,
 		&ficha.Ruta, &ficha.Subruta, &ficha.Tipo, &ficha.Descripcion, &ficha.Categoria,
 		&ficha.Direccion, &ficha.BarrioVeredaTexto, &ficha.ContactoPrivado, &ficha.RNT,

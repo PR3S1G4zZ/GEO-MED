@@ -35,6 +35,53 @@ func sameActorOrNil(owner, actor *uuid.UUID) bool {
 	return *owner == *actor
 }
 
+func cloneString(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	copyValue := *value
+	return &copyValue
+}
+
+func cloneTime(value *time.Time) *time.Time {
+	if value == nil {
+		return nil
+	}
+	copyValue := *value
+	return &copyValue
+}
+
+func sameStringPointer(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+func sameTimePointer(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Equal(*b)
+}
+
+func sameFloatPointer(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+func samePrioritizationScores(a, b domain.PrioritizationScores) bool {
+	return sameFloatPointer(a.Pertinencia, b.Pertinencia) &&
+		sameFloatPointer(a.Accesibilidad, b.Accesibilidad) &&
+		sameFloatPointer(a.Sostenibilidad, b.Sostenibilidad) &&
+		sameFloatPointer(a.CalidadSeguridad, b.CalidadSeguridad) &&
+		sameFloatPointer(a.Logistica, b.Logistica) &&
+		sameFloatPointer(a.Articulacion, b.Articulacion) &&
+		sameFloatPointer(a.Promocion, b.Promocion)
+}
+
 func (r *Repository) CanManageEstablishment(ctx context.Context, establecimientoID uuid.UUID, actorID *uuid.UUID, isAdmin bool) error {
 	var owner *uuid.UUID
 	var sector string
@@ -158,13 +205,19 @@ func (r *Repository) UpdateInventoryEstablishment(ctx context.Context, id uuid.U
 		previousPrecision != precision || !previousFecha.Equal(fechaCaptura) || previousGPSMetodo != gpsMetodo ||
 		!sameTimePointer(previousGPSFecha, gpsFecha)
 	var result *domain.PrioritizationResult
+	var computed *domain.PrioritizationResult
 	priorityChanged := false
 	if patch.Prioritization != nil {
-		computed, computeErr := domain.ComputePrioritization(*patch.Prioritization, domain.PrioritizationFormulaV1)
+		formulaVersion := patch.VersionFormula
+		if formulaVersion == "" {
+			formulaVersion = domain.PrioritizationFormulaV1
+		}
+		computedResult, computeErr := domain.ComputePrioritization(*patch.Prioritization, formulaVersion)
 		if computeErr != nil {
 			return nil, computeErr
 		}
-		result = &computed
+		computed = &computedResult
+		result = computed
 		var p, a, s, q, l, ar, pr float64
 		var version, classification string
 		var total float64
@@ -186,7 +239,7 @@ func (r *Repository) UpdateInventoryEstablishment(ctx context.Context, id uuid.U
 				Pertinencia: &p, Accesibilidad: &a, Sostenibilidad: &s, CalidadSeguridad: &q,
 				Logistica: &l, Articulacion: &ar, Promocion: &pr,
 			}
-			priorityChanged = !samePrioritizationScores(latest, *patch.Prioritization)
+			priorityChanged = version != computed.VersionFormula || !samePrioritizationScores(latest, *patch.Prioritization)
 			previous["priorizacion"] = domain.PrioritizationResult{
 				VersionFormula: version, PuntajeTotal: total, Clasificacion: classification,
 			}
@@ -492,6 +545,18 @@ func (r *Repository) DeleteInventoryPhoto(ctx context.Context, id, photoID, acto
 	`, id, photoID).Scan(&order)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
+			var alreadyDeleted bool
+			if existsErr := tx.QueryRow(ctx, `
+				SELECT EXISTS (
+					SELECT 1 FROM establecimiento_fotografias
+					WHERE establecimiento_id = $1 AND id = $2 AND eliminada_en IS NOT NULL
+				)
+			`, id, photoID).Scan(&alreadyDeleted); existsErr != nil {
+				return existsErr
+			}
+			if alreadyDeleted {
+				return tx.Commit(ctx)
+			}
 			return domain.ErrNotFound
 		}
 		return err
@@ -549,7 +614,7 @@ func (r *Repository) ReorderInventoryPhotos(ctx context.Context, id uuid.UUID, p
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT id FROM establecimiento_fotografias
+		SELECT id, orden FROM establecimiento_fotografias
 		WHERE establecimiento_id = $1 AND eliminada_en IS NULL
 		ORDER BY orden FOR UPDATE
 	`, id)
@@ -557,13 +622,16 @@ func (r *Repository) ReorderInventoryPhotos(ctx context.Context, id uuid.UUID, p
 		return nil, err
 	}
 	active := make(map[uuid.UUID]struct{})
+	currentOrder := make([]uuid.UUID, 0, 5)
 	for rows.Next() {
 		var photoID uuid.UUID
-		if err := rows.Scan(&photoID); err != nil {
+		var position int
+		if err := rows.Scan(&photoID, &position); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		active[photoID] = struct{}{}
+		currentOrder = append(currentOrder, photoID)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -582,6 +650,19 @@ func (r *Repository) ReorderInventoryPhotos(ctx context.Context, id uuid.UUID, p
 			return nil, domain.ErrValidation
 		}
 		seen[photoID] = struct{}{}
+	}
+	unchanged := true
+	for i := range currentOrder {
+		if currentOrder[i] != photoIDs[i] {
+			unchanged = false
+			break
+		}
+	}
+	if unchanged {
+		if err := tx.Commit(ctx); err != nil {
+			return nil, err
+		}
+		return r.ListInventoryPhotos(ctx, id)
 	}
 	if _, err := tx.Exec(ctx, `SET CONSTRAINTS establecimiento_fotografias_orden_activa_key DEFERRED`); err != nil {
 		return nil, err

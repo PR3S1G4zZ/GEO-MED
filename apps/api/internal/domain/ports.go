@@ -73,11 +73,11 @@ type ExpectedHashes struct {
 type StagedFileInfo struct {
 	Tipo       string     `json:"tipo"`
 	ID         *uuid.UUID `json:"id,omitempty"`
-	StorageKey string     `json:"-"`
+	StorageKey string     `json:"storage_key"`
 	MimeType   string     `json:"mime_type"`
 	Tamano     int64      `json:"tamano"`
 	Checksum   string     `json:"checksum"`
-	CreadoPor  *uuid.UUID `json:"-"`
+	CreadoPor  *uuid.UUID `json:"creado_por,omitempty"`
 }
 
 // SyncStagingRecord represents persisted staging state.
@@ -139,6 +139,7 @@ type InventoryUpdate struct {
 	Acuerdos          *string               `json:"acuerdos,omitempty"`
 	GPS               *GPSCapture           `json:"gps,omitempty"`
 	Prioritization    *PrioritizationScores `json:"priorizacion,omitempty"`
+	VersionFormula    string                `json:"version_formula,omitempty"`
 }
 
 // GeospatialRepository abstracts persistence (PostGIS in Stage 1).

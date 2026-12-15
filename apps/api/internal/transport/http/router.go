@@ -293,7 +293,14 @@ func handleUploadStagedFile(syncSvc *application.SyncService, maxBytes int64) ht
 			mapDomainError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, info)
+		response := map[string]any{
+			"tipo": info.Tipo, "mime_type": info.MimeType,
+			"tamano": info.Tamano, "checksum": info.Checksum,
+		}
+		if info.ID != nil {
+			response["id"] = info.ID
+		}
+		writeJSON(w, http.StatusOK, response)
 	}
 }
 

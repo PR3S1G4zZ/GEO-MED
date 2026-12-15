@@ -543,7 +543,11 @@ func (m *Repo) UpdateInventoryEstablishment(_ context.Context, id uuid.UUID, pat
 	priorityChanged := false
 	var currentResult *domain.PrioritizationResult
 	if patch.Prioritization != nil {
-		result, err := domain.ComputePrioritization(*patch.Prioritization, domain.PrioritizationFormulaV1)
+		formulaVersion := patch.VersionFormula
+		if formulaVersion == "" {
+			formulaVersion = domain.PrioritizationFormulaV1
+		}
+		result, err := domain.ComputePrioritization(*patch.Prioritization, formulaVersion)
 		if err != nil {
 			return nil, err
 		}
@@ -643,8 +647,11 @@ func (m *Repo) DeleteInventoryPhoto(_ context.Context, id, photoID, actorID uuid
 		return domain.ErrForbidden
 	}
 	photo, exists := m.inventoryPhotos[photoID]
-	if !exists || photo.EstablecimientoID != id || photo.EliminadaEn != nil {
+	if !exists || photo.EstablecimientoID != id {
 		return domain.ErrNotFound
+	}
+	if photo.EliminadaEn != nil {
+		return nil
 	}
 	active := m.listInventoryPhotosUnlocked(id)
 	if len(active) <= 1 {
@@ -692,6 +699,16 @@ func (m *Repo) ReorderInventoryPhotos(_ context.Context, id uuid.UUID, photoIDs 
 		}
 		seen[photoID] = struct{}{}
 	}
+	unchanged := true
+	for order, photo := range active {
+		if photo.ID != photoIDs[order] {
+			unchanged = false
+			break
+		}
+	}
+	if unchanged {
+		return active, nil
+	}
 	for order, photoID := range photoIDs {
 		photo := m.inventoryPhotos[photoID]
 		photo.Orden = order + 1
@@ -708,7 +725,7 @@ func (m *Repo) ReorderInventoryPhotos(_ context.Context, id uuid.UUID, photoIDs 
 func (m *Repo) adminProjectionUnlocked(e *domain.Establecimiento) *domain.AdminEstablecimiento {
 	pub := application.ToPublicProjection(*e)
 	return &domain.AdminEstablecimiento{
-		PublicEstablecimiento: pub, CreadoPor: cloneUUID(e.CreadoPor), SectorCodigo: e.SectorCodigo,
+		PublicEstablecimiento: pub, CreadoPor: cloneUUID(e.CreadoPor), CreadoPorNombre: m.userNameByIDUnlocked(e.CreadoPor), SectorCodigo: e.SectorCodigo,
 		GPS: e.GPS, Ficha: e.Ficha,
 		Priorizaciones: append([]domain.PrioritizationEvaluation(nil), m.prioritizations[e.ID]...),
 		Fotografias:    m.listInventoryPhotosUnlocked(e.ID), Responsable: e.Responsable,
@@ -773,6 +790,7 @@ func (m *Repo) ListAdmin(_ context.Context, filter domain.EstablishmentFilter) (
 		out = append(out, domain.AdminEstablecimiento{
 			PublicEstablecimiento: pub,
 			CreadoPor:             cloneUUID(e.CreadoPor),
+			CreadoPorNombre:       m.userNameByIDUnlocked(e.CreadoPor),
 			SectorCodigo:          e.SectorCodigo,
 			GPS:                   e.GPS,
 			Ficha:                 e.Ficha,
@@ -786,6 +804,18 @@ func (m *Repo) ListAdmin(_ context.Context, filter domain.EstablishmentFilter) (
 	return out, len(out), nil
 }
 
+func (m *Repo) userNameByIDUnlocked(id *uuid.UUID) string {
+	if id == nil {
+		return ""
+	}
+	for _, user := range m.users {
+		if user.ID == *id {
+			return user.Nombre
+		}
+	}
+	return ""
+}
+
 func (m *Repo) GetAdminByID(_ context.Context, id uuid.UUID) (*domain.AdminEstablecimiento, []domain.AuditEntry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -797,6 +827,7 @@ func (m *Repo) GetAdminByID(_ context.Context, id uuid.UUID) (*domain.AdminEstab
 	return &domain.AdminEstablecimiento{
 		PublicEstablecimiento: pub,
 		CreadoPor:             cloneUUID(e.CreadoPor),
+		CreadoPorNombre:       m.userNameByIDUnlocked(e.CreadoPor),
 		SectorCodigo:          e.SectorCodigo,
 		GPS:                   e.GPS,
 		Ficha:                 e.Ficha,
