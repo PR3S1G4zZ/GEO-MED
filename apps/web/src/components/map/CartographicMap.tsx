@@ -621,11 +621,11 @@ export function CartographicMap({
           <button
             type="button"
             onClick={() => setCreateModalOpen(true)}
+            aria-label="Registrar punto"
             className="geo-press inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg bg-accent px-4 text-sm font-semibold text-white hover:opacity-95"
           >
-            <Plus className="h-4 w-4 shrink-0" />
-            <span className="hidden lg:inline">Registrar establecimiento</span>
-            <span className="lg:hidden">Registrar</span>
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Registrar punto</span>
           </button>
         </div>
       </div>
@@ -732,11 +732,11 @@ export function CartographicMap({
         <button
           type="button"
           onClick={() => setCreateModalOpen(true)}
-          aria-label="Registrar establecimiento"
+          aria-label="Registrar punto"
           className="geo-map-controls-fab pointer-events-auto flex h-12 items-center gap-1.5 geo-press rounded-lg bg-accent px-4 text-sm font-semibold text-white shadow-float hover:opacity-95 md:hidden"
         >
-          <Plus className="h-4 w-4" />
-          <span>Registrar</span>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          <span>Registrar punto</span>
         </button>
 
         <div className="hidden rounded-full border border-border-subtle/80 bg-surface px-3 py-1 text-xs font-semibold text-ink-secondary shadow-float tabular-nums md:block">

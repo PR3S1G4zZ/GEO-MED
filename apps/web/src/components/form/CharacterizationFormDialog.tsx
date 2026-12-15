@@ -23,6 +23,7 @@ import {
 } from '../../data/medellinTerritories';
 import { CURRENT_CONSENT_TERMS, sha256Hex } from '../../data/consentTerms';
 import { processEstablishmentPhoto } from '../../utils/imageProcessing';
+import { localDb } from '../../db/localDb';
 import {
   characterizationSchema,
   type CharacterizationFormValues,
@@ -61,14 +62,25 @@ export interface CharacterizationSubmission {
 interface CharacterizationFormDialogProps {
   open: boolean;
   isOnline: boolean;
+  initialDraftId?: string | null;
   onOpenChange: (open: boolean) => void;
   onSubmitRecord: (record: CharacterizationSubmission) => Promise<void>;
   onSaveDraft?: (draft: Partial<CharacterizationSubmission> & { id: string; nombre: string }) => Promise<void>;
 }
 
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo local.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export function CharacterizationFormDialog({
   open,
   isOnline,
+  initialDraftId = null,
   onOpenChange,
   onSubmitRecord,
   onSaveDraft,
@@ -170,7 +182,16 @@ export function CharacterizationFormDialog({
 
   useEffect(() => {
     if (!open) {
-      form.reset();
+      form.reset({
+        nombre: '',
+        responsable: '',
+        comuna_codigo: '',
+        barrio_codigo: null,
+        derechos_aceptados: undefined as unknown as true,
+        has_foto: undefined as unknown as true,
+        has_firma: undefined as unknown as true,
+        coordinates: null,
+      });
       setPhotoState(null);
       setPhotoError(null);
       setSignatureState({ blob: null, previewUrl: null });
@@ -178,8 +199,90 @@ export function CharacterizationFormDialog({
       setGpsStatus('idle');
       setGpsError(null);
       setSubmitError(null);
+      return undefined;
     }
-  }, [open, form]);
+
+    if (!initialDraftId) return undefined;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const record = await localDb.establishments.get(initialDraftId);
+        if (cancelled || !record) return;
+
+        const hasValidCoords =
+          record.latitud !== null &&
+          record.longitud !== null &&
+          record.precision_gps !== null &&
+          Number.isFinite(record.latitud) &&
+          Number.isFinite(record.longitud) &&
+          Number.isFinite(record.precision_gps) &&
+          record.precision_gps > 0 &&
+          !(record.latitud === 0 && record.longitud === 0);
+
+        const coords: CapturedCoordinates | null = hasValidCoords
+          ? {
+              latitud: record.latitud!,
+              longitud: record.longitud!,
+              precision_gps: record.precision_gps!,
+              fecha_captura: record.fecha_captura ?? new Date().toISOString(),
+            }
+          : null;
+
+        const [foto, mini, firma] = await Promise.all([
+          localDb.fileBlobs.get(`${initialDraftId}:fotografia`),
+          localDb.fileBlobs.get(`${initialDraftId}:miniatura`),
+          localDb.fileBlobs.get(`${initialDraftId}:firma`),
+        ]);
+        if (cancelled) return;
+
+        let loadedPhoto: typeof photoState = null;
+        if (foto?.blob) {
+          const photoDataUrl = await blobToDataUrl(foto.blob);
+          const thumbnailDataUrl = mini?.blob ? await blobToDataUrl(mini.blob) : photoDataUrl;
+          loadedPhoto = {
+            photoBlob: foto.blob,
+            thumbnailBlob: mini?.blob ?? foto.blob,
+            photoDataUrl,
+            thumbnailDataUrl,
+          };
+        }
+
+        let loadedSignature: typeof signatureState = { blob: null, previewUrl: null };
+        if (firma?.blob) {
+          loadedSignature = {
+            blob: firma.blob,
+            previewUrl: await blobToDataUrl(firma.blob),
+          };
+        }
+        if (cancelled) return;
+
+        setCapturedCoords(coords);
+        setGpsStatus(coords ? 'success' : 'idle');
+        setPhotoState(loadedPhoto);
+        setSignatureState(loadedSignature);
+
+        form.reset({
+          nombre: record.nombre ?? '',
+          responsable: record.responsable ?? '',
+          comuna_codigo: record.comuna_codigo ?? '',
+          barrio_codigo: record.barrio_codigo ?? null,
+          derechos_aceptados: record.consentimiento?.aceptado
+            ? true
+            : (undefined as unknown as true),
+          has_foto: loadedPhoto ? true : (undefined as unknown as true),
+          has_firma: loadedSignature.blob ? true : (undefined as unknown as true),
+          coordinates: coords,
+        });
+      } catch {
+        // Keep editable form state if loading local blobs fails
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, initialDraftId, form]);
 
   const handleFileSelected = async (file: File | undefined) => {
     if (!file) return;
@@ -217,7 +320,7 @@ export function CharacterizationFormDialog({
       const termsHash = await sha256Hex(CURRENT_CONSENT_TERMS.text);
 
       await onSubmitRecord({
-        id: crypto.randomUUID(),
+        id: initialDraftId ?? crypto.randomUUID(),
         nombre: values.nombre.trim(),
         responsable: values.responsable.trim(),
         comuna_codigo: values.comuna_codigo,
@@ -715,7 +818,7 @@ export function CharacterizationFormDialog({
                         ? barriosDisponibles.find((b) => b.codigo === vals.barrio_codigo)
                         : undefined;
                       await onSaveDraft({
-                        id: crypto.randomUUID(),
+                        id: initialDraftId ?? crypto.randomUUID(),
                         nombre,
                         responsable: vals.responsable.trim(),
                         comuna_codigo: vals.comuna_codigo || '10',

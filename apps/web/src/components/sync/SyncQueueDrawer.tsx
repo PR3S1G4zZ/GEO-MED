@@ -23,6 +23,7 @@ interface SyncQueueDrawerProps {
   onSyncAll: () => Promise<void>;
   onRetryOne: (id: string) => Promise<void>;
   onDeleteDraft: (id: string) => Promise<void>;
+  onResumeDraft?: (id: string) => void;
   onPromoteDraft?: (id: string) => Promise<void>;
   onOpenLogin: () => void;
 }
@@ -37,6 +38,7 @@ export function SyncQueueDrawer({
   onSyncAll,
   onRetryOne,
   onDeleteDraft,
+  onResumeDraft,
   onOpenLogin,
 }: SyncQueueDrawerProps) {
   const { canPromptInstall, isInstalled, isIOS, promptInstall } = usePwaInstall();
@@ -48,8 +50,14 @@ export function SyncQueueDrawer({
   } | null>(null);
 
   useEffect(() => {
-    if (!open) return;
-    void requestPersistentStorageInfo().then(setStorageInfo);
+    if (!open) return undefined;
+    let cancelled = false;
+    void requestPersistentStorageInfo().then((info) => {
+      if (!cancelled) setStorageInfo(info);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [open]);
 
   const [recordFilter, setRecordFilter] = useState<'all' | 'draft' | 'pending'>('all');
@@ -181,7 +189,7 @@ export function SyncQueueDrawer({
                       </p>
                     )}
 
-                    <div className="flex items-center justify-end gap-2 pt-1">
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                       {rec.sync_state === 'failed' && isAuthenticated && (
                         <button
                           type="button"
@@ -191,6 +199,15 @@ export function SyncQueueDrawer({
                         >
                           <RefreshCw className="h-3.5 w-3.5 text-brand-blue" />
                           <span>Reintentar</span>
+                        </button>
+                      )}
+                      {rec.sync_state === 'draft' && onResumeDraft && (
+                        <button
+                          type="button"
+                          onClick={() => onResumeDraft(rec.id)}
+                          className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-accent hover:bg-accent-soft sm:min-h-[36px]"
+                        >
+                          <span>Retomar borrador</span>
                         </button>
                       )}
                       {rec.sync_state === 'draft' && (

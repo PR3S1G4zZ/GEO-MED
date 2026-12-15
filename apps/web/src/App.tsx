@@ -72,6 +72,7 @@ export function App() {
   const [inventoryInitialRecord, setInventoryInitialRecord] = useState<InventoryEditableRecord | null>(null);
   const [inventoryEditLoading, setInventoryEditLoading] = useState(false);
   const [inventoryEditError, setInventoryEditError] = useState<string | null>(null);
+  const [legacyDraftId, setLegacyDraftId] = useState<string | null>(null);
   const inventoryEditRequestRef = useRef(0);
 
   useEffect(() => {
@@ -359,14 +360,53 @@ export function App() {
   }, [selectEstablishment]);
 
   const startInventoryCapture = useCallback(() => {
-    if (!authSession?.token) {
-      setLoginModalOpen(true);
-      return;
-    }
     setInventoryInitialDraft(null);
     setInventoryInitialRecord(null);
     setInventoryFormOpen(true);
-  }, [authSession?.token, setLoginModalOpen]);
+  }, []);
+
+  useEffect(() => {
+    if (createModalOpen) {
+      setCreateModalOpen(false);
+      startInventoryCapture();
+    }
+  }, [createModalOpen, setCreateModalOpen, startInventoryCapture]);
+
+  const handleResumeDraft = useCallback(
+    async (id: string) => {
+      const source = localRecordById.get(id.toLowerCase());
+      if (!source || source.sync_state !== 'draft') return;
+      const isLegacyDraft = !source.es_inventario && !source.sector_codigo;
+      setSyncDrawerOpen(false);
+      if (isLegacyDraft) {
+        setLegacyDraftId(source.id);
+        return;
+      }
+      const details = localInventoryRecords.find(
+        (record) => record.id.toLowerCase() === source.id.toLowerCase()
+      );
+      let fotografias = details?.fotografias.map(({ id: photoId, orden, blob }) => ({
+        id: photoId,
+        orden,
+        blob,
+      }));
+      if (!fotografias) {
+        const localPhotos = await localDb.fileBlobs
+          .where('establecimiento_id')
+          .equals(source.id)
+          .filter((file) => file.tipo === 'fotografia' || file.tipo === 'fotografia_galeria')
+          .toArray();
+        fotografias = localPhotos
+          .filter((file) => Boolean(file.foto_id) && typeof file.orden === 'number')
+          .sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0))
+          .map((file) => ({ id: file.foto_id!, orden: file.orden!, blob: file.blob }));
+      }
+      setInventoryInitialRecord(null);
+      setInventoryInitialDraft(toInventoryResumableDraft(source, { fotografias }));
+      setInventoryFormOpen(true);
+    },
+    [localRecordById, localInventoryRecords, setSyncDrawerOpen]
+  );
 
   const resumeSelectedInventory = useCallback(async () => {
     if (!selectedInventory) return;
@@ -402,7 +442,13 @@ export function App() {
       );
       if (inventoryEditRequestRef.current !== requestId) return;
       setInventoryInitialDraft(null);
-      setInventoryInitialRecord(loadedRecord);
+      setInventoryInitialRecord({
+        ...loadedRecord,
+        creado_por_nombre: loadedRecord.capturado_por_nombre,
+        fecha_captura: source.fecha_captura ?? loadedRecord.gps.fecha_captura,
+        updated_at: source.updated_at,
+        sync_state: source.sync_state,
+      });
       setInventoryFormOpen(true);
     } catch (error) {
       if (inventoryEditRequestRef.current === requestId) {
@@ -435,6 +481,19 @@ export function App() {
   const inventoryMapRecords = inventoryWorkspaceOpen
     ? filteredInventoryRecords ?? inventoryViewerRecords
     : inventoryViewerRecords;
+
+  const establishmentIdsOnMap = useMemo(
+    () => new Set(filteredEstablishments.map((item) => item.id.toLowerCase())),
+    [filteredEstablishments]
+  );
+
+  const deduplicatedInventoryMapRecords = useMemo(
+    () =>
+      inventoryMapRecords.filter(
+        (record) => !establishmentIdsOnMap.has(record.id.toLowerCase())
+      ),
+    [inventoryMapRecords, establishmentIdsOnMap]
+  );
 
   if (pilotDemoOpen) {
     return <PilotDemo onClose={() => setPilotDemoOpen(false)} />;
@@ -476,7 +535,7 @@ export function App() {
                 <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4 py-3">
                   <button type="button" onClick={closeInventoryWorkspace} className="min-h-11 rounded-full px-3 text-sm font-semibold text-ink-secondary hover:bg-muted">Volver al mapa</button>
                   <button type="button" onClick={() => setSyncDrawerOpen(true)} className="min-h-11 rounded-full px-3 text-sm font-semibold text-accent hover:bg-accent-soft">Mis registros</button>
-                  <button type="button" onClick={startInventoryCapture} className="min-h-11 rounded-full bg-accent px-3 text-sm font-semibold text-white hover:bg-accent-hover">Nueva ficha</button>
+                  <button type="button" onClick={startInventoryCapture} className="min-h-11 rounded-full bg-accent px-3 text-sm font-semibold text-white hover:bg-accent-hover">Registrar punto</button>
                 </header>
                 {!authSession?.user && <p role="status" className="border-b border-border-subtle bg-canvas px-4 py-2 text-xs leading-relaxed text-ink-secondary">Inicia sesión institucional para consultar las fichas guardadas en este dispositivo.</p>}
                 <InventoryExplorer
@@ -513,7 +572,7 @@ export function App() {
           demoMode={demoModeEnabled}
           comunaCodigo={comunaFilter}
           barrioCodigo={barrioFilter}
-          inventoryRecords={inventoryMapRecords}
+          inventoryRecords={deduplicatedInventoryMapRecords}
           onSelectInventory={selectInventory}
         />
       </main>
@@ -556,7 +615,7 @@ export function App() {
               <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-3 py-2">
                 <button type="button" onClick={closeInventoryWorkspace} className="min-h-11 rounded-full px-3 text-sm font-semibold text-ink-secondary hover:bg-muted">Volver al mapa</button>
                 <button type="button" onClick={() => setSyncDrawerOpen(true)} className="min-h-11 rounded-full px-3 text-sm font-semibold text-accent hover:bg-accent-soft">Mis registros</button>
-                <button type="button" onClick={startInventoryCapture} className="min-h-11 rounded-full bg-accent px-3 text-sm font-semibold text-white hover:bg-accent-hover">Nueva ficha</button>
+                <button type="button" onClick={startInventoryCapture} className="min-h-11 rounded-full bg-accent px-3 text-sm font-semibold text-white hover:bg-accent-hover">Registrar punto</button>
               </header>
               {!authSession?.user && <p role="status" className="border-b border-border-subtle bg-canvas px-4 py-2 text-xs leading-relaxed text-ink-secondary">Inicia sesión institucional para consultar las fichas guardadas en este dispositivo.</p>}
               <InventoryExplorer
@@ -580,9 +639,12 @@ export function App() {
       )}
 
       <CharacterizationFormDialog
-        open={createModalOpen}
+        open={Boolean(legacyDraftId)}
         isOnline={isOnline}
-        onOpenChange={setCreateModalOpen}
+        initialDraftId={legacyDraftId}
+        onOpenChange={(open) => {
+          if (!open) setLegacyDraftId(null);
+        }}
         onSubmitRecord={handleCreateSubmit}
         onSaveDraft={async (draft) => {
           await saveLocalDraft(draft);
@@ -604,6 +666,8 @@ export function App() {
         onSubmitRecord={handleInventorySubmit}
         onSaveDraft={handleInventorySaveDraft}
         onUpdateRecord={handleInventoryUpdate}
+        onRequestLogin={() => setLoginModalOpen(true)}
+        externalModalOpen={loginModalOpen}
       />
 
       <SyncQueueDrawer
@@ -624,7 +688,12 @@ export function App() {
             setIsSyncing(false);
           }
         }}
+        onResumeDraft={(id) => {
+          void handleResumeDraft(id);
+        }}
         onDeleteDraft={async (id) => {
+          if (legacyDraftId === id) setLegacyDraftId(null);
+          if (inventoryInitialDraft?.id === id) setInventoryInitialDraft(null);
           await localDb.transaction('rw', localDb.establishments, localDb.fileBlobs, localDb.syncQueue, async () => {
             await localDb.establishments.delete(id);
             await localDb.fileBlobs.where('establecimiento_id').equals(id).delete();
@@ -641,13 +710,17 @@ export function App() {
 
 function toInventoryResumableDraft(
   source: LocalEstablishmentRecord,
-  details: InventoryExplorerRecord
+  details: { fotografias?: Array<{ id: string; orden: number; blob: Blob }> }
 ): InventoryResumableDraft {
   return {
     id: source.id,
     nombre: source.nombre,
     capturado_por_id: source.capturado_por_id ?? '',
     capturado_por_nombre: source.capturado_por_nombre ?? '',
+    creado_por_nombre: source.capturado_por_nombre ?? null,
+    fecha_captura: source.fecha_captura ?? source.gps?.fecha_captura ?? source.created_at ?? null,
+    updated_at: source.updated_at ?? null,
+    sync_state: source.sync_state,
     ...(source.sector_codigo ? { sector_codigo: source.sector_codigo } : {}),
     tipo: source.tipo,
     comuna_codigo: source.comuna_codigo,
@@ -661,17 +734,30 @@ function toInventoryResumableDraft(
     direccion: source.direccion,
     barrio_vereda_texto: source.barrio_vereda_texto,
     contacto_privado: source.contacto_privado,
+    responsable_nombre: source.responsable_nombre ?? null,
+    responsable_cargo: source.responsable_cargo ?? null,
+    responsable_telefono: source.responsable_telefono ?? null,
+    responsable_correo: source.responsable_correo ?? null,
+    formalidad_estado: source.formalidad_estado ?? null,
+    rnt_estado: source.rnt_estado ?? null,
     rnt: source.rnt,
     operacion: source.operacion,
+    operacion_detalle: source.operacion_detalle ?? null,
     servicios: source.servicios,
+    servicios_detalle: source.servicios_detalle ?? null,
     accesibilidad: source.accesibilidad,
+    accesibilidad_detalle: source.accesibilidad_detalle ?? null,
     seguridad: source.seguridad,
+    seguridad_detalle: source.seguridad_detalle ?? null,
     sostenibilidad: source.sostenibilidad,
+    sostenibilidad_detalle: source.sostenibilidad_detalle ?? null,
     acuerdos: source.acuerdos,
+    acuerdos_autorizacion_detalle: source.acuerdos_autorizacion_detalle ?? null,
     gps: source.gps ?? null,
     priorizacion: source.priorizacion ?? undefined,
+    priorizacion_observaciones: source.priorizacion_observaciones ?? null,
     version_formula: source.version_formula ?? 'v1',
-    fotografias: details.fotografias.map(({ id, orden, blob }) => ({ id, orden, blob })),
+    fotografias: details.fotografias?.map(({ id, orden, blob }) => ({ id, orden, blob })) ?? [],
   };
 }
 
