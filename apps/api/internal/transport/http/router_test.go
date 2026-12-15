@@ -1241,4 +1241,104 @@ func TestInventoryFichaACRoundTripPrivacyValidationAndAuthorizedExport(t *testin
 	if strings.Contains(expBody, legacyID.String()) {
 		t.Fatalf("legacy record %s should not appear in /admin/export/inventory", legacyID)
 	}
+
+	// Verify PATCH can clear nullable fields (urban barrio -> 90/null, tiene_rnt -> no_aplica/null,
+	// descripcion: null, seguridad_detalle: null, and priorizacion_observaciones: {}).
+	setClearTarget, _ := json.Marshal(map[string]any{
+		"comuna_codigo": "14",
+		"barrio_codigo": "1414",
+		"descripcion":   "Descripción temporal previa",
+		"rnt_estado":    "tiene_rnt",
+		"rnt":           "RNT-9988",
+	})
+	setReq := httptest.NewRequest(http.MethodPatch, "/api/v1/inventory/"+id.String(), bytes.NewReader(setClearTarget))
+	setReq.Header.Set("Authorization", "Bearer "+recToken)
+	setRec := httptest.NewRecorder()
+	h.ServeHTTP(setRec, setReq)
+	if setRec.Code != http.StatusOK {
+		t.Fatalf("pre-clear setup PATCH failed (%d): %s", setRec.Code, setRec.Body.String())
+	}
+
+	clearPatch, _ := json.Marshal(map[string]any{
+		"comuna_codigo": "90",
+		"barrio_codigo": nil,
+		"descripcion":   nil,
+		"rnt_estado":    "no_aplica",
+		"rnt":           nil,
+		"seguridad_detalle": nil,
+		"priorizacion_observaciones": map[string]any{},
+	})
+	clearReq := httptest.NewRequest(http.MethodPatch, "/api/v1/inventory/"+id.String(), bytes.NewReader(clearPatch))
+	clearReq.Header.Set("Authorization", "Bearer "+recToken)
+	clearRec := httptest.NewRecorder()
+	h.ServeHTTP(clearRec, clearReq)
+	if clearRec.Code != http.StatusOK {
+		t.Fatalf("clearing nullable fields PATCH failed (%d): %s", clearRec.Code, clearRec.Body.String())
+	}
+	afterClearReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/establishments/"+id.String(), nil)
+	afterClearReq.Header.Set("Authorization", "Bearer "+adminToken)
+	afterClearRec := httptest.NewRecorder()
+	h.ServeHTTP(afterClearRec, afterClearReq)
+	if afterClearRec.Code != http.StatusOK {
+		t.Fatalf("GET after clear failed (%d)", afterClearRec.Code)
+	}
+	var afterClear struct {
+		Establishment struct {
+			ComunaCodigo string  `json:"comuna_codigo"`
+			BarrioCodigo *string `json:"barrio_codigo"`
+			Ficha        struct {
+				Descripcion      string `json:"descripcion"`
+				RNTEstado        string `json:"rnt_estado"`
+				RNT              string `json:"rnt"`
+				SeguridadDetalle any    `json:"seguridad_detalle"`
+			} `json:"ficha"`
+			Priorizaciones []struct {
+				Observaciones map[string]string `json:"observaciones"`
+			} `json:"priorizaciones"`
+		} `json:"establishment"`
+	}
+	if err := json.Unmarshal(afterClearRec.Body.Bytes(), &afterClear); err != nil {
+		t.Fatal(err)
+	}
+	if afterClear.Establishment.ComunaCodigo != "90" || afterClear.Establishment.BarrioCodigo != nil ||
+		afterClear.Establishment.Ficha.RNT != "" || afterClear.Establishment.Ficha.Descripcion != "" ||
+		afterClear.Establishment.Ficha.SeguridadDetalle != nil {
+		t.Fatalf("expected cleared fields on GET, got %+v", afterClear.Establishment)
+	}
+	if len(afterClear.Establishment.Priorizaciones) != 3 || len(afterClear.Establishment.Priorizaciones[2].Observaciones) != 0 {
+		t.Fatalf("expected 3rd prioritization row with cleared observations, got %+v", afterClear.Establishment.Priorizaciones)
+	}
+
+	// Verify admin PATCH /api/v1/admin/establishments/{id} also preserves empty observation-clearing map {}.
+	setAdmObsBody, _ := json.Marshal(map[string]any{
+		"priorizacion_observaciones": map[string]string{"pertinencia": "Nota admin temporal"},
+	})
+	setAdmReq := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/establishments/"+id.String(), bytes.NewReader(setAdmObsBody))
+	setAdmReq.Header.Set("Authorization", "Bearer "+adminToken)
+	setAdmRec := httptest.NewRecorder()
+	h.ServeHTTP(setAdmRec, setAdmReq)
+	if setAdmRec.Code != http.StatusOK {
+		t.Fatalf("admin set observation failed (%d): %s", setAdmRec.Code, setAdmRec.Body.String())
+	}
+	clrAdmBody, _ := json.Marshal(map[string]any{
+		"priorizacion_observaciones": map[string]any{},
+	})
+	clrAdmReq := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/establishments/"+id.String(), bytes.NewReader(clrAdmBody))
+	clrAdmReq.Header.Set("Authorization", "Bearer "+adminToken)
+	clrAdmRec := httptest.NewRecorder()
+	h.ServeHTTP(clrAdmRec, clrAdmReq)
+	if clrAdmRec.Code != http.StatusOK {
+		t.Fatalf("admin clear observation failed (%d): %s", clrAdmRec.Code, clrAdmRec.Body.String())
+	}
+	afterAdmClearReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/establishments/"+id.String(), nil)
+	afterAdmClearReq.Header.Set("Authorization", "Bearer "+adminToken)
+	afterAdmClearRec := httptest.NewRecorder()
+	h.ServeHTTP(afterAdmClearRec, afterAdmClearReq)
+	if err := json.Unmarshal(afterAdmClearRec.Body.Bytes(), &afterClear); err != nil {
+		t.Fatal(err)
+	}
+	lastObs := afterClear.Establishment.Priorizaciones[len(afterClear.Establishment.Priorizaciones)-1].Observaciones
+	if len(afterClear.Establishment.Priorizaciones) != 5 || len(lastObs) != 0 {
+		t.Fatalf("expected admin PATCH {} to append 5th row clearing observations, got %+v", afterClear.Establishment.Priorizaciones)
+	}
 }

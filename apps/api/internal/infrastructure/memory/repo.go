@@ -565,7 +565,11 @@ func (m *Repo) UpdateInventoryEstablishment(ctx context.Context, id uuid.UUID, p
 		nextFicha.AccesibilidadDetalle = patch.AccesibilidadDetalle
 	}
 	if patch.SeguridadDetalle != nil {
-		nextFicha.SeguridadDetalle = patch.SeguridadDetalle
+		if patch.SeguridadDetalle.MedidasSeguridad == "" {
+			nextFicha.SeguridadDetalle = nil
+		} else {
+			nextFicha.SeguridadDetalle = patch.SeguridadDetalle
+		}
 	}
 	if patch.SostenibilidadDetalle != nil {
 		nextFicha.SostenibilidadDetalle = patch.SostenibilidadDetalle
@@ -945,9 +949,9 @@ func (m *Repo) UpdateEstablishment(_ context.Context, id uuid.UUID, patch domain
 				break
 			}
 		}
-		e.BarrioCodigo = patch.BarrioCodigo
-		e.BarrioNombre = nil
-		if patch.BarrioCodigo != nil {
+		if patch.BarrioCodigo != nil && *patch.BarrioCodigo != "" {
+			code := *patch.BarrioCodigo
+			e.BarrioCodigo = &code
 			for _, b := range m.barrios {
 				if b.Codigo == *patch.BarrioCodigo {
 					n := b.Nombre
@@ -955,6 +959,8 @@ func (m *Repo) UpdateEstablishment(_ context.Context, id uuid.UUID, patch domain
 					break
 				}
 			}
+		} else {
+			e.BarrioCodigo = nil
 		}
 	}
 	accion := "ACTUALIZACION_ADMIN"

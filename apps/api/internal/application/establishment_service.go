@@ -138,7 +138,14 @@ func (s *EstablishmentService) UpdateAdmin(ctx context.Context, id uuid.UUID, pa
 	if err := domain.ValidatePrioritizationObservations(patch.PriorizacionObservaciones); err != nil {
 		return nil, err
 	}
-	patch.PriorizacionObservaciones = domain.NormalizePrioritizationObservations(patch.PriorizacionObservaciones)
+	if patch.PriorizacionObservaciones != nil {
+		if norm := domain.NormalizePrioritizationObservations(patch.PriorizacionObservaciones); norm != nil {
+			patch.PriorizacionObservaciones = norm
+		} else {
+			// Preserve explicit non-nil empty observation map so admin PATCH can clear prior observations.
+			patch.PriorizacionObservaciones = &domain.PrioritizationObservations{}
+		}
+	}
 
 	updated, err := s.repo.UpdateEstablishment(ctx, id, patch, actorID)
 	if err != nil {

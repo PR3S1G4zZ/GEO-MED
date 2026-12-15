@@ -83,8 +83,12 @@ func (s *SyncService) UpsertStaging(
 
 	existing, err := s.repo.GetByID(ctx, payload.EstablecimientoID)
 	if err == nil && existing != nil {
-		if err := s.repo.CanManageEstablishment(ctx, payload.EstablecimientoID, actorID, isAdmin); err != nil {
-			return nil, err
+		if existing.SectorCodigo != "" {
+			if err := s.repo.CanManageEstablishment(ctx, payload.EstablecimientoID, actorID, isAdmin); err != nil {
+				return nil, err
+			}
+		} else if !isAdmin && (existing.CreadoPor == nil || actorID == nil || *existing.CreadoPor != *actorID) {
+			return nil, domain.ErrForbidden
 		}
 		return &StagingResponse{
 			AlreadySynced: true,

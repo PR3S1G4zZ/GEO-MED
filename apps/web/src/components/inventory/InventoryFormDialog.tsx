@@ -36,6 +36,7 @@ import {
   INVENTORY_PRIORITIZATION_WEIGHTS,
   INVENTORY_RECORD_TYPES,
   INVENTORY_ROUTE_OPTIONS,
+  INVENTORY_SECTOR_CODES,
   type InventoryAccesibilidadBaseEstado,
   type InventoryAccesibilidadDetalle,
   type InventoryAccesibilidadIdiomaEstado,
@@ -936,7 +937,8 @@ function summarizeAcuerdos(ac: InventoryAcuerdosAutorizacionDetalle): string | u
 }
 
 function buildObservationsPayload(
-  obsDraft: ObservationDraft
+  obsDraft: ObservationDraft,
+  preserveEmptyMap = false
 ): InventoryPrioritizationObservations | undefined {
   const out: InventoryPrioritizationObservations = {};
   let hasAny = false;
@@ -949,7 +951,8 @@ function buildObservationsPayload(
       out[key] = null;
     }
   }
-  return hasAny ? out : undefined;
+  if (hasAny) return out;
+  return preserveEmptyMap ? {} : undefined;
 }
 
 export function InventoryFormDialog({
@@ -1502,7 +1505,7 @@ export function InventoryFormDialog({
     const segDetail = buildSeguridadPayload(seguridadSost);
     const sosDetail = buildSostenibilidadPayload(seguridadSost);
     const acDetail = buildAcuerdosPayload(acuerdos);
-    const obsPayload = buildObservationsPayload(obsDraft);
+    const obsPayload = buildObservationsPayload(obsDraft, isEditing);
 
     return {
       ruta: resolvedRuta,
@@ -1812,11 +1815,16 @@ export function InventoryFormDialog({
                       ? 'Completar borrador de inventario'
                       : 'Nueva ficha de inventario'}
                 </Dialog.Title>
-                {isEditing && initialRecord?.codigo && (
-                  <span className="inline-flex items-center rounded-full border border-border-subtle bg-muted px-2.5 py-0.5 font-mono text-xs font-semibold text-ink-primary">
-                    {initialRecord.codigo}
-                  </span>
-                )}
+                {isEditing &&
+                  initialRecord?.codigo &&
+                  (!(INVENTORY_SECTOR_CODES as readonly string[]).includes(
+                    initialRecord.sector_codigo
+                  ) ||
+                    author?.rol === 'administrador') && (
+                    <span className="inline-flex items-center rounded-full border border-border-subtle bg-muted px-2.5 py-0.5 font-mono text-xs font-semibold text-ink-primary">
+                      {initialRecord.codigo}
+                    </span>
+                  )}
               </div>
               <Dialog.Description
                 id="inventory-form-description"

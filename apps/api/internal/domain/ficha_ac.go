@@ -1,7 +1,10 @@
 package domain
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/mail"
 	"reflect"
 	"regexp"
@@ -886,6 +889,64 @@ func NormalizeAndValidateInventoryUpdate(patch *InventoryUpdate) error {
 		if err := ValidateCoordinates(*patch.GPS.Latitud, *patch.GPS.Longitud, *patch.GPS.PrecisionGPS); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// UnmarshalJSON distinguishes omitted keys (kept nil) from explicit JSON null
+// on clearable fields so PATCH callers can clear previous DB/memory values.
+func (u *InventoryUpdate) UnmarshalJSON(data []byte) error {
+	type alias InventoryUpdate
+	var decoded alias
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&decoded); err != nil {
+		return err
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		return fmt.Errorf("JSON inesperado tras el objeto")
+	}
+	*u = InventoryUpdate(decoded)
+
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	isExplicitNull := func(key string) bool {
+		val, ok := raw[key]
+		return ok && bytes.Equal(bytes.TrimSpace(val), []byte("null"))
+	}
+	clearPtr := func(key string, dst **string) {
+		if isExplicitNull(key) {
+			empty := ""
+			*dst = &empty
+		}
+	}
+	clearPtr("barrio_codigo", &u.BarrioCodigo)
+	clearPtr("descripcion", &u.Descripcion)
+	clearPtr("categoria", &u.Categoria)
+	clearPtr("direccion", &u.Direccion)
+	clearPtr("barrio_vereda_texto", &u.BarrioVeredaTexto)
+	clearPtr("contacto_privado", &u.ContactoPrivado)
+	clearPtr("responsable_nombre", &u.ResponsableNombre)
+	clearPtr("responsable_cargo", &u.ResponsableCargo)
+	clearPtr("responsable_telefono", &u.ResponsableTelefono)
+	clearPtr("responsable_correo", &u.ResponsableCorreo)
+	clearPtr("formalidad_estado", &u.FormalidadEstado)
+	clearPtr("rnt_estado", &u.RNTEstado)
+	clearPtr("rnt", &u.RNT)
+	clearPtr("operacion", &u.Operacion)
+	clearPtr("servicios", &u.Servicios)
+	clearPtr("accesibilidad", &u.Accesibilidad)
+	clearPtr("seguridad", &u.Seguridad)
+	clearPtr("sostenibilidad", &u.Sostenibilidad)
+	clearPtr("acuerdos", &u.Acuerdos)
+	if isExplicitNull("seguridad_detalle") {
+		u.SeguridadDetalle = &SeguridadDetalle{}
+	}
+	if isExplicitNull("priorizacion_observaciones") {
+		u.PriorizacionObservaciones = &PrioritizationObservations{}
 	}
 	return nil
 }

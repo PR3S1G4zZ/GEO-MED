@@ -18,6 +18,7 @@ BEGIN
            OR sostenibilidad_detalle IS NOT NULL
            OR acuerdos_autorizacion_detalle IS NOT NULL
            OR (rnt IS NOT NULL AND char_length(rnt) > 64)
+           OR (categoria IS NOT NULL AND char_length(categoria) > 120)
     ) OR EXISTS (
         SELECT 1
         FROM priorizaciones_establecimiento
@@ -56,6 +57,7 @@ ALTER TABLE establecimientos
     DROP COLUMN IF EXISTS responsable_cargo;
 
 ALTER TABLE establecimientos
-    ALTER COLUMN rnt TYPE VARCHAR(64);
+    ALTER COLUMN rnt TYPE VARCHAR(64),
+    ALTER COLUMN categoria TYPE VARCHAR(120);
 
 COMMIT;

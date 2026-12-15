@@ -329,6 +329,7 @@ func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T)
 
 	payload := domain.SyncStagingPayload{
 		EstablecimientoID: establishmentID, Nombre: "Inventario AC PostGIS",
+		Categoria: strings.Repeat("Categoría extendida ", 11),
 		ResponsableNombre: "Responsable Privado AC", ResponsableCargo: "Dirección",
 		ResponsableTelefono: "3001112233", ResponsableCorreo: "resp@ac.test",
 		FormalidadEstado: "formalizado", RNTEstado: "tiene_rnt", RNT: "RNT-AC-99",
@@ -416,5 +417,22 @@ func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T)
 	if err != nil || len(afterObs.Priorizaciones) != 2 || afterObs.Priorizaciones[1].Observaciones == nil ||
 		afterObs.Priorizaciones[1].Observaciones.Promocion == nil || *afterObs.Priorizaciones[1].Observaciones.Promocion != obsProm {
 		t.Fatalf("observation-only PATCH failed: %+v err=%v", afterObs, err)
+	}
+
+	// Clearing RNT with rnt_estado=no_aplica, clearing SeguridadDetalle, and clearing all PriorizacionObservaciones works cleanly.
+	emptyStr := ""
+	rntNoAplica := "no_aplica"
+	if _, err := repo.UpdateInventoryEstablishment(ctx, establishmentID, domain.InventoryUpdate{
+		RNTEstado:                 &rntNoAplica,
+		RNT:                       &emptyStr,
+		SeguridadDetalle:          &domain.SeguridadDetalle{},
+		PriorizacionObservaciones: &domain.PrioritizationObservations{},
+	}, actorID, false); err != nil {
+		t.Fatalf("Postgres clear fields PATCH failed: %v", err)
+	}
+	afterPgClear, _, err := repo.GetAdminByID(ctx, establishmentID)
+	if err != nil || afterPgClear.Ficha.RNT != "" || afterPgClear.Ficha.SeguridadDetalle != nil ||
+		len(afterPgClear.Priorizaciones) != 3 || afterPgClear.Priorizaciones[2].Observaciones != nil {
+		t.Fatalf("expected cleared fields persisted in PostGIS, got %+v err=%v", afterPgClear, err)
 	}
 }

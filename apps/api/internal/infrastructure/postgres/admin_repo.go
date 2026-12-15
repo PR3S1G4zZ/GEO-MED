@@ -192,9 +192,17 @@ func (r *Repository) UpdateEstablishment(ctx context.Context, id uuid.UUID, patc
 	newBarrio := prevBarrio
 	if patch.ComunaCodigo != nil {
 		newComuna = *patch.ComunaCodigo
-		newBarrio = patch.BarrioCodigo
+		if patch.BarrioCodigo != nil && *patch.BarrioCodigo != "" {
+			newBarrio = patch.BarrioCodigo
+		} else {
+			newBarrio = nil
+		}
 	} else if patch.BarrioCodigo != nil {
-		newBarrio = patch.BarrioCodigo
+		if *patch.BarrioCodigo == "" {
+			newBarrio = nil
+		} else {
+			newBarrio = patch.BarrioCodigo
+		}
 	}
 	newEstado := prevEstado
 	if patch.Estado != nil {

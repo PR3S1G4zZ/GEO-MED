@@ -908,5 +908,26 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
       }),
       'tok'
     );
+
+    // Clearing priorizacion_observaciones to null/empty sends explicit {} so server PATCH clears prior observations.
+    await saveLocalInventoryEdit(
+      {
+        ...edited,
+        seguridad: undefined,
+        seguridad_detalle: null,
+        priorizacion_observaciones: null,
+      },
+      db
+    );
+    await syncOneRecord(ESTABLISHMENT_ID, 'tok', { db, adapter: editAdapter, currentUser: CAPTURE_USER });
+    expect(editAdapter.updateInventory).toHaveBeenLastCalledWith(
+      ESTABLISHMENT_ID,
+      expect.objectContaining({
+        rnt: null,
+        seguridad_detalle: null,
+        priorizacion_observaciones: {},
+      }),
+      'tok'
+    );
   });
 });

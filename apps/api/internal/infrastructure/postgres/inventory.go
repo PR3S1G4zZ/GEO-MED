@@ -223,7 +223,11 @@ func (r *Repository) UpdateInventoryEstablishment(ctx context.Context, id uuid.U
 		ficha.AccesibilidadDetalle = patch.AccesibilidadDetalle
 	}
 	if patch.SeguridadDetalle != nil {
-		ficha.SeguridadDetalle = patch.SeguridadDetalle
+		if patch.SeguridadDetalle.MedidasSeguridad == "" {
+			ficha.SeguridadDetalle = nil
+		} else {
+			ficha.SeguridadDetalle = patch.SeguridadDetalle
+		}
 	}
 	if patch.SostenibilidadDetalle != nil {
 		ficha.SostenibilidadDetalle = patch.SostenibilidadDetalle

@@ -1,8 +1,9 @@
 BEGIN;
 
--- Widen RNT field cleanly without altering historical NULL or existing values.
+-- Widen RNT and category fields cleanly without altering historical NULL or existing values.
 ALTER TABLE establecimientos
-    ALTER COLUMN rnt TYPE VARCHAR(120);
+    ALTER COLUMN rnt TYPE VARCHAR(120),
+    ALTER COLUMN categoria TYPE VARCHAR(255);
 
 -- Additive structured Ficha A extensions; historical rows stay NULL ("No capturado").
 ALTER TABLE establecimientos

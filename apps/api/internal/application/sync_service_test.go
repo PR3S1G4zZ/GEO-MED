@@ -344,3 +344,75 @@ func TestInventoryStagingValidatesStructuredACFieldsAndObservations(t *testing.T
 		t.Fatalf("expected invalid email rejected, got %v", err)
 	}
 }
+
+func TestUpsertStagingIdempotentForCommittedLegacyEstablishment(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	repo, err := memory.NewRepo(1001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := repo.FindByEmail(ctx, "recolector.demo@medellin.local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherUserID := uuid.New()
+	store := newOverwriteStorage(nil)
+	service := application.NewSyncService(repo, store, 1024)
+
+	img := []byte{0xFF, 0xD8, 0xFF, 0xA1}
+	mini := []byte{0xFF, 0xD8, 0xFF, 0xB2}
+	sig := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
+	id := uuid.New()
+	legacyPayload := domain.SyncStagingPayload{
+		EstablecimientoID: id,
+		Nombre:            "Comercio Legado Idempotente",
+		Responsable:       "Dueño Histórico",
+		ComunaCodigo:      "90",
+		Latitud:           6.21,
+		Longitud:          -75.50,
+		PrecisionGPS:      8,
+		FechaCaptura:      time.Now().UTC(),
+		Consentimiento: domain.ConsentPayload{
+			Aceptado:        true,
+			VersionTerminos: "v1.0-provisional",
+			HashContenido:   imageChecksum([]byte("terms")),
+			FechaAceptacion: time.Now().UTC(),
+		},
+		ExpectedFiles: domain.ExpectedHashes{
+			FotografiaSHA256: imageChecksum(img),
+			MiniaturaSHA256:  imageChecksum(mini),
+			FirmaSHA256:      imageChecksum(sig),
+		},
+	}
+
+	if _, err := service.UpsertStaging(ctx, legacyPayload, &user.ID, domain.RoleRecolector); err != nil {
+		t.Fatalf("initial legacy staging failed: %v", err)
+	}
+	for tipo, data := range map[string][]byte{
+		domain.TipoFotografia: img,
+		domain.TipoMiniatura:  mini,
+		domain.TipoFirma:      sig,
+	} {
+		if _, err := service.UploadStagedFile(ctx, id, tipo, imageChecksum(data), &user.ID, domain.RoleRecolector, bytes.NewReader(data)); err != nil {
+			t.Fatalf("upload %s failed: %v", tipo, err)
+		}
+	}
+	committed, _, err := service.Commit(ctx, id, &user.ID, domain.RoleRecolector)
+	if err != nil {
+		t.Fatalf("legacy commit failed: %v", err)
+	}
+
+	retryResp, err := service.UpsertStaging(ctx, legacyPayload, &user.ID, domain.RoleRecolector)
+	if err != nil {
+		t.Fatalf("idempotent retry on committed legacy establishment should succeed, got %v", err)
+	}
+	if !retryResp.AlreadySynced || retryResp.Codigo != committed.Codigo {
+		t.Fatalf("expected AlreadySynced=true codigo=%s, got %+v", committed.Codigo, retryResp)
+	}
+
+	if _, err := service.UpsertStaging(ctx, legacyPayload, &otherUserID, domain.RoleRecolector); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when another recolector retries committed legacy staging, got %v", err)
+	}
+}

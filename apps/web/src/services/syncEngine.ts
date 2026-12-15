@@ -1595,8 +1595,8 @@ function inventoryUpdatePayload(record: LocalEstablishmentRecord): InventoryUpda
     barrio_codigo: record.barrio_codigo,
     gps: record.gps,
     priorizacion: scores,
-    ...(record.priorizacion_observaciones != null
-      ? { priorizacion_observaciones: record.priorizacion_observaciones }
+    ...(record.priorizacion_observaciones !== undefined
+      ? { priorizacion_observaciones: compactObservations(record.priorizacion_observaciones) ?? {} }
       : {}),
     version_formula: INVENTORY_FORMULA_VERSION,
     ruta: record.ruta,

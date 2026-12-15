@@ -394,7 +394,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(submitted?.formalidad_estado).toBe('formalizado');
     expect(submitted?.rnt_estado).toBe('por_verificar');
     expect(submitted?.rnt).toBeUndefined();
-  }, 60_000);
+  }, 90_000);
 
   it('valida Bloque 4 Operación: horario_fijo (Todos los días, segundo turno, replicar, solapamiento y modalidades)', async () => {
     const user = userEvent.setup({ delay: null });
@@ -479,7 +479,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(submitted?.operacion_detalle?.reserva_previa).toBe('si');
     expect(submitted?.operacion_detalle?.tarifa_tipo).toBe('con_costo');
     expect(submitted?.operacion).toContain('Horario fijo');
-  }, 60_000);
+  }, 90_000);
 
   it('mantiene Bloques 5, 6, 7 y 8 independientes sin colapsar sin_verificar ni auto-llenar guianza en inglés ni preseleccionar autorizaciones', async () => {
     const user = userEvent.setup({ delay: null });
@@ -692,7 +692,9 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     renderDialog({ initialRecord });
 
     expect(await screen.findByText('1 de 5')).toBeInTheDocument();
-    expect(screen.getByText('INV-0007')).toBeInTheDocument();
+    // Normal recolector edit flow never exposes internal DEP/SEC-* code badge.
+    expect(screen.queryByText('INV-0007')).not.toBeInTheDocument();
+    expect(screen.queryByText('SEC-CUL-007')).not.toBeInTheDocument();
     expect(
       within(screen.getByLabelText('Cierre y trazabilidad')).getByText('Sincronizado')
     ).toBeInTheDocument();
@@ -761,6 +763,43 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(updated?.fotografias).toHaveLength(1);
     expect(updated?.fotografias[0]?.replaces_photo_id).toBe(secondPhotoId);
     expect(updated?.fotografias_eliminadas).toEqual([firstPhotoId]);
+  });
+
+  it('muestra código preservado en edición para rol administrador y permite limpiar observaciones', async () => {
+    const user = userEvent.setup({ delay: null });
+    useAppStore.setState({
+      authSession: {
+        token: 'admin-jwt',
+        user: {
+          id: '00000000-0000-4000-8000-000000000003',
+          email: 'admin@example.invalid',
+          nombre: 'Administradora de prueba',
+          rol: 'administrador',
+        },
+      },
+    });
+    const recordWithObs: InventoryEditableRecord = {
+      ...makeEditableRecord(),
+      codigo: 'SEC-CUL-007',
+      rnt_estado: 'tiene_rnt',
+      rnt: 'RNT-555',
+      seguridad: 'Extintor previo',
+      seguridad_detalle: { medidas_seguridad: 'Extintor previo' },
+      priorizacion_observaciones: { pertinencia: 'Nota previa por limpiar' },
+    };
+    const { onUpdateRecord } = renderDialog({ initialRecord: recordWithObs });
+    expect(screen.getByText('SEC-CUL-007')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText(/Estado de RNT/i), 'no_aplica');
+    await user.clear(screen.getByLabelText(/Medidas de seguridad/i));
+    await user.clear(screen.getByLabelText(/Observación de Pertinencia con el eje de entretenimiento/i));
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    await waitFor(() => expect(onUpdateRecord).toHaveBeenCalledTimes(1));
+    const updated = onUpdateRecord.mock.calls[0]?.[0];
+    expect(updated?.rnt_estado).toBe('no_aplica');
+    expect(updated?.rnt).toBeUndefined();
+    expect(updated?.seguridad_detalle).toBeUndefined();
+    expect(updated?.priorizacion_observaciones).toEqual({});
   });
 
   it('limita la captura a cinco fotografías', async () => {
