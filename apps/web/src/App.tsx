@@ -22,6 +22,7 @@ import {
 } from './components/form/CharacterizationFormDialog';
 import { SyncQueueDrawer } from './components/sync/SyncQueueDrawer';
 import { AuthLoginDialog } from './components/auth/AuthLoginDialog';
+import { PilotDemo } from './components/pilot/PilotDemo';
 import type { PublicEstablishment } from './types/establishment';
 
 const AdminDashboard = lazy(() =>
@@ -49,6 +50,7 @@ export function App() {
   const viewMode = useAppStore((s) => s.viewMode);
 
   const [isSyncing, setIsSyncing] = useState(false);
+  const [pilotDemoOpen, setPilotDemoOpen] = useState(false);
 
   const localRecords = useLiveQuery(
     () => localDb.establishments.orderBy('updated_at').reverse().toArray(),
@@ -88,7 +90,7 @@ export function App() {
 
   const triggerSync = useCallback(
     async (forceAll = false) => {
-      if (!authSession?.token || !navigator.onLine) return;
+      if (pilotDemoOpen || !authSession?.token || !navigator.onLine) return;
       setIsSyncing(true);
       try {
         const res = await runPendingSyncQueue(authSession.token, { forceAll });
@@ -99,11 +101,13 @@ export function App() {
         setIsSyncing(false);
       }
     },
-    [authSession?.token, queryClient]
+    [authSession?.token, pilotDemoOpen, queryClient]
   );
 
   // Request persistent storage & wire resilient Safari-safe sync triggers (online, visibilitychange, interval)
   useEffect(() => {
+    if (pilotDemoOpen) return;
+
     void requestPersistentStorageInfo();
     void triggerSync(false);
 
@@ -133,7 +137,7 @@ export function App() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(timer);
     };
-  }, [setIsOnline, triggerSync]);
+  }, [pilotDemoOpen, setIsOnline, triggerSync]);
 
   // Merge remote establishments + local unsynced/local-first records without UUID duplicates
   const mergedEstablishments = useMemo(() => {
@@ -180,6 +184,10 @@ export function App() {
     }
   };
 
+  if (pilotDemoOpen) {
+    return <PilotDemo onClose={() => setPilotDemoOpen(false)} />;
+  }
+
   if (viewMode === 'admin') {
     return (
       <>
@@ -224,6 +232,19 @@ export function App() {
           barrioCodigo={barrioFilter}
         />
       </main>
+
+      <div
+        className="pointer-events-none absolute right-3 z-[1100] md:right-4"
+        style={{ top: isMobile ? 'calc(116px + var(--safe-top))' : '68px' }}
+      >
+        <button
+          type="button"
+          onClick={() => setPilotDemoOpen(true)}
+          className="pointer-events-auto inline-flex min-h-10 items-center rounded-full border border-brand-cyan/50 bg-surface/95 px-3.5 text-xs font-semibold text-ink-primary shadow-float backdrop-blur-sm transition hover:border-brand-blue hover:bg-accent-soft hover:text-accent sm:text-sm"
+        >
+          Demo piloto
+        </button>
+      </div>
 
       {isMobile && (
         <MobileExplorerOverlay
