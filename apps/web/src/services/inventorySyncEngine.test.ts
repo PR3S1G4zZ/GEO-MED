@@ -8,6 +8,7 @@ import type {
   InventoryPrioritizationResult,
   InventoryPrioritizationScores,
 } from '../types/inventory';
+import type { InventoryPrivateDetailResponse } from '../types/sync';
 import { calculateInventoryPrioritization } from '../utils/inventoryPrioritization';
 import { loadLocalInventoryExplorerRecords } from './inventoryRecords';
 import { ApiError } from './apiClient';
@@ -101,6 +102,36 @@ function commitRecord(
   };
 }
 
+function privateDetail(result: InventoryPrioritizationResult): InventoryPrivateDetailResponse {
+  return {
+    establishment: {
+      id: ESTABLISHMENT_ID,
+      codigo: 'DEP-001',
+      nombre: 'Equipamiento de prueba',
+      comuna_codigo: '90',
+      comuna_nombre: 'Santa Elena',
+      barrio_codigo: null,
+      barrio_nombre: null,
+      latitud: 6.2089,
+      longitud: -75.4995,
+      precision_gps: 11,
+      fecha_captura: '2026-12-12T10:00:00.000Z',
+      sector_codigo: 'DEP',
+      gps: null,
+      ficha: null,
+      priorizaciones: [
+        {
+          ...SCORES,
+          ...result,
+          usuario_id: CAPTURE_USER_ID,
+          creado_en: '2026-12-12T10:01:00.000Z',
+        },
+      ],
+      fotografias: [],
+    },
+  };
+}
+
 describe('persistencia y sincronización local de ficha de inventario', () => {
   let db: GeoLocalDatabase;
 
@@ -110,6 +141,7 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllGlobals();
     db.close();
     await db.delete();
   });
@@ -210,6 +242,54 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
       'synthetic-token'
     );
     expect(adapter.commitStagedEstablishment).toHaveBeenCalledTimes(1);
+    expect(await db.establishments.get(ESTABLISHMENT_ID)).toMatchObject({
+      codigo: 'DEP-001',
+      sync_state: 'synced',
+      priorizacion_resultado: serverResult,
+    });
+  });
+
+  it('recupera el resultado autoritativo cuando se perdió la respuesta del commit', async () => {
+    await saveLocalInventoryCharacterization(makeSubmission(), db);
+    const localResult = calculateInventoryPrioritization(SCORES);
+    const serverResult = { ...localResult, puntaje_total: localResult.puntaje_total + 5e-7 };
+    const adapter: SyncAdapter = {
+      upsertStaging: vi
+        .fn()
+        .mockResolvedValueOnce({
+          already_synced: false,
+          missing_photos: [],
+          priorizacion_resultado: serverResult,
+        })
+        .mockResolvedValueOnce({ already_synced: true, codigo: 'DEP-001' }),
+      uploadStagedFile: vi.fn(),
+      uploadStagedGalleryPhoto: vi.fn(),
+      commitStagedEstablishment: vi.fn(async () => {
+        throw new Error('Tiempo de espera agotado después de confirmar en servidor');
+      }),
+      fetchInventoryDetail: vi.fn(async () => privateDetail(serverResult)),
+    };
+
+    expect(
+      await syncOneRecord(ESTABLISHMENT_ID, 'synthetic-token', {
+        db,
+        adapter,
+        currentUser: CAPTURE_USER,
+      })
+    ).toBe(false);
+    expect(await db.establishments.get(ESTABLISHMENT_ID)).toMatchObject({
+      sync_state: 'failed',
+      priorizacion_resultado: serverResult,
+    });
+
+    expect(
+      await syncOneRecord(ESTABLISHMENT_ID, 'synthetic-token', {
+        db,
+        adapter,
+        currentUser: CAPTURE_USER,
+      })
+    ).toBe(true);
+    expect(adapter.fetchInventoryDetail).toHaveBeenCalledWith(ESTABLISHMENT_ID, 'synthetic-token');
     expect(await db.establishments.get(ESTABLISHMENT_ID)).toMatchObject({
       codigo: 'DEP-001',
       sync_state: 'synced',
@@ -415,6 +495,17 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
       foto_id: COVER_ID,
       orden: 1,
     });
+  });
+
+  it('excluye inventario del mapa legado antes de consultar blobs o crear object URLs', async () => {
+    await saveLocalInventoryCharacterization(makeSubmission(), db);
+    const fileBlobGet = vi.spyOn(db.fileBlobs, 'get');
+    const createObjectURL = vi.fn(() => 'blob:inventory-map-test');
+    vi.stubGlobal('URL', { createObjectURL });
+
+    expect(await loadLocalEstablishmentsForMap(db)).toEqual([]);
+    expect(fileBlobGet).not.toHaveBeenCalled();
+    expect(createObjectURL).not.toHaveBeenCalled();
   });
 
   it('preserva campos y fotos al actualizar parcialmente un borrador offline', async () => {

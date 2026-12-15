@@ -11,6 +11,7 @@ import { apiClient } from './apiClient';
 import {
   calculateInventoryPrioritization,
   inventoryPrioritizationResultsMatch,
+  selectLatestInventoryPrioritizationEvaluation,
 } from '../utils/inventoryPrioritization';
 
 export interface InventoryEditLoaderAdapter {
@@ -65,7 +66,7 @@ export async function loadInventoryEditSubmission(
   const ficha = establishment.ficha;
   if (!ficha?.tipo?.trim()) throw new Error('La ficha no contiene el tipo de inventario.');
 
-  const latestEvaluation = selectLatestEvaluation(establishment.priorizaciones);
+  const latestEvaluation = selectLatestInventoryPrioritizationEvaluation(establishment.priorizaciones);
   if (latestEvaluation.version_formula !== INVENTORY_FORMULA_VERSION) {
     throw new Error(`No se puede editar una ficha con fórmula ${latestEvaluation.version_formula}.`);
   }
@@ -170,24 +171,6 @@ async function hydratePhotos(
       return { id: photo.id, orden: photo.orden, blob, isNew: false };
     })
   );
-}
-
-function selectLatestEvaluation(
-  evaluations: Awaited<ReturnType<InventoryEditLoaderAdapter['fetchInventoryDetail']>>['establishment']['priorizaciones']
-) {
-  if (!Array.isArray(evaluations) || evaluations.length === 0) {
-    throw new Error('La ficha no tiene una evaluación de priorización para editar.');
-  }
-  const ordered = [...evaluations].sort((left, right) => {
-    const leftTime = Date.parse(left.creado_en);
-    const rightTime = Date.parse(right.creado_en);
-    if (!Number.isFinite(leftTime) || !Number.isFinite(rightTime)) {
-      throw new Error('El historial de priorización contiene una fecha inválida.');
-    }
-    // Keep server order for equal timestamps; the API only guarantees ascending dates.
-    return leftTime - rightTime;
-  });
-  return ordered[ordered.length - 1]!;
 }
 
 function validateIdentity(identity: InventoryEditorIdentity, label: string): void {

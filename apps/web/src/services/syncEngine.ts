@@ -32,6 +32,7 @@ import { useAppStore } from '../store/useAppStore';
 import {
   calculateInventoryPrioritization,
   inventoryPrioritizationResultsMatch,
+  selectLatestInventoryPrioritizationEvaluation,
 } from '../utils/inventoryPrioritization';
 
 export interface SyncAdapter {
@@ -39,6 +40,7 @@ export interface SyncAdapter {
   uploadStagedFile: typeof apiClient.uploadStagedFile;
   uploadStagedGalleryPhoto?: typeof apiClient.uploadStagedGalleryPhoto;
   commitStagedEstablishment: typeof apiClient.commitStagedEstablishment;
+  fetchInventoryDetail?: typeof apiClient.fetchInventoryDetail;
   updateInventory?: typeof apiClient.updateInventory;
   uploadInventoryPhoto?: typeof apiClient.uploadInventoryPhoto;
   deleteInventoryPhoto?: typeof apiClient.deleteInventoryPhoto;
@@ -50,6 +52,7 @@ const defaultAdapter: SyncAdapter = {
   uploadStagedFile: apiClient.uploadStagedFile,
   uploadStagedGalleryPhoto: apiClient.uploadStagedGalleryPhoto,
   commitStagedEstablishment: apiClient.commitStagedEstablishment,
+  fetchInventoryDetail: apiClient.fetchInventoryDetail,
   updateInventory: apiClient.updateInventory,
   uploadInventoryPhoto: apiClient.uploadInventoryPhoto,
   deleteInventoryPhoto: apiClient.deleteInventoryPhoto,
@@ -958,6 +961,71 @@ async function loadInventoryStagingData(
   };
 }
 
+async function fetchInventoryPrioritizationResult(
+  establishmentId: string,
+  expectedCode: string,
+  token: string,
+  inventory: InventoryStagingData,
+  adapter: SyncAdapter
+): Promise<InventoryPrioritizationResult> {
+  if (!adapter.fetchInventoryDetail) {
+    throw new Error('Se requiere consultar el detalle privado para validar la ficha ya sincronizada.');
+  }
+  const response = await adapter.fetchInventoryDetail(establishmentId, token);
+  const establishment = response.establishment;
+  if (establishment?.id !== establishmentId || establishment.codigo !== expectedCode) {
+    throw new Error('El detalle privado no coincide con la ficha sincronizada por UUID y código.');
+  }
+
+  const evaluation = selectLatestInventoryPrioritizationEvaluation(establishment.priorizaciones);
+  if (evaluation.version_formula !== INVENTORY_FORMULA_VERSION) {
+    throw new Error(`La ficha sincronizada usa una fórmula no soportada: ${evaluation.version_formula}.`);
+  }
+  const serverScores: InventoryPrioritizationScores = {
+    pertinencia: evaluation.pertinencia,
+    accesibilidad: evaluation.accesibilidad,
+    sostenibilidad: evaluation.sostenibilidad,
+    calidad_seguridad: evaluation.calidad_seguridad,
+    logistica: evaluation.logistica,
+    articulacion: evaluation.articulacion,
+    promocion: evaluation.promocion,
+  };
+  if (!inventoryPrioritizationScoresMatch(inventory.priorizacion, serverScores)) {
+    throw new Error('Los criterios guardados en el servidor no coinciden con la ficha local.');
+  }
+
+  const result: InventoryPrioritizationResult = {
+    version_formula: INVENTORY_FORMULA_VERSION,
+    puntaje_total: evaluation.puntaje_total,
+    clasificacion: evaluation.clasificacion,
+  };
+  if (!inventoryPrioritizationResultsMatch(inventory.localResult, result)) {
+    throw new Error('La priorización del servidor no coincide con la fórmula local.');
+  }
+  return result;
+}
+
+function inventoryPrioritizationScoresMatch(
+  local: InventoryPrioritizationScores,
+  server: InventoryPrioritizationScores
+): boolean {
+  const criteria: Array<keyof InventoryPrioritizationScores> = [
+    'pertinencia',
+    'accesibilidad',
+    'sostenibilidad',
+    'calidad_seguridad',
+    'logistica',
+    'articulacion',
+    'promocion',
+  ];
+  return criteria.every(
+    (criterion) =>
+      Number.isFinite(local[criterion]) &&
+      Number.isFinite(server[criterion]) &&
+      local[criterion] === server[criterion]
+  );
+}
+
 export function computeBackoffMs(attempts: number): number {
   return Math.min(300_000, 3000 * Math.pow(2, Math.max(0, attempts)));
 }
@@ -1189,17 +1257,16 @@ async function syncInventoryRecord(
       if (!stagingRes.codigo || ['PEND', 'BORR'].includes(stagingRes.codigo)) {
         throw new Error('El servidor marcó la ficha como sincronizada sin devolver su código definitivo.');
       }
-      if (!stagingRes.priorizacion_resultado) {
-        throw new Error('El servidor no devolvió el resultado autoritativo de priorización v1.');
-      }
-      if (!inventoryPrioritizationResultsMatch(inventory.localResult, stagingRes.priorizacion_resultado)) {
+      const authoritativeResult = stagingRes.priorizacion_resultado ??
+        await fetchInventoryPrioritizationResult(establishment.id, stagingRes.codigo, token, inventory, adapter);
+      if (!inventoryPrioritizationResultsMatch(inventory.localResult, authoritativeResult)) {
         throw new Error('La priorización local no coincide con la ficha que el servidor marcó como sincronizada.');
       }
       await markSynced(
         db,
         establishment.id,
         stagingRes.codigo,
-        stagingRes.priorizacion_resultado
+        authoritativeResult
       );
       return true;
     }
@@ -1518,6 +1585,9 @@ export async function loadLocalEstablishmentsForMap(
   const rows = await db.establishments.toArray();
   const results: PublicEstablishment[] = [];
   for (const r of rows) {
+    // Inventory records are projected by the inventory explorer, which owns gallery URLs.
+    // Keep them out of this legacy map path before reading blobs or allocating object URLs.
+    if (r.sector_codigo) continue;
     if (
       r.estado !== 'activo' ||
       r.sync_state === 'draft' ||

@@ -4,8 +4,27 @@ import {
   type InventoryPrioritizationResult,
   type InventoryPrioritizationScores,
 } from '../types/inventory';
+import type { InventoryPrioritizationHistory } from '../types/sync';
 
 export const PRIORITIZATION_RESULT_TOLERANCE = 1e-6;
+
+export function selectLatestInventoryPrioritizationEvaluation(
+  evaluations: readonly InventoryPrioritizationHistory[] | null | undefined
+): InventoryPrioritizationHistory {
+  if (!Array.isArray(evaluations) || evaluations.length === 0) {
+    throw new Error('La ficha no tiene una evaluación de priorización.');
+  }
+  const ordered = [...evaluations].sort((left, right) => {
+    const leftTime = Date.parse(left.creado_en);
+    const rightTime = Date.parse(right.creado_en);
+    if (!Number.isFinite(leftTime) || !Number.isFinite(rightTime)) {
+      throw new Error('El historial de priorización contiene una fecha inválida.');
+    }
+    // Keep server order for equal timestamps; the API guarantees ascending dates only.
+    return leftTime - rightTime;
+  });
+  return ordered[ordered.length - 1]!;
+}
 
 export function calculateInventoryPrioritization(
   scores: InventoryPrioritizationScores
