@@ -152,6 +152,12 @@ func (s *SyncService) UploadStagedFile(
 	if expectedSHA256 != "" && !strings.EqualFold(expectedSHA256, actualSHA) {
 		return nil, domain.ErrChecksumMismatch
 	}
+	if previous, exists := rec.UploadedFiles[tipo]; exists {
+		if !strings.EqualFold(previous.Checksum, actualSHA) {
+			return nil, domain.ErrConflict
+		}
+		return &previous, nil
+	}
 
 	ext := "jpg"
 	if mime == "image/png" {
@@ -160,7 +166,9 @@ func (s *SyncService) UploadStagedFile(
 		ext = "webp"
 	}
 
-	key := fmt.Sprintf("establishments/%s/%s.%s", establecimientoID.String(), tipo, ext)
+	// Content-addressed staging keys prevent concurrent requests with different
+	// bytes from replacing evidence already uploaded under the same logical slot.
+	key := fmt.Sprintf("establishments/%s/staging/%s/%s.%s", establecimientoID, tipo, actualSHA, ext)
 	if err := s.storage.Put(ctx, key, bytes.NewReader(data), int64(len(data)), mime); err != nil {
 		return nil, err
 	}
