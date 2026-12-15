@@ -10,6 +10,7 @@ import {
   Clock,
 } from 'lucide-react';
 import type { PublicEstablishment, SyncState } from '../../types/establishment';
+import type { InventoryViewerItem } from '../inventory/InventoryExplorer';
 import { buildClusterIndex, computeVisibleLabelIds } from './markerCollision';
 import { useTerritorialBoundaries } from './useTerritorialBoundaries';
 import { useAppStore } from '../../store/useAppStore';
@@ -190,13 +191,81 @@ function createClusterNode(count: number): HTMLElement {
   return el;
 }
 
-interface CartographicMapProps {
+const INVENTORY_MARKER_ICON_SIZE: [number, number] = [180, 64];
+const INVENTORY_MARKER_ICON_ANCHOR: [number, number] = [90, 64];
+
+function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: boolean): HTMLElement {
+  const root = document.createElement('div');
+  root.setAttribute('data-inventory-marker-id', record.id);
+  root.style.cssText = `
+    display: flex; width: 180px; height: 64px; box-sizing: border-box;
+    flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px;
+    cursor: pointer; pointer-events: auto;
+  `;
+
+  const pin = document.createElement('span');
+  pin.style.cssText = `
+    display: flex; width: 34px; height: 34px; align-items: center; justify-content: center;
+    border: 3px solid #FFFFFF; border-radius: 9999px; background: ${isSelected ? '#004884' : '#6B3FA0'};
+    box-shadow: 0 3px 10px rgba(30, 20, 50, 0.30); color: #FFFFFF; font-size: 12px; font-weight: 700;
+  `;
+  pin.textContent = 'F';
+  const label = document.createElement('span');
+  label.style.cssText = `
+    box-sizing: border-box; max-width: min(172px, 38vw); padding: 4px 8px; border-radius: 9999px;
+    background: ${isSelected ? '#004884' : 'rgba(255, 255, 255, 0.96)'};
+    color: ${isSelected ? '#FFFFFF' : '#10202F'};
+    border: 1px solid ${isSelected ? '#003666' : 'rgba(107, 63, 160, 0.35)'};
+    box-shadow: 0 2px 8px rgba(30, 20, 50, 0.16); font-size: 11px; font-weight: 600;
+    line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  `;
+  label.textContent = record.nombre;
+  root.appendChild(label);
+  root.appendChild(pin);
+  return root;
+}
+
+export function createInventoryMarkerIcon(record: InventoryViewerItem, isSelected: boolean) {
+  return L.divIcon({
+    html: createInventoryMarkerNode(record, isSelected),
+    className: 'geo-inventory-divicon',
+    iconSize: INVENTORY_MARKER_ICON_SIZE,
+    iconAnchor: INVENTORY_MARKER_ICON_ANCHOR,
+  });
+}
+
+export function createInventoryMarker(
+  record: InventoryViewerItem,
+  coordinates: [number, number],
+  isSelected: boolean,
+) {
+  return L.marker(coordinates, {
+    icon: createInventoryMarkerIcon(record, isSelected),
+    keyboard: true,
+    title: `Ficha de inventario · ${record.nombre}`,
+    alt: `Ficha de inventario: ${record.nombre}`,
+    zIndexOffset: isSelected ? 1200 : 300,
+  });
+}
+
+export function getInventoryMapCoordinates(record: InventoryViewerItem): [number, number] | null {
+  const gps = record.gps;
+  if (!gps || !Number.isFinite(gps.latitud) || !Number.isFinite(gps.longitud)) return null;
+  if (gps.latitud < -90 || gps.latitud > 90 || gps.longitud < -180 || gps.longitud > 180) return null;
+  if (gps.latitud === 0 && gps.longitud === 0) return null;
+  return [gps.latitud, gps.longitud];
+}
+
+export interface CartographicMapProps {
   establishments: PublicEstablishment[];
   pendingCount: number;
   demoMode: boolean;
   comunaCodigo: string;
   barrioCodigo: string;
   hasBottomSheet?: boolean;
+  /** Public-safe inventory rows, already filtered by the mounted list when applicable. */
+  inventoryRecords?: InventoryViewerItem[];
+  onSelectInventory?: (record: InventoryViewerItem) => void;
 }
 
 export function CartographicMap({
@@ -206,10 +275,13 @@ export function CartographicMap({
   comunaCodigo,
   barrioCodigo,
   hasBottomSheet = true,
+  inventoryRecords = [],
+  onSelectInventory,
 }: CartographicMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const inventoryMarkersLayerRef = useRef<L.LayerGroup | null>(null);
   const userLayerRef = useRef<L.LayerGroup | null>(null);
 
   const selectedId = useAppStore((s) => s.selectedId);
@@ -264,6 +336,7 @@ export function CartographicMap({
     osm.addTo(map);
 
     const markersLayer = L.layerGroup().addTo(map);
+    const inventoryMarkersLayer = L.layerGroup().addTo(map);
     const userLayer = L.layerGroup().addTo(map);
 
     const syncViewport = () => {
@@ -275,6 +348,7 @@ export function CartographicMap({
 
     mapRef.current = map;
     markersLayerRef.current = markersLayer;
+    inventoryMarkersLayerRef.current = inventoryMarkersLayer;
     userLayerRef.current = userLayer;
 
     // Force initial bounds calculation
@@ -285,6 +359,7 @@ export function CartographicMap({
       map.remove();
       mapRef.current = null;
       markersLayerRef.current = null;
+      inventoryMarkersLayerRef.current = null;
       userLayerRef.current = null;
     };
   }, []);
@@ -440,6 +515,31 @@ export function CartographicMap({
     }
   }, [clusterIndex, boundsNonce, selectedId, hoveredId, selectEstablishment, setHoveredId]);
 
+  // Inventory pins use the safe list projection and omit records without a captured GPS fix.
+  useEffect(() => {
+    const layer = inventoryMarkersLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+
+    for (const record of inventoryRecords) {
+      const coordinates = getInventoryMapCoordinates(record);
+      if (!coordinates) continue;
+      const isSelected = record.id === selectedId;
+      const marker = createInventoryMarker(record, coordinates, isSelected);
+      marker.on('click', () => {
+        selectEstablishment(record.id, {
+          lat: coordinates[0],
+          lng: coordinates[1],
+          zoom: Math.max(Math.round(mapRef.current?.getZoom() ?? 12), 16),
+        });
+        onSelectInventory?.(record);
+      });
+      marker.on('mouseover', () => setHoveredId(record.id));
+      marker.on('mouseout', () => setHoveredId(null));
+      marker.addTo(layer);
+    }
+  }, [inventoryRecords, selectedId, selectEstablishment, setHoveredId, onSelectInventory]);
+
   const handleLocateMe = () => {
     if (!navigator.geolocation) {
       setGpsNotice('Este navegador no soporta geolocalización.');
@@ -475,7 +575,7 @@ export function CartographicMap({
       <div
         ref={containerRef}
         className="h-full w-full"
-        aria-label="Mapa interactivo de establecimientos de Medellín y Santa Elena"
+        aria-label="Mapa interactivo de establecimientos y fichas de Medellín y Santa Elena"
       />
 
       {/* Top-Right Desktop/Tablet Action Bar */}
@@ -578,6 +678,7 @@ export function CartographicMap({
             </summary>
             <div className="absolute bottom-full right-0 mb-2 w-44 space-y-2 rounded-md border border-border-subtle bg-surface p-3 text-xs text-ink-primary shadow-float">
               <p><span aria-hidden="true" className="mr-2 inline-block h-2.5 w-2.5 rounded-full bg-accent" />Establecimiento</p>
+              {inventoryRecords.length > 0 && <p><span aria-hidden="true" className="mr-2 inline-flex h-3 w-3 items-center justify-center rounded-full bg-[#6B3FA0] text-[8px] font-bold text-white">F</span>Ficha de inventario</p>}
               {territoryVisible && <p><span aria-hidden="true" className="mr-2 inline-block w-3 border-t border-brand-blue align-middle" />Límites territoriales</p>}
             </div>
           </details>

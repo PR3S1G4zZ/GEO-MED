@@ -27,6 +27,11 @@ export interface PublicEstablishment {
   estado: EstablishmentEstado;
   fotografia_url: string | null;
   miniatura_url: string | null;
+  /** Inventory classification and operational routing from the public safe projection. */
+  sector_codigo?: string;
+  tipo?: string;
+  ruta?: string;
+  subruta?: string;
   sync_state: SyncState;
   is_local_only?: boolean;
   sync_error?: string | null;
