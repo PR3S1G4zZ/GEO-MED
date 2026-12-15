@@ -564,7 +564,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     renderDialog();
 
     expect(screen.getAllByText('Sin diligenciar').length).toBeGreaterThanOrEqual(7);
-    const annex = screen.getByRole('region', { name: /Priorización.*Anexo C/i });
+    const annex = screen.getByRole('region', { name: /Matriz de criterios de selección y priorización de experiencias \(Anexo C\)/i });
     expect(annex).not.toHaveTextContent(/\d\s*%|Subtotal:/);
     expect(screen.getByText(/Sin clasificación final hasta completar los 7 criterios/i)).toBeInTheDocument();
 

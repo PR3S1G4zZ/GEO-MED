@@ -251,7 +251,7 @@ describe('App navegación unificada A+C y compatibilidad de borradores', () => {
     expect(screen.getByLabelText(/Medidas de seguridad/i)).toHaveValue('Sendero señalizado');
     expect(screen.getByLabelText(/Detalle de restricciones/i)).toHaveValue('Zona protegida');
     expect(screen.queryByLabelText(/Autorización de datos/i)).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Autorización de imagen · Pendiente')).toBeChecked();
+    expect(screen.queryByLabelText(/Autorización de imagen/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText(/Observación de Pertinencia con el eje de entretenimiento/i)).toHaveValue(
       'Alto potencial cultural'
     );

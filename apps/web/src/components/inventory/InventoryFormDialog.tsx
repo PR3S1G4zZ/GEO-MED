@@ -2817,7 +2817,7 @@ export function InventoryFormDialog({
                     id="inventory-block8-heading"
                     className="font-display text-base font-semibold text-ink-primary"
                   >
-                    8. Priorización completa (Anexo C)
+                    8. Matriz de criterios de selección y priorización de experiencias (Anexo C)
                   </h2>
                   <p className={hintClassName}>
                     Puntúa los 7 criterios de 0 a 5 (0 es válido; usa coma o punto decimal). Las

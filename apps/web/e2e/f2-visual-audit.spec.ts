@@ -58,10 +58,8 @@ test.describe('Auditoría visual F2 — Experiencia cartográfica', () => {
       await expect(comunaBoundaries).toHaveCount(0);
       await territorialLimits.click();
       await expect(comunaBoundaries).toHaveCount(21);
-      const legend = page.getByText('Leyenda', { exact: true });
-      await legend.click();
-      await expect(page.locator('details[open]').getByText('Límites territoriales', { exact: true })).toBeVisible();
-      await legend.click();
+      await expect(page.getByText('Leyenda', { exact: true })).toHaveCount(0);
+      await expect(territorialLimits.getByText('Capas', { exact: true })).toBeVisible();
 
       // Assert zero horizontal overflow
       const overflowX = await page.evaluate(

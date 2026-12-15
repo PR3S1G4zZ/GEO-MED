@@ -672,16 +672,6 @@ export function CartographicMap({
             <Layers aria-hidden="true" className="h-4 w-4 text-brand-cyan" />
             <span>Capas</span>
           </button>
-          <details className="relative border-l border-border-subtle">
-            <summary className="flex min-h-11 cursor-pointer items-center px-2 text-xs font-semibold text-ink-secondary">
-              Leyenda
-            </summary>
-            <div className="absolute bottom-full right-0 mb-2 w-44 space-y-2 rounded-md border border-border-subtle bg-surface p-3 text-xs text-ink-primary shadow-float">
-              <p><span aria-hidden="true" className="mr-2 inline-block h-2.5 w-2.5 rounded-full bg-accent" />Establecimiento</p>
-              {inventoryRecords.length > 0 && <p><span aria-hidden="true" className="mr-2 inline-flex h-3 w-3 items-center justify-center rounded-full bg-[#6B3FA0] text-[8px] font-bold text-white">F</span>Ficha de inventario</p>}
-              {territoryVisible && <p><span aria-hidden="true" className="mr-2 inline-block w-3 border-t border-brand-blue align-middle" />Límites territoriales</p>}
-            </div>
-          </details>
         </div>
 
         {territory.isLoading && (

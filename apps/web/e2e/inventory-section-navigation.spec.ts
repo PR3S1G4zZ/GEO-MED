@@ -24,7 +24,7 @@ test('en tablet mantiene el avance visible al tocar Ubicación y sigue el despla
   await expect(priority).toHaveAttribute('aria-current', 'step');
   const heading = dialog.getByRole('heading', { name: /^9\. Fotos y cierre/ });
   // Wheel over the scrollable form body, not the section navigation.
-  const section = dialog.getByRole('region', { name: /8\. Priorización/ });
+  const section = dialog.getByRole('region', { name: /8\. Matriz de criterios de selección y priorización de experiencias/ });
   const bounds = (await section.boundingBox())!;
   await page.mouse.move(bounds.x + 40, Math.min(bounds.y + 100, 650));
   await page.mouse.wheel(0, 5000);
