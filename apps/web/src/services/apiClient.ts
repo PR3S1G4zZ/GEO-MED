@@ -6,6 +6,12 @@ import type {
   SyncJob,
   UserProfile,
 } from '../types/establishment';
+import type {
+  CommitStagedEstablishmentResponse,
+  EstablishmentOrInventoryStagingPayload,
+  EstablishmentStagingResponse,
+  StagedPhotoUploadResponse,
+} from '../types/sync';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
@@ -106,10 +112,10 @@ export const apiClient = {
 
   async upsertStaging(
     id: string,
-    payload: unknown,
+    payload: EstablishmentOrInventoryStagingPayload,
     token: string
-  ): Promise<{ already_synced: boolean; codigo?: string; missing_files?: string[] }> {
-    return requestJSON(`/sync/establishments/${id}/staging`, {
+  ): Promise<EstablishmentStagingResponse> {
+    return requestJSON(`/sync/establishments/${encodeURIComponent(id)}/staging`, {
       method: 'PUT',
       token,
       body: JSON.stringify(payload),
@@ -137,9 +143,9 @@ export const apiClient = {
   async commitStagedEstablishment(
     id: string,
     token: string
-  ): Promise<{ establishment: PublicEstablishment; idempotent: boolean }> {
-    const res = await requestJSON<{ establishment: PublicEstablishment; idempotent: boolean }>(
-      `/sync/establishments/${id}/commit`,
+  ): Promise<CommitStagedEstablishmentResponse> {
+    const res = await requestJSON<CommitStagedEstablishmentResponse>(
+      `/sync/establishments/${encodeURIComponent(id)}/commit`,
       {
         method: 'POST',
         token,
@@ -154,6 +160,24 @@ export const apiClient = {
         sync_state: 'synced',
       },
     };
+  },
+
+  async uploadStagedGalleryPhoto(
+    id: string,
+    photoId: string,
+    blob: Blob,
+    sha256: string,
+    token: string
+  ): Promise<StagedPhotoUploadResponse> {
+    const form = new FormData();
+    const ext = blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg';
+    form.append('file', blob, `fotografia-${photoId}.${ext}`);
+    return requestJSON<StagedPhotoUploadResponse>(`/sync/establishments/${encodeURIComponent(id)}/files/fotografias/${encodeURIComponent(photoId)}`, {
+      method: 'PUT',
+      token,
+      headers: { 'X-File-SHA256': sha256 },
+      body: form,
+    });
   },
 
   async fetchAdminMetrics(token: string): Promise<AdminMetrics> {

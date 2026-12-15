@@ -8,16 +8,35 @@ import { sha256Hex } from '../data/consentTerms';
 import { apiClient, ApiError } from './apiClient';
 import type { CharacterizationSubmission } from '../components/form/CharacterizationFormDialog';
 import type { PublicEstablishment } from '../types/establishment';
+import {
+  INVENTORY_SECTOR_CODES,
+  INVENTORY_FORMULA_VERSION,
+  type InventoryAssessmentDraft,
+  type InventoryCaptureDraft,
+  type InventoryCaptureSubmission,
+  type InventoryGpsCapture,
+  type InventoryPhotoInput,
+  type InventoryPhotoManifestItem,
+  type InventoryPrioritizationResult,
+  type InventoryPrioritizationScores,
+} from '../types/inventory';
+import type { InventoryStagingPayload, LegacyEstablishmentStagingPayload } from '../types/sync';
+import {
+  calculateInventoryPrioritization,
+  inventoryPrioritizationResultsMatch,
+} from '../utils/inventoryPrioritization';
 
 export interface SyncAdapter {
   upsertStaging: typeof apiClient.upsertStaging;
   uploadStagedFile: typeof apiClient.uploadStagedFile;
+  uploadStagedGalleryPhoto?: typeof apiClient.uploadStagedGalleryPhoto;
   commitStagedEstablishment: typeof apiClient.commitStagedEstablishment;
 }
 
 const defaultAdapter: SyncAdapter = {
   upsertStaging: apiClient.upsertStaging,
   uploadStagedFile: apiClient.uploadStagedFile,
+  uploadStagedGalleryPhoto: apiClient.uploadStagedGalleryPhoto,
   commitStagedEstablishment: apiClient.commitStagedEstablishment,
 };
 
@@ -29,6 +48,19 @@ export interface SyncRunSummary {
   failed: number;
   skippedAuth: boolean;
 }
+
+type LocalDraftInput = Partial<CharacterizationSubmission> & {
+  id: string;
+  nombre: string;
+};
+
+interface PreparedInventoryGallery {
+  manifest: InventoryPhotoManifestItem[];
+  coverId: string;
+  additionalFiles: LocalFileBlobRecord[];
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function saveLocalCharacterization(
   submission: CharacterizationSubmission,
@@ -103,6 +135,7 @@ export async function saveLocalCharacterization(
 
   await db.transaction('rw', db.establishments, db.fileBlobs, db.syncQueue, async () => {
     await db.establishments.put(record);
+    await deleteGalleryPhotoRecords(db, submission.id);
     await db.fileBlobs.bulkPut(blobs);
     if (!submission.asDraft) {
       await db.syncQueue.put({
@@ -115,6 +148,8 @@ export async function saveLocalCharacterization(
         created_at: now,
         updated_at: now,
       });
+    } else {
+      await db.syncQueue.delete(submission.id);
     }
   });
 
@@ -122,22 +157,25 @@ export async function saveLocalCharacterization(
 }
 
 export async function saveLocalDraft(
-  draft: Partial<CharacterizationSubmission> & { id: string; nombre: string },
+  draft: LocalDraftInput,
   db: GeoLocalDatabase = localDb
 ): Promise<LocalEstablishmentRecord> {
   const now = new Date().toISOString();
+  const existing = await db.establishments.get(draft.id);
+  const coordinates = normalizeDraftCoordinates(draft);
+  const draftBlobs = await prepareDraftFileBlobs(draft);
   const record: LocalEstablishmentRecord = {
     id: draft.id,
     codigo: 'BORR',
     nombre: draft.nombre,
     responsable: draft.responsable ?? '',
-    comuna_codigo: draft.comuna_codigo ?? '10',
-    comuna_nombre: draft.comuna_nombre ?? 'La Candelaria',
+    comuna_codigo: draft.comuna_codigo ?? null,
+    comuna_nombre: draft.comuna_nombre ?? null,
     barrio_codigo: draft.barrio_codigo ?? null,
     barrio_nombre: draft.barrio_nombre ?? null,
-    latitud: draft.latitud ?? 6.2442,
-    longitud: draft.longitud ?? -75.5812,
-    precision_gps: draft.precision_gps ?? 0,
+    latitud: coordinates?.latitud ?? null,
+    longitud: coordinates?.longitud ?? null,
+    precision_gps: coordinates?.precision_gps ?? null,
     fecha_captura: draft.fecha_captura ?? now,
     fecha_sincronizacion: null,
     estado: 'activo',
@@ -152,11 +190,537 @@ export async function saveLocalDraft(
     sync_error: null,
     retry_count: 0,
     next_retry_at: null,
-    created_at: now,
+    created_at: existing?.created_at ?? now,
     updated_at: now,
   };
-  await db.establishments.put(record);
+
+  await db.transaction('rw', db.establishments, db.fileBlobs, db.syncQueue, async () => {
+    await db.establishments.put(record);
+    if (draftBlobs.length > 0) await db.fileBlobs.bulkPut(draftBlobs);
+    await db.syncQueue.delete(draft.id);
+  });
   return record;
+}
+
+export async function saveLocalInventoryCharacterization(
+  submission: InventoryCaptureSubmission,
+  db: GeoLocalDatabase = localDb
+): Promise<LocalEstablishmentRecord> {
+  validateInventoryCaptureSubmission(submission);
+  const now = new Date().toISOString();
+  const cover = submission.fotografias[0]!;
+  const coverHash = await hashBlob(cover.blob);
+  const gallery = await prepareInventoryGallery(
+    db,
+    submission.id,
+    cover.blob,
+    coverHash,
+    submission.fotografias
+  );
+  const localResult = calculateInventoryPrioritization(submission.priorizacion);
+  const gps = submission.gps;
+  const record: LocalEstablishmentRecord = {
+    id: submission.id,
+    codigo: 'PEND',
+    tipo: submission.tipo.trim(),
+    nombre: submission.nombre.trim(),
+    responsable: null,
+    comuna_codigo: submission.comuna_codigo,
+    comuna_nombre: submission.comuna_nombre ?? null,
+    barrio_codigo: submission.barrio_codigo ?? null,
+    barrio_nombre: submission.barrio_nombre ?? null,
+    latitud: gps.latitud,
+    longitud: gps.longitud,
+    precision_gps: gps.precision_gps,
+    gps,
+    fecha_captura: gps.fecha_captura,
+    fecha_sincronizacion: null,
+    estado: 'activo',
+    sync_state: 'pending',
+    consentimiento: null,
+    sync_error: null,
+    retry_count: 0,
+    next_retry_at: Date.now(),
+    created_at: now,
+    updated_at: now,
+    sector_codigo: submission.sector_codigo,
+    priorizacion: submission.priorizacion,
+    version_formula: INVENTORY_FORMULA_VERSION,
+    priorizacion_resultado: localResult,
+    ...optionalInventoryTextFields(submission),
+  };
+  const files: LocalFileBlobRecord[] = [
+    {
+      key: `${submission.id}:fotografia`,
+      establecimiento_id: submission.id,
+      tipo: 'fotografia',
+      foto_id: gallery.coverId,
+      orden: 1,
+      blob: cover.blob,
+      sha256: coverHash,
+      mime_type: cover.blob.type || 'image/jpeg',
+      size: cover.blob.size,
+    },
+    ...gallery.additionalFiles,
+  ];
+
+  await db.transaction('rw', db.establishments, db.fileBlobs, db.syncQueue, async () => {
+    await db.establishments.put(record);
+    await deleteGalleryPhotoRecords(db, submission.id);
+    await db.fileBlobs.bulkPut(files);
+    await db.syncQueue.put({
+      id: submission.id,
+      establecimiento_id: submission.id,
+      status: 'pending',
+      attempts: 0,
+      last_error: null,
+      next_retry_at: Date.now(),
+      created_at: now,
+      updated_at: now,
+    });
+  });
+  return record;
+}
+
+export async function saveLocalInventoryDraft(
+  draft: InventoryCaptureDraft & { id: string; nombre: string },
+  db: GeoLocalDatabase = localDb
+): Promise<LocalEstablishmentRecord> {
+  const now = new Date().toISOString();
+  const existing = await db.establishments.get(draft.id);
+  const gps = normalizeDraftInventoryGps(draft.gps);
+  const localResult = tryCalculatePrioritization(draft.priorizacion);
+  const record: LocalEstablishmentRecord = {
+    id: draft.id,
+    codigo: 'BORR',
+    tipo: nullableText(draft.tipo),
+    nombre: draft.nombre.trim(),
+    responsable: null,
+    comuna_codigo: draft.comuna_codigo ?? null,
+    comuna_nombre: draft.comuna_nombre ?? null,
+    barrio_codigo: draft.barrio_codigo ?? null,
+    barrio_nombre: draft.barrio_nombre ?? null,
+    latitud: gps?.latitud ?? null,
+    longitud: gps?.longitud ?? null,
+    precision_gps: gps?.precision_gps ?? null,
+    gps,
+    fecha_captura: gps?.fecha_captura ?? null,
+    fecha_sincronizacion: null,
+    estado: 'activo',
+    sync_state: 'draft',
+    consentimiento: null,
+    sync_error: null,
+    retry_count: existing?.retry_count ?? 0,
+    next_retry_at: null,
+    created_at: existing?.created_at ?? now,
+    updated_at: now,
+    ...(draft.sector_codigo ? { sector_codigo: draft.sector_codigo } : {}),
+    ...(draft.priorizacion ? { priorizacion: draft.priorizacion } : {}),
+    ...(draft.sector_codigo ? { version_formula: draft.version_formula ?? INVENTORY_FORMULA_VERSION } : {}),
+    ...(localResult ? { priorizacion_resultado: localResult } : {}),
+    ...optionalInventoryTextFields(draft),
+  };
+  const photoFiles =
+    draft.fotografias === undefined
+      ? []
+      : await prepareInventoryDraftPhotoFiles(draft.id, draft.fotografias);
+
+  await db.transaction('rw', db.establishments, db.fileBlobs, db.syncQueue, async () => {
+    await db.establishments.put(record);
+    if (draft.fotografias !== undefined) {
+      await deleteInventoryPhotoRecords(db, draft.id, true);
+      if (photoFiles.length > 0) await db.fileBlobs.bulkPut(photoFiles);
+    }
+    await db.syncQueue.delete(draft.id);
+  });
+  return record;
+}
+
+function validateInventoryCaptureSubmission(submission: InventoryCaptureSubmission): void {
+  if (!UUID_PATTERN.test(submission.id)) throw new Error('El UUID de la ficha no es válido.');
+  if (!submission.tipo.trim()) throw new Error('Selecciona el tipo de elemento inventariado.');
+  if (submission.nombre.trim().length < 2 || submission.nombre.trim().length > 255) {
+    throw new Error('El nombre debe tener entre 2 y 255 caracteres.');
+  }
+  if (!submission.comuna_codigo.trim()) throw new Error('Selecciona el territorio oficial.');
+  if (!INVENTORY_SECTOR_CODES.includes(submission.sector_codigo)) {
+    throw new Error('Selecciona un sector válido para el inventario.');
+  }
+  if (!isValidInventoryGps(submission.gps)) {
+    throw new Error('Captura una ubicación GPS real antes de sincronizar la ficha.');
+  }
+  if (submission.version_formula && submission.version_formula !== INVENTORY_FORMULA_VERSION) {
+    throw new Error(`La versión de fórmula ${submission.version_formula} no está soportada por este cliente.`);
+  }
+  calculateInventoryPrioritization(submission.priorizacion);
+  validateInventoryPhotoInputs(submission.fotografias, true);
+}
+
+function optionalInventoryTextFields(
+  fields: Partial<InventoryCaptureSubmission | InventoryCaptureDraft>
+): Pick<
+  LocalEstablishmentRecord,
+  | 'ruta'
+  | 'subruta'
+  | 'descripcion'
+  | 'categoria'
+  | 'direccion'
+  | 'barrio_vereda_texto'
+  | 'contacto_privado'
+  | 'rnt'
+  | 'operacion'
+  | 'servicios'
+  | 'accesibilidad'
+  | 'seguridad'
+  | 'sostenibilidad'
+  | 'acuerdos'
+> {
+  return {
+    ruta: nullableText(fields.ruta),
+    subruta: nullableText(fields.subruta),
+    descripcion: nullableText(fields.descripcion),
+    categoria: nullableText(fields.categoria),
+    direccion: nullableText(fields.direccion),
+    barrio_vereda_texto: nullableText(fields.barrio_vereda_texto),
+    contacto_privado: nullableText(fields.contacto_privado),
+    rnt: nullableText(fields.rnt),
+    operacion: nullableText(fields.operacion),
+    servicios: nullableText(fields.servicios),
+    accesibilidad: nullableText(fields.accesibilidad),
+    seguridad: nullableText(fields.seguridad),
+    sostenibilidad: nullableText(fields.sostenibilidad),
+    acuerdos: nullableText(fields.acuerdos),
+  };
+}
+
+function inventoryPayloadTextFields(
+  record: LocalEstablishmentRecord
+): Partial<InventoryStagingPayload> {
+  return {
+    ...(record.ruta ? { ruta: record.ruta } : {}),
+    ...(record.subruta ? { subruta: record.subruta } : {}),
+    ...(record.descripcion ? { descripcion: record.descripcion } : {}),
+    ...(record.categoria ? { categoria: record.categoria } : {}),
+    ...(record.direccion ? { direccion: record.direccion } : {}),
+    ...(record.barrio_vereda_texto ? { barrio_vereda_texto: record.barrio_vereda_texto } : {}),
+    ...(record.contacto_privado ? { contacto_privado: record.contacto_privado } : {}),
+    ...(record.rnt ? { rnt: record.rnt } : {}),
+    ...(record.operacion ? { operacion: record.operacion } : {}),
+    ...(record.servicios ? { servicios: record.servicios } : {}),
+    ...(record.accesibilidad ? { accesibilidad: record.accesibilidad } : {}),
+    ...(record.seguridad ? { seguridad: record.seguridad } : {}),
+    ...(record.sostenibilidad ? { sostenibilidad: record.sostenibilidad } : {}),
+    ...(record.acuerdos ? { acuerdos: record.acuerdos } : {}),
+  };
+}
+
+function nullableText(value: string | null | undefined): string | null {
+  const clean = value?.trim();
+  return clean ? clean : null;
+}
+
+function normalizeDraftInventoryGps(gps: InventoryGpsCapture | null | undefined): InventoryGpsCapture | null {
+  return gps && isValidInventoryGps(gps) ? gps : null;
+}
+
+function isValidInventoryGps(gps: InventoryGpsCapture): boolean {
+  return (
+    Number.isFinite(gps.latitud) &&
+    gps.latitud >= -90 &&
+    gps.latitud <= 90 &&
+    Number.isFinite(gps.longitud) &&
+    gps.longitud >= -180 &&
+    gps.longitud <= 180 &&
+    !(gps.latitud === 0 && gps.longitud === 0) &&
+    Number.isFinite(gps.precision_gps) &&
+    gps.precision_gps > 0 &&
+    gps.metodo === 'web_geolocation' &&
+    Number.isFinite(Date.parse(gps.fecha_captura))
+  );
+}
+
+function validateInventoryPhotoInputs(photos: InventoryPhotoInput[], requireAtLeastOne: boolean): void {
+  if ((requireAtLeastOne && photos.length < 1) || photos.length > 5) {
+    throw new Error('La galería debe tener entre una y cinco fotografías.');
+  }
+  const seenIds = new Set<string>();
+  for (const [index, photo] of photos.entries()) {
+    if (!UUID_PATTERN.test(photo.id) || seenIds.has(photo.id) || photo.orden !== index + 1) {
+      throw new Error('Cada fotografía debe tener un UUID único y orden consecutivo desde uno.');
+    }
+    if (photo.blob.size <= 0) throw new Error('No se pueden sincronizar fotografías vacías.');
+    seenIds.add(photo.id);
+  }
+}
+
+async function prepareInventoryDraftPhotoFiles(
+  establishmentId: string,
+  photos: InventoryPhotoInput[]
+): Promise<LocalFileBlobRecord[]> {
+  validateInventoryPhotoInputs(photos, false);
+  const files: LocalFileBlobRecord[] = [];
+  for (const [index, photo] of photos.entries()) {
+    files.push({
+      key: index === 0 ? `${establishmentId}:fotografia` : `${establishmentId}:fotografia:${photo.id}`,
+      establecimiento_id: establishmentId,
+      tipo: index === 0 ? 'fotografia' : 'fotografia_galeria',
+      foto_id: photo.id,
+      orden: photo.orden,
+      blob: photo.blob,
+      sha256: await hashBlob(photo.blob),
+      mime_type: photo.blob.type || 'image/jpeg',
+      size: photo.blob.size,
+    });
+  }
+  return files;
+}
+
+async function deleteInventoryPhotoRecords(
+  db: GeoLocalDatabase,
+  establishmentId: string,
+  includeCover: boolean
+): Promise<void> {
+  const records = await db.fileBlobs.where('establecimiento_id').equals(establishmentId).toArray();
+  const keys = records
+    .filter(
+      (record) =>
+        record.tipo === 'fotografia_galeria' || (includeCover && record.tipo === 'fotografia')
+    )
+    .map((record) => record.key);
+  if (keys.length > 0) await db.fileBlobs.bulkDelete(keys);
+}
+
+function normalizeDraftCoordinates(
+  draft: Partial<CharacterizationSubmission>
+): { latitud: number; longitud: number; precision_gps: number } | null {
+  const { latitud, longitud, precision_gps } = draft;
+  if (
+    typeof latitud !== 'number' ||
+    typeof longitud !== 'number' ||
+    typeof precision_gps !== 'number' ||
+    precision_gps <= 0 ||
+    latitud < -90 || latitud > 90 ||
+    longitud < -180 || longitud > 180 ||
+    (latitud === 0 && longitud === 0)
+  ) {
+    return null;
+  }
+  return { latitud, longitud, precision_gps };
+}
+
+function isCompletePrioritization(
+  scores: InventoryAssessmentDraft['priorizacion'] | null
+): scores is InventoryPrioritizationScores {
+  return Boolean(
+    scores &&
+      Object.values(scores).length === 7 &&
+      Object.values(scores).every((score) => typeof score === 'number' && Number.isFinite(score)) &&
+      'pertinencia' in scores &&
+      'accesibilidad' in scores &&
+      'sostenibilidad' in scores &&
+      'calidad_seguridad' in scores &&
+      'logistica' in scores &&
+      'articulacion' in scores &&
+      'promocion' in scores
+  );
+}
+
+function tryCalculatePrioritization(
+  scores: InventoryAssessmentDraft['priorizacion'] | null
+): InventoryPrioritizationResult | undefined {
+  if (!isCompletePrioritization(scores)) return undefined;
+  try {
+    return calculateInventoryPrioritization(scores);
+  } catch {
+    return undefined;
+  }
+}
+
+async function prepareInventoryGallery(
+  db: GeoLocalDatabase,
+  establishmentId: string,
+  coverBlob: Blob,
+  coverHash: string,
+  inputPhotos?: InventoryPhotoInput[]
+): Promise<PreparedInventoryGallery> {
+  const existingCover = await db.fileBlobs.get(`${establishmentId}:fotografia`);
+  const photos = inputPhotos?.length
+    ? [...inputPhotos].sort((a, b) => a.orden - b.orden)
+    : [{ id: existingCover?.foto_id ?? crypto.randomUUID(), orden: 1, blob: coverBlob }];
+
+  if (photos.length < 1 || photos.length > 5) {
+    throw new Error('La galería debe tener entre una y cinco fotografías.');
+  }
+  const seenIds = new Set<string>();
+  const manifest: InventoryPhotoManifestItem[] = [];
+  const additionalFiles: LocalFileBlobRecord[] = [];
+
+  for (const [index, photo] of photos.entries()) {
+    if (!UUID_PATTERN.test(photo.id) || seenIds.has(photo.id)) {
+      throw new Error('Cada fotografía debe tener un UUID único y estable.');
+    }
+    if (photo.orden !== index + 1) {
+      throw new Error('El orden de las fotografías debe ser consecutivo desde uno.');
+    }
+    if (photo.blob.size <= 0) {
+      throw new Error('No se pueden sincronizar fotografías vacías.');
+    }
+    seenIds.add(photo.id);
+    const sha256 = await hashBlob(photo.blob);
+    if (index === 0 && sha256 !== coverHash) {
+      throw new Error('La primera fotografía de la galería debe coincidir con la portada.');
+    }
+    const mime_type = photo.blob.type || 'image/jpeg';
+    manifest.push({ id: photo.id, orden: photo.orden, sha256, mime_type, size: photo.blob.size });
+    if (index > 0) {
+      additionalFiles.push({
+        key: `${establishmentId}:fotografia:${photo.id}`,
+        establecimiento_id: establishmentId,
+        tipo: 'fotografia_galeria',
+        foto_id: photo.id,
+        orden: photo.orden,
+        blob: photo.blob,
+        sha256,
+        mime_type,
+        size: photo.blob.size,
+      });
+    }
+  }
+
+  return { manifest, coverId: manifest[0]!.id, additionalFiles };
+}
+
+async function prepareDraftFileBlobs(draft: LocalDraftInput): Promise<LocalFileBlobRecord[]> {
+  const blobs: LocalFileBlobRecord[] = [];
+  const coverHash = draft.photoBlob ? await hashBlob(draft.photoBlob) : undefined;
+
+  if (draft.photoBlob) {
+    blobs.push({
+      key: `${draft.id}:fotografia`,
+      establecimiento_id: draft.id,
+      tipo: 'fotografia',
+      blob: draft.photoBlob,
+      sha256: coverHash!,
+      mime_type: draft.photoBlob.type || 'image/jpeg',
+      size: draft.photoBlob.size,
+    });
+  }
+  if (draft.thumbnailBlob) {
+    blobs.push({
+      key: `${draft.id}:miniatura`,
+      establecimiento_id: draft.id,
+      tipo: 'miniatura',
+      blob: draft.thumbnailBlob,
+      sha256: await hashBlob(draft.thumbnailBlob),
+      mime_type: draft.thumbnailBlob.type || 'image/jpeg',
+      size: draft.thumbnailBlob.size,
+    });
+  }
+  if (draft.signatureBlob) {
+    blobs.push({
+      key: `${draft.id}:firma`,
+      establecimiento_id: draft.id,
+      tipo: 'firma',
+      blob: draft.signatureBlob,
+      sha256: await hashBlob(draft.signatureBlob),
+      mime_type: draft.signatureBlob.type || 'image/png',
+      size: draft.signatureBlob.size,
+    });
+  }
+
+  return blobs;
+}
+
+async function deleteGalleryPhotoRecords(db: GeoLocalDatabase, establishmentId: string): Promise<void> {
+  const keys = await db.fileBlobs
+    .where('[establecimiento_id+tipo]')
+    .equals([establishmentId, 'fotografia_galeria'])
+    .primaryKeys();
+  if (keys.length > 0) await db.fileBlobs.bulkDelete(keys);
+}
+
+async function hashBlob(blob: Blob): Promise<string> {
+  return sha256Hex(await blobToUint8Array(blob));
+}
+
+interface InventoryStagingData {
+  sector_codigo: (typeof INVENTORY_SECTOR_CODES)[number];
+  priorizacion: InventoryPrioritizationScores;
+  version_formula: typeof INVENTORY_FORMULA_VERSION;
+  manifest: InventoryPhotoManifestItem[];
+  photosById: Map<string, LocalFileBlobRecord>;
+  localResult: InventoryPrioritizationResult;
+}
+
+async function loadInventoryStagingData(
+  db: GeoLocalDatabase,
+  establishment: LocalEstablishmentRecord
+): Promise<InventoryStagingData> {
+  const cover = await db.fileBlobs.get(`${establishment.id}:fotografia`);
+  if (!cover) throw new Error('Falta la foto de portada local de la ficha de inventario.');
+  if (!establishment.sector_codigo) throw new Error('La ficha de inventario no tiene sector.');
+  if (!INVENTORY_SECTOR_CODES.includes(establishment.sector_codigo)) {
+    throw new Error('La ficha contiene un sector que el cliente no reconoce.');
+  }
+  if (!establishment.tipo?.trim()) throw new Error('La ficha de inventario no tiene tipo.');
+  if (!establishment.nombre.trim() || !establishment.comuna_codigo) {
+    throw new Error('La ficha no tiene nombre o territorio oficial.');
+  }
+  if (!establishment.gps || !isValidInventoryGps(establishment.gps)) {
+    throw new Error('La ficha no tiene una captura GPS real válida.');
+  }
+  if (!cover.foto_id || cover.orden !== 1) {
+    throw new Error('Falta la identidad estable de la foto portada para sincronizar la galería.');
+  }
+  if (!isCompletePrioritization(establishment.priorizacion)) {
+    throw new Error('La ficha no tiene los siete criterios de priorización completos.');
+  }
+  const version_formula = establishment.version_formula ?? INVENTORY_FORMULA_VERSION;
+  if (version_formula !== INVENTORY_FORMULA_VERSION) {
+    throw new Error(`La versión de fórmula ${version_formula} no está soportada por este cliente.`);
+  }
+
+  const storedPhotos = await db.fileBlobs
+    .where('[establecimiento_id+tipo]')
+    .equals([establishment.id, 'fotografia_galeria'])
+    .toArray();
+  const photos = [cover, ...storedPhotos].sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0));
+  if (photos.length < 1 || photos.length > 5) {
+    throw new Error('La galería debe tener entre una y cinco fotografías.');
+  }
+
+  const seenIds = new Set<string>();
+  const manifest: InventoryPhotoManifestItem[] = [];
+  const photosById = new Map<string, LocalFileBlobRecord>();
+  for (const [index, photo] of photos.entries()) {
+    if (!photo.foto_id || !UUID_PATTERN.test(photo.foto_id) || seenIds.has(photo.foto_id)) {
+      throw new Error('La galería tiene un identificador de foto inválido o repetido.');
+    }
+    if (photo.orden !== index + 1) {
+      throw new Error('El orden local de las fotografías debe ser consecutivo desde uno.');
+    }
+    seenIds.add(photo.foto_id);
+    manifest.push({
+      id: photo.foto_id,
+      orden: photo.orden,
+      sha256: photo.sha256,
+      mime_type: photo.mime_type,
+      size: photo.size,
+    });
+    photosById.set(photo.foto_id, photo);
+  }
+  if (manifest[0]?.sha256 !== cover.sha256) {
+    throw new Error('El checksum de portada no coincide con la primera fotografía de la galería.');
+  }
+
+  return {
+    sector_codigo: establishment.sector_codigo,
+    priorizacion: establishment.priorizacion,
+    version_formula,
+    manifest,
+    photosById,
+    localResult: calculateInventoryPrioritization(establishment.priorizacion),
+  };
 }
 
 export function computeBackoffMs(attempts: number): number {
@@ -176,6 +740,27 @@ export async function syncOneRecord(
     return true;
   }
 
+  if (est.sector_codigo) {
+    return syncInventoryRecord(est, token, db, adapter);
+  }
+
+  if (
+    est.latitud === null ||
+    est.longitud === null ||
+    est.precision_gps === null ||
+    est.comuna_codigo === null ||
+    est.fecha_captura === null ||
+    est.responsable === null ||
+    est.consentimiento === null
+  ) {
+    await markFailed(
+      db,
+      est,
+      'El registro heredado no tiene ubicación, territorio, contacto o consentimiento válidos para sincronizar.'
+    );
+    return false;
+  }
+
   const [foto, mini, firma] = await Promise.all([
     db.fileBlobs.get(`${establecimientoId}:fotografia`),
     db.fileBlobs.get(`${establecimientoId}:miniatura`),
@@ -193,29 +778,31 @@ export async function syncOneRecord(
   await db.syncQueue.update(est.id, { status: 'syncing', last_error: null, updated_at: nowIso });
 
   try {
+    const payload: LegacyEstablishmentStagingPayload = {
+      nombre: est.nombre,
+      responsable: est.responsable,
+      comuna_codigo: est.comuna_codigo,
+      barrio_codigo: est.barrio_codigo,
+      latitud: est.latitud,
+      longitud: est.longitud,
+      precision_gps: est.precision_gps,
+      fecha_captura: est.fecha_captura,
+      consentimiento: {
+        aceptado: est.consentimiento.aceptado,
+        version_terminos: est.consentimiento.version_terminos,
+        hash_contenido: est.consentimiento.hash_contenido,
+        fecha_aceptacion: est.consentimiento.fecha_aceptacion,
+      },
+      expected_files: {
+        fotografia_sha256: foto.sha256,
+        miniatura_sha256: mini.sha256,
+        firma_sha256: firma.sha256,
+      },
+    };
+
     const stagingRes = await adapter.upsertStaging(
       est.id,
-      {
-        nombre: est.nombre,
-        responsable: est.responsable,
-        comuna_codigo: est.comuna_codigo,
-        barrio_codigo: est.barrio_codigo,
-        latitud: est.latitud,
-        longitud: est.longitud,
-        precision_gps: est.precision_gps,
-        fecha_captura: est.fecha_captura,
-        consentimiento: {
-          aceptado: est.consentimiento.aceptado,
-          version_terminos: est.consentimiento.version_terminos,
-          hash_contenido: est.consentimiento.hash_contenido,
-          fecha_aceptacion: est.consentimiento.fecha_aceptacion,
-        },
-        expected_files: {
-          fotografia_sha256: foto.sha256,
-          miniatura_sha256: mini.sha256,
-          firma_sha256: firma.sha256,
-        },
-      },
+      payload,
       token
     );
 
@@ -234,7 +821,10 @@ export async function syncOneRecord(
     for (const tipo of missing) {
       if (tipo === 'fotografia' || tipo === 'miniatura' || tipo === 'firma') {
         const item = blobMap[tipo];
-        await adapter.uploadStagedFile(est.id, tipo, item.blob, item.sha256, token);
+        const uploadRes = await adapter.uploadStagedFile(est.id, tipo, item.blob, item.sha256, token);
+        if (uploadRes.checksum.toLowerCase() !== item.sha256.toLowerCase()) {
+          throw new Error(`El servidor confirmó un checksum distinto para ${tipo}.`);
+        }
       }
     }
 
@@ -253,7 +843,120 @@ export async function syncOneRecord(
   }
 }
 
-async function markSynced(db: GeoLocalDatabase, id: string, codigo: string): Promise<void> {
+async function syncInventoryRecord(
+  establishment: LocalEstablishmentRecord,
+  token: string,
+  db: GeoLocalDatabase,
+  adapter: SyncAdapter
+): Promise<boolean> {
+  const nowIso = new Date().toISOString();
+  await db.establishments.update(establishment.id, {
+    sync_state: 'syncing',
+    sync_error: null,
+    updated_at: nowIso,
+  });
+  await db.syncQueue.update(establishment.id, {
+    status: 'syncing',
+    last_error: null,
+    updated_at: nowIso,
+  });
+
+  try {
+    const inventory = await loadInventoryStagingData(db, establishment);
+    const gps = establishment.gps!;
+    const payload: InventoryStagingPayload = {
+      tipo: establishment.tipo!.trim(),
+      nombre: establishment.nombre.trim(),
+      comuna_codigo: establishment.comuna_codigo!,
+      barrio_codigo: establishment.barrio_codigo,
+      gps,
+      fecha_captura: gps.fecha_captura,
+      sector_codigo: inventory.sector_codigo,
+      priorizacion: inventory.priorizacion,
+      version_formula: inventory.version_formula,
+      fotografias: inventory.manifest,
+      ...inventoryPayloadTextFields(establishment),
+    };
+    const stagingRes = await adapter.upsertStaging(establishment.id, payload, token);
+
+    if (stagingRes.already_synced) {
+      if (!stagingRes.codigo) {
+        throw new Error('El servidor marcó la ficha como sincronizada sin devolver su código definitivo.');
+      }
+      if (!stagingRes.priorizacion_resultado) {
+        throw new Error('El servidor no devolvió el resultado autoritativo de priorización v1.');
+      }
+      await markSynced(
+        db,
+        establishment.id,
+        stagingRes.codigo,
+        stagingRes.priorizacion_resultado
+      );
+      return true;
+    }
+
+    const authoritativeResult = stagingRes.priorizacion_resultado;
+    if (!authoritativeResult) {
+      throw new Error('El servidor no devolvió el resultado autoritativo de priorización v1.');
+    }
+    await db.establishments.update(establishment.id, {
+      priorizacion_resultado: authoritativeResult,
+    });
+    if (!inventoryPrioritizationResultsMatch(inventory.localResult, authoritativeResult)) {
+      throw new Error(
+        `El resultado de priorización local (${inventory.localResult.puntaje_total}) no coincide con el del servidor (${authoritativeResult.puntaje_total}); el registro sigue guardado y no se finalizó la sincronización.`
+      );
+    }
+
+    if (!Array.isArray(stagingRes.missing_photos)) {
+      throw new Error('El servidor no devolvió la lista de fotografías faltantes para la galería.');
+    }
+    for (const photoId of new Set(stagingRes.missing_photos)) {
+      const photo = inventory.photosById.get(photoId);
+      if (!photo) {
+        throw new Error(`El servidor solicitó una fotografía que no existe localmente (${photoId}).`);
+      }
+      if (!adapter.uploadStagedGalleryPhoto) {
+        throw new Error('El adaptador no permite subir fotografías de la ficha.');
+      }
+      const uploadRes = await adapter.uploadStagedGalleryPhoto(
+        establishment.id,
+        photoId,
+        photo.blob,
+        photo.sha256,
+        token
+      );
+      if (uploadRes.checksum.toLowerCase() !== photo.sha256.toLowerCase()) {
+        throw new Error(`El servidor confirmó un checksum distinto para la foto ${photoId}.`);
+      }
+    }
+
+    const commitRes = await adapter.commitStagedEstablishment(establishment.id, token);
+    await markSynced(
+      db,
+      establishment.id,
+      commitRes.establishment.codigo,
+      commitRes.establishment.priorizacion ?? authoritativeResult
+    );
+    return true;
+  } catch (err) {
+    const message =
+      err instanceof ApiError
+        ? `${err.message}${err.code ? ` (${err.code})` : ''}`
+        : err instanceof Error
+          ? err.message
+          : 'Error de red durante la sincronización.';
+    await markFailed(db, establishment, message);
+    return false;
+  }
+}
+
+async function markSynced(
+  db: GeoLocalDatabase,
+  id: string,
+  codigo: string,
+  authoritativeResult?: InventoryPrioritizationResult
+): Promise<void> {
   const nowIso = new Date().toISOString();
   await db.transaction('rw', db.establishments, db.syncQueue, async () => {
     await db.establishments.update(id, {
@@ -263,6 +966,7 @@ async function markSynced(db: GeoLocalDatabase, id: string, codigo: string): Pro
       fecha_sincronizacion: nowIso,
       next_retry_at: null,
       updated_at: nowIso,
+      ...(authoritativeResult ? { priorizacion_resultado: authoritativeResult } : {}),
     });
     await db.syncQueue.update(id, {
       status: 'synced',
@@ -358,7 +1062,19 @@ export async function loadLocalEstablishmentsForMap(
   const rows = await db.establishments.toArray();
   const results: PublicEstablishment[] = [];
   for (const r of rows) {
-    if (r.estado !== 'activo') continue;
+    if (
+      r.estado !== 'activo' ||
+      r.sync_state === 'draft' ||
+      r.latitud === null ||
+      r.longitud === null ||
+      r.precision_gps === null ||
+      r.fecha_captura === null ||
+      r.comuna_codigo === null ||
+      r.comuna_nombre === null ||
+      (r.latitud === 0 && r.longitud === 0)
+    ) {
+      continue;
+    }
     const [foto, mini] = await Promise.all([
       db.fileBlobs.get(`${r.id}:fotografia`),
       db.fileBlobs.get(`${r.id}:miniatura`),
@@ -378,7 +1094,11 @@ export async function loadLocalEstablishmentsForMap(
       fecha_sincronizacion: r.fecha_sincronizacion,
       estado: r.estado,
       fotografia_url: foto ? URL.createObjectURL(foto.blob) : null,
-      miniatura_url: mini ? URL.createObjectURL(mini.blob) : null,
+      miniatura_url: mini
+        ? URL.createObjectURL(mini.blob)
+        : foto
+          ? URL.createObjectURL(foto.blob)
+          : null,
       sync_state: r.sync_state,
       is_local_only: r.sync_state !== 'synced',
       sync_error: r.sync_error,
