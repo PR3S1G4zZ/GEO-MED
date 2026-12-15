@@ -55,7 +55,7 @@ export function TerritoryFilters({
         : allLabel;
 
   return (
-    <div className={`grid gap-2 ${compact ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-2'}`}>
+    <div className={`grid gap-2 ${compact || showVeredas ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-2'}`}>
       <div>
         <label className="mb-1 block text-xs font-semibold text-ink-secondary">
           Comuna o corregimiento

@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { DesktopExplorerRail } from './DesktopExplorerRail';
 import { DEMO_ESTABLISHMENTS } from '../../data/demoEstablishments';
@@ -12,6 +13,7 @@ describe('DesktopExplorerRail y Panel de Detalle', () => {
       searchQuery: '',
       comunaFilter: '',
       barrioFilter: '',
+      veredaFilter: '',
       sidebarOpen: true,
       authSession: null,
     });
@@ -20,13 +22,15 @@ describe('DesktopExplorerRail y Panel de Detalle', () => {
   it('muestra el listado sincronizado, filtra por búsqueda y abre detalle restringiendo información privada', async () => {
     const user = userEvent.setup();
     render(
-      <DesktopExplorerRail
-        establishments={DEMO_ESTABLISHMENTS}
-        isLoading={false}
-        errorMessage={null}
-        isSyncing={false}
-        onRetry={() => {}}
-      />
+      <QueryClientProvider client={new QueryClient()}>
+        <DesktopExplorerRail
+          establishments={DEMO_ESTABLISHMENTS}
+          isLoading={false}
+          errorMessage={null}
+          isSyncing={false}
+          onRetry={() => {}}
+        />
+      </QueryClientProvider>
     );
 
     expect(screen.getByText('Café Mirador El Poblado')).toBeInTheDocument();
