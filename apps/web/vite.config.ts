@@ -1,3 +1,4 @@
+import { osmTilePattern } from './src/osm-tile-pattern';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -10,12 +11,12 @@ export default defineConfig({
       includeAssets: ['favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png'],
       manifest: {
         id: '/',
-        name: 'GeoEstablecimientos Medellín',
-        short_name: 'GeoEstablecimientos',
+        name: 'GEO-MED · Medellín y Santa Elena',
+        short_name: 'GEO-MED',
         description:
           'Caracterización georreferenciada de establecimientos en Medellín y Santa Elena (PWA local-first)',
-        theme_color: '#0B5D4B',
-        background_color: '#F6F7F4',
+        theme_color: '#004884',
+        background_color: '#F4F6F9',
         display: 'standalone',
         orientation: 'portrait-primary',
         start_url: '/',
@@ -46,7 +47,7 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/[abc]\.tile\.openstreetmap\.org\/.*/i,
+            urlPattern: osmTilePattern,
             handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'osm-tiles-cache',

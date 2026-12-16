@@ -23,6 +23,7 @@ interface SyncQueueDrawerProps {
   onSyncAll: () => Promise<void>;
   onRetryOne: (id: string) => Promise<void>;
   onDeleteDraft: (id: string) => Promise<void>;
+  onResumeDraft?: (id: string) => void;
   onPromoteDraft?: (id: string) => Promise<void>;
   onOpenLogin: () => void;
 }
@@ -37,6 +38,7 @@ export function SyncQueueDrawer({
   onSyncAll,
   onRetryOne,
   onDeleteDraft,
+  onResumeDraft,
   onOpenLogin,
 }: SyncQueueDrawerProps) {
   const { canPromptInstall, isInstalled, isIOS, promptInstall } = usePwaInstall();
@@ -48,10 +50,21 @@ export function SyncQueueDrawer({
   } | null>(null);
 
   useEffect(() => {
-    if (!open) return;
-    void requestPersistentStorageInfo().then(setStorageInfo);
+    if (!open) return undefined;
+    let cancelled = false;
+    void requestPersistentStorageInfo().then((info) => {
+      if (!cancelled) setStorageInfo(info);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [open]);
 
+  const [recordFilter, setRecordFilter] = useState<'all' | 'draft' | 'pending'>('all');
+  const visibleRecords = records.filter((record) =>
+    recordFilter === 'all' ||
+    (recordFilter === 'draft' ? record.sync_state === 'draft' : ['pending', 'failed', 'syncing'].includes(record.sync_state))
+  );
   const pendingOrFailed = records.filter(
     (r) => r.sync_state === 'pending' || r.sync_state === 'failed' || r.sync_state === 'syncing'
   );
@@ -62,12 +75,12 @@ export function SyncQueueDrawer({
         <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/40" />
         <Dialog.Content className="fixed inset-y-0 right-0 z-[1520] flex w-full max-w-md flex-col border-l border-border-subtle bg-surface shadow-float">
           <div
-            className="flex items-center justify-between gap-2 border-b border-border-subtle px-5 py-4"
+            className="flex items-center justify-between gap-2 border-b border-border-subtle bg-surface px-5 py-4"
             style={{ paddingTop: 'max(16px, var(--safe-top))' }}
           >
             <div>
-              <Dialog.Title className="text-xl font-semibold tracking-tight text-ink-primary">
-                Registros locales
+              <Dialog.Title className="font-display text-xl font-bold tracking-tight text-ink-primary">
+                Mis registros
               </Dialog.Title>
               <Dialog.Description className="mt-1 text-[13px] text-ink-secondary">
                 Registros guardados en este dispositivo.
@@ -77,7 +90,7 @@ export function SyncQueueDrawer({
               <button
                 type="button"
                 aria-label="Cerrar cola de sincronización"
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-secondary hover:bg-muted"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-ink-secondary hover:bg-surface/80 hover:text-accent"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -98,7 +111,7 @@ export function SyncQueueDrawer({
                   type="button"
                   disabled={!isOnline || isSyncing || pendingOrFailed.length === 0 || !isAuthenticated}
                   onClick={() => void onSyncAll()}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 geo-press rounded-md bg-accent px-3.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center gap-1.5 geo-press rounded-full bg-accent px-4 text-xs font-semibold text-white shadow-sm hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                   <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar ahora'}</span>
@@ -126,11 +139,18 @@ export function SyncQueueDrawer({
 
               {!isOnline && (
                 <p className="text-xs text-ink-secondary">
-                  Sin conexión actualmente. Los formularios y fotografías siguen guardados de forma segura en este dispositivo y se enviarán automáticamente al recuperar Internet.
+                  Sin conexión actualmente. Los formularios y fotografías siguen guardados de forma segura en este dispositivo y se podrán sincronizar al volver a abrir la aplicación con conexión y sesión activa.
                 </p>
               )}
             </div>
 
+            <div role="group" aria-label="Filtrar mis registros" className="flex flex-wrap gap-2 border-b border-border-subtle">
+              {([['all', 'Todos'], ['draft', 'Borradores'], ['pending', 'Por sincronizar']] as const).map(([value, label]) => (
+                <button key={value} type="button" aria-pressed={recordFilter === value}
+                  className="min-h-11 border-b-2 border-transparent px-2 text-sm aria-pressed:border-accent aria-pressed:font-semibold aria-pressed:text-accent"
+                  onClick={() => setRecordFilter(value)}>{label}</button>
+              ))}
+            </div>
             {/* Records List */}
             {records.length === 0 ? (
               <div className="py-3">
@@ -141,9 +161,11 @@ export function SyncQueueDrawer({
                   Cuando captures un establecimiento con o sin señal, aparecerá aquí con su estado de envío.
                 </p>
               </div>
+            ) : visibleRecords.length === 0 ? (
+              <p className="py-3 text-sm text-ink-secondary">No hay registros con este estado.</p>
             ) : (
               <div className="divide-y divide-border-subtle">
-                {records.map((rec) => (
+                {visibleRecords.map((rec) => (
                   <div
                     key={rec.id}
                     className="space-y-2 py-3"
@@ -167,23 +189,32 @@ export function SyncQueueDrawer({
                       </p>
                     )}
 
-                    <div className="flex items-center justify-end gap-2 pt-1">
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                       {rec.sync_state === 'failed' && isAuthenticated && (
                         <button
                           type="button"
                           disabled={!isOnline || isSyncing}
                           onClick={() => void onRetryOne(rec.id)}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border-strong px-2.5 text-xs font-semibold text-ink-primary hover:bg-muted disabled:opacity-50"
+                          className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-border-strong px-3.5 text-xs font-semibold text-ink-primary hover:bg-muted disabled:opacity-50 sm:min-h-[36px]"
                         >
-                          <RefreshCw className="h-3.5 w-3.5" />
+                          <RefreshCw className="h-3.5 w-3.5 text-brand-blue" />
                           <span>Reintentar</span>
+                        </button>
+                      )}
+                      {rec.sync_state === 'draft' && onResumeDraft && (
+                        <button
+                          type="button"
+                          onClick={() => onResumeDraft(rec.id)}
+                          className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-accent hover:bg-accent-soft sm:min-h-[36px]"
+                        >
+                          <span>Retomar borrador</span>
                         </button>
                       )}
                       {rec.sync_state === 'draft' && (
                         <button
                           type="button"
                           onClick={() => void onDeleteDraft(rec.id)}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-status-error/30 bg-status-error-bg px-2.5 text-xs font-semibold text-status-error"
+                          className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-status-error/30 bg-status-error-bg px-3.5 text-xs font-semibold text-status-error sm:min-h-[36px]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           <span>Descartar borrador</span>
@@ -220,9 +251,9 @@ export function SyncQueueDrawer({
                 <button
                   type="button"
                   onClick={() => void promptInstall()}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 font-semibold text-ink-primary hover:bg-muted"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-4 font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40"
                 >
-                  <Download className="h-3.5 w-3.5 text-accent" />
+                  <Download className="h-3.5 w-3.5 text-brand-blue" />
                   <span>Instalar aplicación en este dispositivo</span>
                 </button>
               )}

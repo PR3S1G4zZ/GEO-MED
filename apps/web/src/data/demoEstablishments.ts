@@ -9,13 +9,13 @@ function makeStorefrontSvg(
   const safeLabel = label.replace(/[<>&"']/g, '');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="220" viewBox="0 0 320 220">
     <rect width="320" height="220" fill="${wallColor}" />
-    <rect x="0" y="176" width="320" height="44" fill="#D8DFD8" />
-    <rect x="28" y="42" width="264" height="134" rx="6" fill="#FFFFFF" stroke="#B8C5BC" stroke-width="3" />
+    <rect x="0" y="176" width="320" height="44" fill="#D9E2EC" />
+    <rect x="28" y="42" width="264" height="134" rx="6" fill="#FFFFFF" stroke="#B4C4D4" stroke-width="3" />
     <path d="M22 44h276l-10 34H32L22 44Z" fill="${awningColor}" />
-    <rect x="52" y="96" width="112" height="58" rx="4" fill="#E3F1EC" stroke="#0B5D4B" stroke-width="2.5" />
+    <rect x="52" y="96" width="112" height="58" rx="4" fill="#E6EFFD" stroke="#004884" stroke-width="2.5" />
     <rect x="190" y="96" width="76" height="80" rx="3" fill="${accentColor}" />
-    <circle cx="252" cy="138" r="4" fill="#F6F7F4" />
-    <rect x="66" y="18" width="188" height="24" rx="4" fill="#111C18" />
+    <circle cx="252" cy="138" r="4" fill="#F4F6F9" />
+    <rect x="66" y="18" width="188" height="24" rx="4" fill="#10202F" />
     <text x="160" y="34" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="600" fill="#FFFFFF">${safeLabel}</text>
   </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
@@ -38,8 +38,8 @@ export const DEMO_ESTABLISHMENTS: PublicEstablishment[] = [
     fecha_captura: '2026-12-10T14:20:00Z',
     fecha_sincronizacion: '2026-12-10T14:21:10Z',
     estado: 'activo',
-    fotografia_url: makeStorefrontSvg('#0B5D4B', '#EEF1EC', '#274C3F', 'CAFÉ MIRADOR'),
-    miniatura_url: makeStorefrontSvg('#0B5D4B', '#EEF1EC', '#274C3F', 'CAFÉ MIRADOR'),
+    fotografia_url: makeStorefrontSvg('#004884', '#EBF1F8', '#3366CC', 'CAFÉ MIRADOR'),
+    miniatura_url: makeStorefrontSvg('#004884', '#EBF1F8', '#3366CC', 'CAFÉ MIRADOR'),
     sync_state: 'synced',
   },
   {
@@ -56,8 +56,8 @@ export const DEMO_ESTABLISHMENTS: PublicEstablishment[] = [
     fecha_captura: '2026-12-10T16:05:00Z',
     fecha_sincronizacion: '2026-12-10T16:06:00Z',
     estado: 'activo',
-    fotografia_url: makeStorefrontSvg('#9A5B00', '#F6F7F4', '#6E4100', 'PANADERÍA 70'),
-    miniatura_url: makeStorefrontSvg('#9A5B00', '#F6F7F4', '#6E4100', 'PANADERÍA 70'),
+    fotografia_url: makeStorefrontSvg('#FB8406', '#F4F6F9', '#B85C00', 'PANADERÍA 70'),
+    miniatura_url: makeStorefrontSvg('#FB8406', '#F4F6F9', '#B85C00', 'PANADERÍA 70'),
     sync_state: 'synced',
   },
   {
@@ -74,8 +74,8 @@ export const DEMO_ESTABLISHMENTS: PublicEstablishment[] = [
     fecha_captura: '2026-12-11T09:15:00Z',
     fecha_sincronizacion: '2026-12-11T09:16:00Z',
     estado: 'activo',
-    fotografia_url: makeStorefrontSvg('#18578A', '#EEF1EC', '#113A5E', 'FERRETERÍA'),
-    miniatura_url: makeStorefrontSvg('#18578A', '#EEF1EC', '#113A5E', 'FERRETERÍA'),
+    fotografia_url: makeStorefrontSvg('#3366CC', '#EBF1F8', '#004884', 'FERRETERÍA'),
+    miniatura_url: makeStorefrontSvg('#3366CC', '#EBF1F8', '#004884', 'FERRETERÍA'),
     sync_state: 'synced',
   },
   {
@@ -92,8 +92,8 @@ export const DEMO_ESTABLISHMENTS: PublicEstablishment[] = [
     fecha_captura: '2026-12-11T11:40:00Z',
     fecha_sincronizacion: '2026-12-11T11:41:20Z',
     estado: 'activo',
-    fotografia_url: makeStorefrontSvg('#156E46', '#F6F7F4', '#0F4D31', 'SANTA ELENA'),
-    miniatura_url: makeStorefrontSvg('#156E46', '#F6F7F4', '#0F4D31', 'SANTA ELENA'),
+    fotografia_url: makeStorefrontSvg('#00A7B8', '#F4F6F9', '#006E80', 'SANTA ELENA'),
+    miniatura_url: makeStorefrontSvg('#00A7B8', '#F4F6F9', '#006E80', 'SANTA ELENA'),
     sync_state: 'synced',
   },
   {
@@ -110,8 +110,8 @@ export const DEMO_ESTABLISHMENTS: PublicEstablishment[] = [
     fecha_captura: '2026-12-11T15:10:00Z',
     fecha_sincronizacion: '2026-12-11T15:12:00Z',
     estado: 'activo',
-    fotografia_url: makeStorefrontSvg('#3E4C47', '#F6F7F4', '#222D29', 'LIBRERÍA'),
-    miniatura_url: makeStorefrontSvg('#3E4C47', '#F6F7F4', '#222D29', 'LIBRERÍA'),
+    fotografia_url: makeStorefrontSvg('#435263', '#F4F6F9', '#10202F', 'LIBRERÍA'),
+    miniatura_url: makeStorefrontSvg('#435263', '#F4F6F9', '#10202F', 'LIBRERÍA'),
     sync_state: 'synced',
   },
   {
@@ -146,8 +146,8 @@ export const DEMO_ESTABLISHMENTS: PublicEstablishment[] = [
     fecha_captura: '2026-12-12T10:05:00Z',
     fecha_sincronizacion: '2026-12-12T10:06:15Z',
     estado: 'activo',
-    fotografia_url: makeStorefrontSvg('#0B5D4B', '#EEF1EC', '#1D3E33', 'GALERÍA 13'),
-    miniatura_url: makeStorefrontSvg('#0B5D4B', '#EEF1EC', '#1D3E33', 'GALERÍA 13'),
+    fotografia_url: makeStorefrontSvg('#AE3E97', '#EBF1F8', '#7C286C', 'GALERÍA 13'),
+    miniatura_url: makeStorefrontSvg('#AE3E97', '#EBF1F8', '#7C286C', 'GALERÍA 13'),
     sync_state: 'synced',
   },
   {
@@ -164,8 +164,8 @@ export const DEMO_ESTABLISHMENTS: PublicEstablishment[] = [
     fecha_captura: '2026-12-12T11:20:00Z',
     fecha_sincronizacion: '2026-12-12T11:21:00Z',
     estado: 'activo',
-    fotografia_url: makeStorefrontSvg('#156E46', '#F6F7F4', '#1A5236', 'VIVERO'),
-    miniatura_url: makeStorefrontSvg('#156E46', '#F6F7F4', '#1A5236', 'VIVERO'),
+    fotografia_url: makeStorefrontSvg('#00A7B8', '#F4F6F9', '#004884', 'VIVERO'),
+    miniatura_url: makeStorefrontSvg('#00A7B8', '#F4F6F9', '#004884', 'VIVERO'),
     sync_state: 'synced',
   },
 ];

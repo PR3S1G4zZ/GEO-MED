@@ -1,0 +1,312 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { AdminDetailDrawer } from './AdminDetailDrawer';
+import { apiClient } from '../../services/apiClient';
+import type { AdminEstablishment } from '../../types/establishment';
+
+describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('muestra inspección completa A+C (autoría, contacto responsable, formalidad/RNT, estructurados, acuerdos pendiente vs aceptada, 7 notas/subtotales/observaciones e historial) con No capturado para faltantes', async () => {
+    const detail = {
+      id: '11111111-1111-4111-8111-111111111111',
+      codigo: 'SEC-CUL-001',
+      nombre: 'Casa Museo Santa Elena',
+      responsable: '',
+      comuna_codigo: '90',
+      comuna_nombre: 'Corregimiento de Santa Elena',
+      barrio_codigo: null,
+      barrio_nombre: null,
+      latitud: 6.2089,
+      longitud: -75.4995,
+      precision_gps: 7.5,
+      fecha_captura: '2026-12-14T10:00:00Z',
+      estado: 'activo',
+      fotografia_url: null,
+      miniatura_url: null,
+      firma_url: null,
+      sync_state: 'synced',
+      actualizado_en: '2026-12-14T11:00:00Z',
+      sector_codigo: 'SEC-CUL',
+      ruta: 'Santa Elena',
+      subruta: 'Cultura',
+      tipo: 'Atractivo',
+      creado_por: 'rec-1',
+      creado_por_nombre: 'Lucía Recolectora',
+      ficha: {
+        tipo: 'Atractivo',
+        ruta: 'Santa Elena',
+        subruta: 'Cultura',
+        responsable_nombre: 'Don Ernesto Gómez',
+        responsable_cargo: 'Director cultural',
+        responsable_telefono: '3001234567',
+        responsable_correo: 'ernesto@museo.test',
+        contacto_privado: 'Extensión portería 104',
+        formalidad_estado: 'organizacion_comunitaria',
+        rnt_estado: 'no_aplica',
+        rnt: '',
+        operacion_detalle: {
+          modalidad_atencion: 'horario_fijo',
+          dias: [
+            { dia: 'lunes', activo: true, turnos: [{ inicio: '08:00', fin: '12:00' }, { inicio: '14:00', fin: '17:00' }] },
+            { dia: 'domingo', activo: false },
+          ],
+          reserva_previa: 'si',
+          reserva_canal: 'WhatsApp institucional',
+          capacidad: '30 personas',
+          tarifa_tipo: 'con_costo',
+          tarifa_detalle: '$10.000 COP',
+          duracion_recorrido: '60 min',
+        },
+        servicios_detalle: {
+          alimentacion: 'no_ofrece',
+          banos: 'ofrece',
+          parqueadero: 'sin_verificar',
+          guianza: 'ofrece',
+          transporte: 'no_ofrece',
+          otros: 'ofrece',
+          otros_detalle: 'Tienda de artesanías',
+        },
+        accesibilidad_detalle: {
+          movilidad_reducida: { estado: 'parcial', observacion: 'Acceso primer piso' },
+          senalizacion: { estado: 'si' },
+          material_ingles: { estado: 'no' },
+          atencion_oral_ingles: { estado: 'bajo_reserva', observacion: 'Con cita de 48 h' },
+          guianza_ingles: { estado: 'por_verificar' },
+        },
+        seguridad_detalle: {
+          medidas_seguridad: 'Botiquín y extintor vigente',
+        },
+        sostenibilidad_detalle: {
+          manejo_ambiental_residuos: 'Separación en tres puntos',
+          restricciones_aplica: 'aplica',
+          restricciones_detalle: 'Zona de reserva forestal',
+        },
+        acuerdos_autorizacion_detalle: {
+          disposicion_participar: 'si',
+          acuerdos_notas: 'Interesado en ruta cultural fin de semana',
+          autorizacion_datos: {
+            estado: 'aceptada',
+            alcance: 'Uso institucional alcaldía',
+            version: 'v2026.1',
+            fecha: '2026-12-14',
+            evidencia_ref: 'ACTA-001',
+          },
+          autorizacion_imagen: {
+            estado: 'pendiente',
+            alcance: 'Pendiente validación junta',
+          },
+        },
+      },
+      priorizaciones: [
+        {
+          id: 'eval-old',
+          version_formula: 'v1',
+          pertinencia: 3,
+          accesibilidad: 3,
+          sostenibilidad: 3,
+          calidad_seguridad: 3,
+          logistica: 3,
+          articulacion: 3,
+          promocion: 3,
+          puntaje_total: 60,
+          clasificacion: 'complementaria',
+          observaciones: {
+            pertinencia: 'Observación histórica previa',
+          },
+          creado_en: '2026-12-13T09:00:00Z',
+        },
+        {
+          id: 'eval-latest',
+          version_formula: 'v1',
+          pertinencia: 4,
+          accesibilidad: 3,
+          sostenibilidad: 5,
+          calidad_seguridad: 4,
+          logistica: 4,
+          articulacion: 5,
+          promocion: 4,
+          puntaje_total: 82,
+          clasificacion: 'incluida',
+          observaciones: {
+            pertinencia: 'Obs pertinencia final',
+            accesibilidad: 'Obs accesibilidad final',
+            sostenibilidad: 'Obs sostenibilidad final',
+            calidad_seguridad: 'Obs calidad final',
+            logistica: 'Obs logística final',
+            articulacion: 'Obs articulación final',
+            promocion: 'Obs promoción final',
+          },
+          creado_en: '2026-12-14T11:00:00Z',
+        },
+      ],
+    } as unknown as AdminEstablishment;
+
+    vi.spyOn(apiClient, 'fetchAdminDetail').mockResolvedValue({
+      establishment: detail,
+      audit: [],
+    });
+
+    render(
+      <AdminDetailDrawer
+        establishmentId={detail.id}
+        token="adm-jwt"
+        onClose={vi.fn()}
+        onUpdated={vi.fn(async () => {})}
+      />
+    );
+
+    expect(await screen.findByText('Lucía Recolectora')).toBeInTheDocument();
+    expect(screen.getByText('Don Ernesto Gómez')).toBeInTheDocument();
+    expect(screen.getByText('Director cultural')).toBeInTheDocument();
+    expect(screen.getByText('3001234567')).toBeInTheDocument();
+    expect(screen.getByText('ernesto@museo.test')).toBeInTheDocument();
+    expect(screen.getByText('Extensión portería 104')).toBeInTheDocument();
+
+    expect(screen.getByText('Organización comunitaria')).toBeInTheDocument();
+    expect(screen.getByText('08:00–12:00, 14:00–17:00')).toBeInTheDocument();
+    expect(screen.getByText('WhatsApp institucional')).toBeInTheDocument();
+    expect(screen.getByText('30 personas')).toBeInTheDocument();
+    expect(screen.getByText('$10.000 COP')).toBeInTheDocument();
+    expect(screen.getByText('Tienda de artesanías')).toBeInTheDocument();
+    expect(screen.getByText('Acceso primer piso')).toBeInTheDocument();
+    expect(screen.getByText('Con cita de 48 h')).toBeInTheDocument();
+    expect(screen.getByText('Botiquín y extintor vigente')).toBeInTheDocument();
+    expect(screen.getByText('Separación en tres puntos')).toBeInTheDocument();
+    expect(screen.getByText('Zona de reserva forestal')).toBeInTheDocument();
+
+    expect(screen.getByText('Interesado en ruta cultural fin de semana')).toBeInTheDocument();
+    expect(screen.getByText('Aceptada')).toBeInTheDocument();
+    expect(screen.getByText('Pendiente')).toBeInTheDocument();
+    expect(screen.getByText('ACTA-001')).toBeInTheDocument();
+    expect(screen.getByText('Pendiente validación junta')).toBeInTheDocument();
+
+    expect(screen.getByText(/82\s*\/\s*100/)).toBeInTheDocument();
+    expect(screen.getByText(/16\/20\s*pts/)).toBeInTheDocument();
+    expect(screen.getByText('Obs pertinencia final')).toBeInTheDocument();
+    expect(screen.getByText('Obs accesibilidad final')).toBeInTheDocument();
+    expect(screen.getByText('Obs sostenibilidad final')).toBeInTheDocument();
+    expect(screen.getByText('Obs calidad final')).toBeInTheDocument();
+    expect(screen.getByText('Obs logística final')).toBeInTheDocument();
+    expect(screen.getByText('Obs articulación final')).toBeInTheDocument();
+    expect(screen.getByText('Obs promoción final')).toBeInTheDocument();
+    expect(screen.getByText(/60\s*\/\s*100/)).toBeInTheDocument();
+    expect(screen.getByText('Observación histórica previa')).toBeInTheDocument();
+
+    expect(screen.getAllByText('No capturado').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/^No$/)).not.toBeInTheDocument();
+  });
+
+  it('conserva consentimiento histórico y firma_url restringida y muestra No capturado / Sin ruta asignada en registros legados', async () => {
+    const legacyDetail: AdminEstablishment = {
+      id: '22222222-2222-4222-8222-222222222222',
+      codigo: '1002',
+      nombre: 'Panadería Histórica',
+      responsable: 'María Pérez',
+      comuna_codigo: '11',
+      comuna_nombre: 'Laureles Estadio',
+      barrio_codigo: '1108',
+      barrio_nombre: 'Laureles',
+      latitud: 6.2458,
+      longitud: -75.5956,
+      precision_gps: 8,
+      fecha_captura: '2026-12-10T16:05:00Z',
+      estado: 'activo',
+      fotografia_url: null,
+      miniatura_url: null,
+      firma_url: '/api/v1/files/private/firma-1002?exp=123&sig=abc',
+      sync_state: 'synced',
+      actualizado_en: '2026-12-10T16:06:00Z',
+      consentimiento: {
+        nombre_firmante: 'María Pérez',
+        aceptado: true,
+        version_terminos: 'v1.0-piloto',
+        hash_contenido: 'hash-123',
+        fecha_aceptacion: '2026-12-10T16:05:00Z',
+      },
+    };
+
+    vi.spyOn(apiClient, 'fetchAdminDetail').mockResolvedValue({
+      establishment: legacyDetail,
+      audit: [],
+    });
+
+    render(
+      <AdminDetailDrawer
+        establishmentId={legacyDetail.id}
+        token="adm-jwt"
+        onClose={vi.fn()}
+        onUpdated={vi.fn(async () => {})}
+      />
+    );
+
+    expect(await screen.findByText('Sin ruta asignada')).toBeInTheDocument();
+    expect(screen.getByText('v1.0-piloto')).toBeInTheDocument();
+    expect(screen.getByText(/Aceptado:\s*Sí/i)).toBeInTheDocument();
+    const sigImg = screen.getByRole('img', { name: /Firma de María Pérez/i });
+    expect(sigImg).toHaveAttribute('src', '/api/v1/files/private/firma-1002?exp=123&sig=abc');
+  });
+
+  it('permite guardar edición administrativa en registro de inventario con responsable vacío sin exigir HTML required', async () => {
+    const user = userEvent.setup();
+    const inventoryDetail = {
+      id: '33333333-3333-4333-8333-333333333333',
+      codigo: 'DEP-005',
+      nombre: 'Cancha Sin Responsable',
+      responsable: '',
+      comuna_codigo: '90',
+      comuna_nombre: 'Corregimiento de Santa Elena',
+      barrio_codigo: null,
+      barrio_nombre: null,
+      latitud: 6.21,
+      longitud: -75.5,
+      precision_gps: 10,
+      fecha_captura: '2026-12-14T10:00:00Z',
+      estado: 'activo',
+      fotografia_url: null,
+      miniatura_url: null,
+      firma_url: null,
+      sync_state: 'synced',
+      actualizado_en: '2026-12-14T10:00:00Z',
+      sector_codigo: 'DEP',
+      ficha: {
+        tipo: 'Escenario',
+      },
+      priorizaciones: [],
+    } as unknown as AdminEstablishment;
+
+    vi.spyOn(apiClient, 'fetchAdminDetail').mockResolvedValue({
+      establishment: inventoryDetail,
+      audit: [],
+    });
+    const updateSpy = vi.spyOn(apiClient, 'updateAdminEstablishment').mockResolvedValue({
+      ...inventoryDetail,
+      nombre: 'Cancha Renovada',
+    });
+
+    render(
+      <AdminDetailDrawer
+        establishmentId={inventoryDetail.id}
+        token="adm-jwt"
+        onClose={vi.fn()}
+        onUpdated={vi.fn(async () => {})}
+      />
+    );
+
+    const nombreInput = await screen.findByLabelText('Nombre del establecimiento');
+    const respInput = screen.getByLabelText('Persona responsable');
+    expect(respInput).not.toBeRequired();
+
+    await user.clear(nombreInput);
+    await user.type(nombreInput, 'Cancha Renovada');
+    await user.click(screen.getByRole('button', { name: /Guardar cambios/i }));
+
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
+    const [, patch] = updateSpy.mock.calls[0]!;
+    expect(patch.nombre).toBe('Cancha Renovada');
+    expect(patch).not.toHaveProperty('responsable');
+  });
+});

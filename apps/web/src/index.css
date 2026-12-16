@@ -1,5 +1,9 @@
-@import "@fontsource/public-sans/400.css";
-@import "@fontsource/public-sans/600.css";
+@import "@fontsource/work-sans/400.css";
+@import "@fontsource/work-sans/600.css";
+@import "@fontsource/work-sans/700.css";
+@import "@fontsource/montserrat/400.css";
+@import "@fontsource/montserrat/600.css";
+@import "@fontsource/montserrat/700.css";
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/600.css";
 @import "leaflet/dist/leaflet.css";
@@ -16,15 +20,21 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    font-family: "Public Sans", system-ui, -apple-system, sans-serif;
+    font-family: "Work Sans", system-ui, -apple-system, sans-serif;
     color: var(--color-ink-primary);
     background-color: var(--color-bg-canvas);
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid var(--color-brand-blue);
     outline-offset: 2px;
   }
+}
+
+/* Separador discreto para los títulos de sección. */
+.section-underline {
+  border-bottom: 1px solid var(--color-border-subtle);
+  padding-bottom: 6px;
 }
 
 .tabular-nums {
@@ -43,8 +53,8 @@
 
 /* Custom Leaflet overrides for clean cartographic controls and custom markers */
 .leaflet-container {
-  font-family: "Public Sans", system-ui, -apple-system, sans-serif;
-  background-color: #E7ECE8;
+  font-family: "Work Sans", system-ui, -apple-system, sans-serif;
+  background-color: #E8EEF3;
 }
 
 @media (min-width: 768px) {
@@ -70,6 +80,40 @@
     padding: 2px 6px;
     border-radius: 4px;
     background: rgba(255, 255, 255, 0.86);
+  }
+  .geo-map-no-sheet .leaflet-bottom.leaflet-right {
+    bottom: 12px;
+    left: 8px;
+    right: 138px;
+  }
+}
+
+/* Compact floating controls and peek sheet on short/landscape mobile screens */
+@media (max-width: 767px) and (max-height: 480px) {
+  .geo-mobile-sheet[data-snap="peek"] {
+    height: calc(56px + var(--safe-bottom)) !important;
+  }
+
+  .geo-map-controls {
+    bottom: calc(64px + var(--safe-bottom)) !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 6px !important;
+  }
+
+  .geo-map-controls-zoom {
+    flex-direction: row !important;
+  }
+
+  .geo-map-controls-zoom > button:first-child {
+    border-bottom: 0 !important;
+    border-right: 1px solid var(--color-border-subtle);
+  }
+
+  .leaflet-bottom.leaflet-right {
+    bottom: calc(64px + var(--safe-bottom));
+    left: 8px;
+    right: 340px;
   }
 }
 

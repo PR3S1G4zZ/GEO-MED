@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdminDashboard } from './AdminDashboard';
 import { useAppStore } from '../../store/useAppStore';
@@ -89,5 +90,164 @@ describe('AdminDashboard (F6)', () => {
     expect(screen.getByText('María Pérez')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Exportar GeoJSON/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Exportar Esri JSON/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Exportar inventario autorizado/i })).toBeInTheDocument();
+  });
+
+  it('descarga inventario-autorizado-medellin.geojson con Exportar inventario autorizado, maneja errores y mantiene GeoJSON/Esri JSON', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(apiClient, 'fetchAdminMetrics').mockResolvedValue({
+      total_activos: 1,
+      total_inactivos: 0,
+      recientes_7_dias: 1,
+      pendientes_arcgis: 0,
+      errores_sync: 0,
+      por_territorio: [],
+    });
+    vi.spyOn(apiClient, 'fetchAdminEstablishments').mockResolvedValue({ total: 0, items: [] });
+    vi.spyOn(apiClient, 'fetchSyncJobs').mockResolvedValue({ items: [] });
+
+    const authExportSpy = vi
+      .spyOn(apiClient, 'exportAuthorizedInventory')
+      .mockResolvedValueOnce(new Blob(['{"type":"FeatureCollection","features":[]}'], { type: 'application/geo+json' }))
+      .mockRejectedValueOnce(new Error('Fallo de red en exportación'));
+    const geoExportSpy = vi
+      .spyOn(apiClient, 'exportGeoJSON')
+      .mockResolvedValue(new Blob(['{}'], { type: 'application/geo+json' }));
+    const esriExportSpy = vi
+      .spyOn(apiClient, 'exportEsriJSON')
+      .mockResolvedValue(new Blob(['{}'], { type: 'application/json' }));
+
+    const createUrlSpy = vi.fn(() => 'blob:mock-url');
+    const revokeUrlSpy = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { writable: true, value: createUrlSpy });
+    Object.defineProperty(URL, 'revokeObjectURL', { writable: true, value: revokeUrlSpy });
+    const downloadedNames: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloadedNames.push(this.download);
+    });
+
+    useAppStore.setState({
+      authSession: {
+        token: 'adm-jwt',
+        user: {
+          id: 'u2',
+          email: 'admin@medellin.local',
+          nombre: 'Admin Piloto',
+          rol: 'administrador',
+        },
+      },
+    });
+
+    renderWithQuery(<AdminDashboard />);
+
+    await user.type(screen.getByPlaceholderText('Ej. 1001 o Café...'), 'museo');
+    await user.click(await screen.findByRole('button', { name: /Exportar inventario autorizado/i }));
+
+    await waitFor(() =>
+      expect(authExportSpy).toHaveBeenCalledWith('adm-jwt', {
+        q: 'museo',
+        comuna: undefined,
+        barrio: undefined,
+        estado: undefined,
+      })
+    );
+    expect(downloadedNames).toContain('inventario-autorizado-medellin.geojson');
+
+    await user.click(screen.getByRole('button', { name: /Exportar GeoJSON/i }));
+    await waitFor(() => expect(geoExportSpy).toHaveBeenCalledTimes(1));
+    expect(downloadedNames).toContain('establecimientos-medellin.geojson');
+
+    await user.click(screen.getByRole('button', { name: /Exportar Esri JSON/i }));
+    await waitFor(() => expect(esriExportSpy).toHaveBeenCalledTimes(1));
+    expect(downloadedNames).toContain('establecimientos-medellin.esri.json');
+
+    await user.click(screen.getByRole('button', { name: /Exportar inventario autorizado/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Fallo de red en exportación');
+  });
+
+  it('muestra responsable de ficha o legado, No capturado, Sin ruta asignada y autoría original en la tabla', async () => {
+    vi.spyOn(apiClient, 'fetchAdminMetrics').mockResolvedValue({
+      total_activos: 2,
+      total_inactivos: 0,
+      recientes_7_dias: 1,
+      pendientes_arcgis: 0,
+      errores_sync: 0,
+      por_territorio: [],
+    });
+    vi.spyOn(apiClient, 'fetchAdminEstablishments').mockResolvedValue({
+      total: 2,
+      items: [
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          codigo: 'SEC-CUL-001',
+          nombre: 'Casa Cultural Piloto',
+          responsable: '',
+          comuna_codigo: '90',
+          comuna_nombre: 'Corregimiento de Santa Elena',
+          barrio_codigo: null,
+          barrio_nombre: null,
+          latitud: 6.2089,
+          longitud: -75.4995,
+          precision_gps: 8,
+          fecha_captura: '2026-12-14T10:00:00Z',
+          estado: 'activo',
+          fotografia_url: null,
+          miniatura_url: null,
+          firma_url: null,
+          sync_state: 'synced',
+          actualizado_en: '2026-12-14T10:01:00Z',
+          sector_codigo: 'SEC-CUL',
+          creado_por_nombre: 'Ana Recolectora',
+          ficha: {
+            tipo: 'Atractivo',
+            responsable_nombre: 'Carlos Ficha',
+          },
+        } as never,
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          codigo: '1005',
+          nombre: 'Punto Histórico Sin Sector',
+          responsable: '',
+          comuna_codigo: '11',
+          comuna_nombre: 'Laureles Estadio',
+          barrio_codigo: '1108',
+          barrio_nombre: 'Laureles',
+          latitud: 6.2458,
+          longitud: -75.5956,
+          precision_gps: 8,
+          fecha_captura: '2026-12-10T10:00:00Z',
+          estado: 'activo',
+          fotografia_url: null,
+          miniatura_url: null,
+          firma_url: null,
+          sync_state: 'synced',
+          actualizado_en: '2026-12-10T10:01:00Z',
+        },
+      ],
+    });
+    vi.spyOn(apiClient, 'fetchSyncJobs').mockResolvedValue({ items: [] });
+
+    useAppStore.setState({
+      authSession: {
+        token: 'adm-jwt',
+        user: {
+          id: 'u2',
+          email: 'admin@medellin.local',
+          nombre: 'Admin Piloto',
+          rol: 'administrador',
+        },
+      },
+    });
+
+    renderWithQuery(<AdminDashboard />);
+
+    const invRow = (await screen.findByText('Casa Cultural Piloto')).closest('tr')!;
+    expect(within(invRow).getByText('Carlos Ficha')).toBeInTheDocument();
+    expect(within(invRow).getByText('Ana Recolectora')).toBeInTheDocument();
+    expect(within(invRow).getByText(/Santa Elena · Cultura/i)).toBeInTheDocument();
+
+    const histRow = screen.getByText('Punto Histórico Sin Sector').closest('tr')!;
+    expect(within(histRow).getByText('Sin ruta asignada')).toBeInTheDocument();
+    expect(within(histRow).getAllByText('No capturado').length).toBeGreaterThanOrEqual(1);
   });
 });

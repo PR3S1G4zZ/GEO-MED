@@ -1,6 +1,7 @@
 import { useEffect, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import L from 'leaflet';
+import { getTerritorioByCodigo } from '../../data/medellinTerritories';
 import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 
 type BoundaryType = 'comunas' | 'barrios-veredas';
@@ -32,7 +33,7 @@ const METADATA = {
   },
 };
 
-function useBoundaryData(type: BoundaryType, enabled: boolean) {
+export function useBoundaryData(type: BoundaryType, enabled: boolean) {
   return useQuery({
     queryKey: ['territorial-boundaries', type],
     enabled,
@@ -66,10 +67,10 @@ function addBoundaryLayer(
       const selected = feature?.properties.codigo === selectedCode;
       return {
         className: `geo-boundary geo-boundary--${type}${selected ? ' geo-boundary--selected' : ''}`,
-        color: selected ? '#0B5D4B' : isComuna ? '#376958' : '#526861',
-        opacity: selected ? 1 : isComuna ? 0.78 : 0.52,
+        color: selected ? '#004884' : isComuna ? '#3366CC' : '#526A85',
+        opacity: selected ? 1 : isComuna ? 0.72 : 0.48,
         weight: selected ? 3 : isComuna ? 1.8 : 1,
-        fillColor: '#0B5D4B',
+        fillColor: '#00AEEF',
         fillOpacity: selected ? 0.14 : 0,
       };
     },
@@ -85,13 +86,15 @@ export function useTerritorialBoundaries(
   mapRef: RefObject<L.Map>,
   { enabled, zoom, comunaCodigo, barrioCodigo, hasSelectedEstablishment }: BoundaryOptions
 ) {
-  const showDetails = enabled && (zoom >= 15 || Boolean(barrioCodigo));
+  const rural = getTerritorioByCodigo(comunaCodigo)?.tipo === 'corregimiento';
+  const showDetails = enabled && (zoom >= 15 || Boolean(barrioCodigo) || rural);
   const comunas = useBoundaryData('comunas', enabled);
   const barrios = useBoundaryData('barrios-veredas', showDetails);
   const comunaData = comunas.data;
   const barrioData = barrios.data;
   const fitFeature = barrioCodigo
-    ? barrioData?.features.find(({ properties }) => properties.codigo === barrioCodigo)
+    ? barrioData?.features.find(({ properties }) => properties.codigo === barrioCodigo &&
+      (!comunaCodigo || properties.comunaCodigo === comunaCodigo))
     : comunaData?.features.find(({ properties }) => properties.codigo === comunaCodigo);
 
   useEffect(() => {

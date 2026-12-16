@@ -19,20 +19,33 @@ func (r *Repository) GetAdminByID(ctx context.Context, id uuid.UUID) (*domain.Ad
 	var coNombre, coVersion, coHash *string
 	var coAceptado *bool
 	var coFecha *time.Time
+	var gpsMethod *string
+	var gpsCapturedAt *time.Time
+	var ficha domain.FichaInventario
+	var rawJSON rawFichaJSON
 
 	err := r.pool.QueryRow(ctx, `
 		SELECT
-			e.id, e.codigo, e.nombre, e.responsable,
+			e.id, e.codigo, e.nombre, COALESCE(e.responsable, ''),
 			e.comuna_codigo, c.nombre,
 			e.barrio_codigo, b.nombre,
 			ST_X(e.ubicacion), ST_Y(e.ubicacion), e.precision_gps,
 			e.fecha_captura, e.fecha_sincronizacion, e.actualizado_en, e.estado,
-			e.arcgis_object_id, e.arcgis_global_id,
+			e.arcgis_object_id, e.arcgis_global_id, e.creado_por, COALESCE(autor.nombre, ''), COALESCE(e.sector_codigo, ''),
+			e.ruta, e.subruta, e.tipo, e.descripcion, e.categoria, e.direccion,
+			e.barrio_vereda_texto, COALESCE(e.contacto_privado, ''),
+			COALESCE(e.responsable_cargo, ''), COALESCE(e.responsable_telefono, ''), COALESCE(e.responsable_correo, ''),
+			COALESCE(e.formalidad_estado, ''), COALESCE(e.rnt_estado, ''), COALESCE(e.rnt, ''),
+			e.operacion, e.servicios, e.accesibilidad, e.seguridad, e.sostenibilidad, e.acuerdos,
+			e.operacion_detalle, e.servicios_detalle, e.accesibilidad_detalle,
+			e.seguridad_detalle, e.sostenibilidad_detalle, e.acuerdos_autorizacion_detalle,
+			e.gps_metodo, e.gps_fecha_captura,
 			af.id, am.id,
 			co.id, co.nombre_firmante, co.aceptado, co.version_terminos, co.hash_contenido, co.firma_archivo_id, co.fecha_aceptacion
 		FROM establecimientos e
 		JOIN comunas_corregimientos c ON c.codigo = e.comuna_codigo
 		LEFT JOIN barrios b ON b.codigo = e.barrio_codigo
+		LEFT JOIN usuarios autor ON autor.id = e.creado_por
 		LEFT JOIN archivos af ON af.establecimiento_id = e.id AND af.tipo = 'fotografia'
 		LEFT JOIN archivos am ON am.establecimiento_id = e.id AND am.tipo = 'miniatura'
 		LEFT JOIN consentimientos co ON co.establecimiento_id = e.id
@@ -43,7 +56,17 @@ func (r *Repository) GetAdminByID(ctx context.Context, id uuid.UUID) (*domain.Ad
 		&item.BarrioCodigo, &item.BarrioNombre,
 		&item.Longitud, &item.Latitud, &item.PrecisionGPS,
 		&item.FechaCaptura, &item.FechaSincronizacion, &item.ActualizadoEn, &item.Estado,
-		&item.ArcGISObjectID, &item.ArcGISGlobalID,
+		&item.ArcGISObjectID, &item.ArcGISGlobalID, &item.CreadoPor, &item.CreadoPorNombre,
+		&item.SectorCodigo,
+		&ficha.Ruta, &ficha.Subruta, &ficha.Tipo, &ficha.Descripcion, &ficha.Categoria,
+		&ficha.Direccion, &ficha.BarrioVeredaTexto, &ficha.ContactoPrivado,
+		&ficha.ResponsableCargo, &ficha.ResponsableTelefono, &ficha.ResponsableCorreo,
+		&ficha.FormalidadEstado, &ficha.RNTEstado, &ficha.RNT,
+		&ficha.Operacion, &ficha.Servicios, &ficha.Accesibilidad, &ficha.Seguridad,
+		&ficha.Sostenibilidad, &ficha.Acuerdos,
+		&rawJSON.operacionDetalle, &rawJSON.serviciosDetalle, &rawJSON.accesibilidadDetalle,
+		&rawJSON.seguridadDetalle, &rawJSON.sostenibilidadDetalle, &rawJSON.acuerdosAutorizacionDetalle,
+		&gpsMethod, &gpsCapturedAt,
 		&fotoID, &miniID,
 		&coID, &coNombre, &coAceptado, &coVersion, &coHash, &firmaID, &coFecha,
 	)
@@ -61,6 +84,29 @@ func (r *Repository) GetAdminByID(ctx context.Context, id uuid.UUID) (*domain.Ad
 	if miniID != nil {
 		u := fmt.Sprintf("/api/v1/files/public/%s", miniID.String())
 		item.MiniaturaURL = &u
+	}
+	if item.SectorCodigo != "" {
+		if err := hydrateFichaStructuredJSON(&ficha, rawJSON); err != nil {
+			return nil, nil, err
+		}
+		ficha.ResponsableNombre = item.Responsable
+		item.Ficha = &ficha
+		item.Tipo, item.Ruta, item.Subruta = ficha.Tipo, ficha.Ruta, ficha.Subruta
+		if gpsMethod != nil && gpsCapturedAt != nil {
+			lat, lng, precision := item.Latitud, item.Longitud, item.PrecisionGPS
+			item.GPS = &domain.GPSCapture{
+				Latitud: &lat, Longitud: &lng, PrecisionGPS: &precision,
+				Metodo: *gpsMethod, FechaCaptura: *gpsCapturedAt,
+			}
+		}
+		item.Priorizaciones, err = r.ListPrioritizations(ctx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		item.Fotografias, err = r.ListInventoryPhotos(ctx, id)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	if coID != nil && firmaID != nil && coNombre != nil && coVersion != nil && coHash != nil && coAceptado != nil {
 		c := domain.Consentimiento{
@@ -119,14 +165,14 @@ func (r *Repository) UpdateEstablishment(ctx context.Context, id uuid.UUID, patc
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var prevNombre, prevResp, prevComuna, prevEstado string
+	var prevNombre, prevResp, prevComuna, prevEstado, prevSector string
 	var prevBarrio *string
 	err = tx.QueryRow(ctx, `
-		SELECT nombre, responsable, comuna_codigo, barrio_codigo, estado
+		SELECT nombre, COALESCE(responsable, ''), comuna_codigo, barrio_codigo, estado, COALESCE(sector_codigo, '')
 		FROM establecimientos
 		WHERE id = $1
 		FOR UPDATE
-	`, id).Scan(&prevNombre, &prevResp, &prevComuna, &prevBarrio, &prevEstado)
+	`, id).Scan(&prevNombre, &prevResp, &prevComuna, &prevBarrio, &prevEstado, &prevSector)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrNotFound
@@ -146,9 +192,17 @@ func (r *Repository) UpdateEstablishment(ctx context.Context, id uuid.UUID, patc
 	newBarrio := prevBarrio
 	if patch.ComunaCodigo != nil {
 		newComuna = *patch.ComunaCodigo
-		newBarrio = patch.BarrioCodigo
+		if patch.BarrioCodigo != nil && *patch.BarrioCodigo != "" {
+			newBarrio = patch.BarrioCodigo
+		} else {
+			newBarrio = nil
+		}
 	} else if patch.BarrioCodigo != nil {
-		newBarrio = patch.BarrioCodigo
+		if *patch.BarrioCodigo == "" {
+			newBarrio = nil
+		} else {
+			newBarrio = patch.BarrioCodigo
+		}
 	}
 	newEstado := prevEstado
 	if patch.Estado != nil {
@@ -162,7 +216,7 @@ func (r *Repository) UpdateEstablishment(ctx context.Context, id uuid.UUID, patc
 	if _, err := tx.Exec(ctx, `
 		UPDATE establecimientos
 		SET nombre = $2,
-		    responsable = $3,
+		    responsable = NULLIF($3, ''),
 		    comuna_codigo = $4,
 		    barrio_codigo = $5,
 		    estado = $6,
@@ -170,6 +224,58 @@ func (r *Repository) UpdateEstablishment(ctx context.Context, id uuid.UUID, patc
 		WHERE id = $1
 	`, id, newNombre, newResp, newComuna, newBarrio, newEstado); err != nil {
 		return nil, err
+	}
+
+	var prioritizationResult *domain.PrioritizationResult
+	if patch.Prioritization != nil || patch.PriorizacionObservaciones != nil {
+		if prevSector == "" {
+			return nil, fmt.Errorf("%w: solo las fichas con sector aceptan nuevas evaluaciones", domain.ErrValidation)
+		}
+		if err := domain.ValidatePrioritizationObservations(patch.PriorizacionObservaciones); err != nil {
+			return nil, err
+		}
+		var history []domain.PrioritizationEvaluation
+		if patch.Prioritization == nil || patch.PriorizacionObservaciones == nil {
+			var histErr error
+			history, histErr = listPrioritizations(ctx, tx, id)
+			if histErr != nil {
+				return nil, histErr
+			}
+		}
+		var scores domain.PrioritizationScores
+		if patch.Prioritization != nil {
+			scores = *patch.Prioritization
+		} else {
+			if len(history) == 0 {
+				return nil, fmt.Errorf("%w: no existe evaluación previa para adjuntar observaciones", domain.ErrValidation)
+			}
+			scores = history[len(history)-1].PrioritizationScores
+		}
+		result, err := domain.ComputePrioritization(scores, domain.PrioritizationFormulaV1)
+		if err != nil {
+			return nil, err
+		}
+		prioritizationResult = &result
+		effectiveObs := patch.PriorizacionObservaciones
+		if effectiveObs == nil && len(history) > 0 {
+			effectiveObs = history[len(history)-1].Observaciones
+		}
+		oP, oA, oS, oQ, oL, oAr, oPr := obsColumnsFromPtr(effectiveObs)
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO priorizaciones_establecimiento (
+				establecimiento_id, version_formula, pertinencia, accesibilidad,
+				sostenibilidad, calidad_seguridad, logistica, articulacion, promocion,
+				puntaje_total, clasificacion, creado_por,
+				obs_pertinencia, obs_accesibilidad, obs_sostenibilidad,
+				obs_calidad_seguridad, obs_logistica, obs_articulacion, obs_promocion
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+		`, id, result.VersionFormula,
+			*scores.Pertinencia, *scores.Accesibilidad, *scores.Sostenibilidad,
+			*scores.CalidadSeguridad, *scores.Logistica, *scores.Articulacion, *scores.Promocion,
+			result.PuntajeTotal, result.Clasificacion, actorID,
+			oP, oA, oS, oQ, oL, oAr, oPr); err != nil {
+			return nil, err
+		}
 	}
 
 	accion := "ACTUALIZACION_ADMIN"
@@ -189,6 +295,7 @@ func (r *Repository) UpdateEstablishment(ctx context.Context, id uuid.UUID, patc
 		"comuna_codigo": newComuna,
 		"barrio_codigo": newBarrio,
 		"estado":        newEstado,
+		"priorizacion":  prioritizationResult,
 	})
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO auditoria (establecimiento_id, usuario_id, accion, detalle_anterior, detalle_nuevo)

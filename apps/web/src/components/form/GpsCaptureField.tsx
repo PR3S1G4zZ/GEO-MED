@@ -52,21 +52,21 @@ export function GpsCaptureField({
           type="button"
           onClick={onCapture}
           disabled={status === 'loading'}
-          className="geo-press inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-2 text-sm font-semibold text-accent hover:bg-accent-soft disabled:opacity-60"
+          className="geo-press inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-accent-soft/75 px-3.5 text-sm font-semibold text-accent hover:bg-accent-soft disabled:opacity-60"
         >
           {status === 'loading' ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin text-accent" />
+              <Loader2 className="h-4 w-4 animate-spin text-brand-cyan" />
               <span>Obteniendo GPS...</span>
             </>
           ) : coordinates ? (
             <>
-              <RefreshCw className="h-4 w-4 text-accent" />
+              <RefreshCw className="h-4 w-4 text-brand-blue" />
               <span>Recapturar GPS</span>
             </>
           ) : (
             <>
-              <Crosshair className="h-4 w-4 text-accent" />
+              <Crosshair className="h-4 w-4 text-brand-blue" />
               <span>Capturar ubicación GPS</span>
             </>
           )}

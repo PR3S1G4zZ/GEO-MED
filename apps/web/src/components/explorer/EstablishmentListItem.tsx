@@ -33,14 +33,14 @@ export function EstablishmentListItem({
       onClick={onSelect}
       onMouseEnter={() => onHover?.(true)}
       onMouseLeave={() => onHover?.(false)}
-      className={`geo-press flex w-full items-center gap-3 p-2.5 text-left ${
+      className={`geo-press flex w-full items-center gap-3 p-2.5 text-left transition ${
         isSelected
-          ? 'bg-accent-soft'
-          : 'hover:bg-muted'
+          ? 'border-l-4 border-l-brand-cyan bg-accent-soft/80'
+          : 'border-l-4 border-l-transparent hover:bg-muted/70'
       }`}
     >
       <div
-        className={`relative shrink-0 overflow-hidden rounded-md bg-muted ${
+        className={`relative shrink-0 overflow-hidden rounded-lg bg-muted ${
           compact ? 'h-12 w-12' : 'h-14 w-14'
         }`}
       >
@@ -53,7 +53,7 @@ export function EstablishmentListItem({
             className="h-full w-full object-cover"
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center text-ink-secondary">
+          <div className="flex h-full w-full items-center justify-center bg-accent-soft text-accent">
             <Store className="h-5 w-5" />
           </div>
         )}

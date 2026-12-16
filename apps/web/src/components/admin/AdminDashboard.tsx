@@ -19,7 +19,49 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { TerritoryFilters } from '../explorer/TerritoryFilters';
 import { CartographicMap } from '../map/CartographicMap';
 import { AdminDetailDrawer } from './AdminDetailDrawer';
-import type { PublicEstablishment } from '../../types/establishment';
+import {
+  INVENTORY_SECTOR_CODES,
+  INVENTORY_SECTOR_LABELS,
+  type InventorySectorCode,
+} from '../../types/inventory';
+import type { AdminEstablishment, PublicEstablishment } from '../../types/establishment';
+import type { InventoryPrivateFicha } from '../../types/sync';
+
+const NO_CAPTURADO = 'No capturado';
+
+interface AdminEstablishmentRow extends AdminEstablishment {
+  creado_por?: string | null;
+  creado_por_nombre?: string;
+  ficha?: InventoryPrivateFicha | null;
+}
+
+function isInventorySectorCode(value: unknown): value is InventorySectorCode {
+  return typeof value === 'string' && (INVENTORY_SECTOR_CODES as readonly string[]).includes(value);
+}
+
+function resolveRowResponsible(row: AdminEstablishmentRow): string {
+  const fichaResp = row.ficha?.responsable_nombre?.trim();
+  if (fichaResp) return fichaResp;
+  const legacyResp = row.responsable?.trim();
+  return legacyResp || NO_CAPTURADO;
+}
+
+function resolveRowSector(row: AdminEstablishmentRow): string {
+  return isInventorySectorCode(row.sector_codigo)
+    ? INVENTORY_SECTOR_LABELS[row.sector_codigo]
+    : 'Sin ruta asignada';
+}
+
+function resolveRowAuthor(row: AdminEstablishmentRow): string {
+  return row.creado_por_nombre?.trim() || NO_CAPTURADO;
+}
+
+function formatCaptureDate(value: string | null | undefined): string {
+  if (!value) return NO_CAPTURADO;
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) return NO_CAPTURADO;
+  return new Date(parsed).toLocaleDateString('es-CO');
+}
 
 function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -47,6 +89,7 @@ export function AdminDashboard() {
   const [layoutMode, setLayoutMode] = useState<'table' | 'map'>('table');
   const [inspectId, setInspectId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const token = authSession?.token ?? '';
   const isAdmin = authSession?.user.rol === 'administrador';
@@ -107,14 +150,15 @@ export function AdminDashboard() {
     );
   }
 
-  const items = listQuery.data?.items ?? [];
+  const items: AdminEstablishmentRow[] = listQuery.data?.items ?? [];
   const mapItems: PublicEstablishment[] = items.map((i) => ({
     ...i,
     sync_state: 'synced',
   }));
 
-  const handleExport = async (kind: 'geojson' | 'esri') => {
+  const handleExport = async (kind: 'geojson' | 'esri' | 'authorized-inventory') => {
     setExporting(true);
+    setExportError(null);
     try {
       const filters = {
         q: search || undefined,
@@ -125,10 +169,15 @@ export function AdminDashboard() {
       if (kind === 'geojson') {
         const blob = await apiClient.exportGeoJSON(token, filters);
         triggerDownload(blob, 'establecimientos-medellin.geojson');
-      } else {
+      } else if (kind === 'esri') {
         const blob = await apiClient.exportEsriJSON(token, filters);
         triggerDownload(blob, 'establecimientos-medellin.esri.json');
+      } else {
+        const blob = await apiClient.exportAuthorizedInventory(token, filters);
+        triggerDownload(blob, 'inventario-autorizado-medellin.geojson');
       }
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'No se pudo completar la exportación.');
     } finally {
       setExporting(false);
     }
@@ -155,13 +204,13 @@ export function AdminDashboard() {
             <button
               type="button"
               onClick={() => setViewMode('explore')}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border-strong bg-surface px-3 text-sm font-semibold text-ink-primary hover:bg-muted"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-sm font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/50 hover:text-accent"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Explorar mapa</span>
             </button>
             <div>
-              <h1 className="text-xl font-semibold tracking-tight text-ink-primary">
+              <h1 className="font-display text-xl font-bold tracking-tight text-ink-primary">
                 Inventario territorial
               </h1>
               <p className="text-xs text-ink-secondary">
@@ -174,19 +223,31 @@ export function AdminDashboard() {
             <button
               type="button"
               disabled={exporting}
-              onClick={() => void handleExport('geojson')}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border-strong bg-surface px-3 text-xs font-semibold text-ink-primary hover:bg-muted"
+              aria-busy={exporting}
+              onClick={() => void handleExport('authorized-inventory')}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-accent hover:bg-accent-soft/40 disabled:opacity-60"
             >
-              <Download className="h-3.5 w-3.5 text-accent" />
+              <Download className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+              <span>Exportar inventario autorizado</span>
+            </button>
+            <button
+              type="button"
+              disabled={exporting}
+              aria-busy={exporting}
+              onClick={() => void handleExport('geojson')}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40 disabled:opacity-60"
+            >
+              <Download className="h-3.5 w-3.5 text-brand-blue" aria-hidden="true" />
               <span>Exportar GeoJSON</span>
             </button>
             <button
               type="button"
               disabled={exporting}
+              aria-busy={exporting}
               onClick={() => void handleExport('esri')}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border-strong bg-surface px-3 text-xs font-semibold text-ink-primary hover:bg-muted"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-cyan hover:bg-accent-soft/40 disabled:opacity-60"
             >
-              <Download className="h-3.5 w-3.5 text-accent" />
+              <Download className="h-3.5 w-3.5 text-brand-cyan" aria-hidden="true" />
               <span>Exportar Esri JSON</span>
             </button>
             <button
@@ -195,7 +256,7 @@ export function AdminDashboard() {
                 setAuthSession(null);
                 setViewMode('explore');
               }}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border-subtle bg-muted px-3 text-xs font-semibold text-ink-secondary hover:text-ink-primary"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-subtle bg-muted px-3.5 text-xs font-semibold text-ink-secondary hover:text-ink-primary"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>Salir</span>
@@ -204,64 +265,29 @@ export function AdminDashboard() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 p-4 md:p-6">
-        {/* Operational KPIs */}
-        <section aria-label="Indicadores operativos" className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border-subtle bg-border-subtle md:grid-cols-4">
-          <MetricCard
-            label="Establecimientos activos"
-            value={metricsQuery.data?.total_activos ?? 0}
-            sub={`${metricsQuery.data?.total_inactivos ?? 0} inactivos`}
-          />
-          <MetricCard
-            label="Registros recientes (7 días)"
-            value={metricsQuery.data?.recientes_7_dias ?? 0}
-            sub="Caracterizados en campo"
-          />
-          <MetricCard
-            label="Pendientes ArcGIS"
-            value={metricsQuery.data?.pendientes_arcgis ?? 0}
-            sub="Etapa 2 en espera"
-          />
-          <MetricCard
-            label="Errores de integración"
-            value={metricsQuery.data?.errores_sync ?? 0}
-            sub="Requieren revisión"
-            highlightError={(metricsQuery.data?.errores_sync ?? 0) > 0}
-          />
-        </section>
-
-        {/* Territory Summary Strip */}
-        {(metricsQuery.data?.por_territorio?.length ?? 0) > 0 && (
-          <section className="rounded-xl border border-border-subtle bg-surface p-3.5">
-            <h2 className="mb-2 text-sm font-semibold text-ink-primary">
-              Distribución por comuna o corregimiento
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              {metricsQuery.data?.por_territorio.map((t) => (
-                <span
-                  key={t.comuna_codigo}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1 text-xs"
-                >
-                  <span className="font-mono font-semibold text-accent">{t.comuna_codigo}</span>
-                  <span className="text-ink-primary">{t.comuna_nombre}</span>
-                  <strong className="font-mono text-ink-primary">{t.cantidad}</strong>
-                </span>
-              ))}
-            </div>
-          </section>
+      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 p-4 md:p-6">
+        {exporting && (
+          <p role="status" className="rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-xs font-semibold text-ink-secondary">
+            Preparando descarga de exportación...
+          </p>
+        )}
+        {exportError && (
+          <p role="alert" className="rounded-xl border border-status-error/30 bg-status-error-bg px-4 py-2.5 text-xs font-semibold text-status-error">
+            {exportError}
+          </p>
         )}
 
         <Tabs.Root defaultValue="records" className="space-y-4">
-          <Tabs.List className="inline-flex max-w-full flex-wrap rounded-xl border border-border-subtle bg-surface p-1">
+          <Tabs.List className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl border border-border-subtle bg-surface p-1">
             <Tabs.Trigger
               value="records"
-              className="rounded-lg px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:bg-accent data-[state=active]:text-white"
+              className="min-h-11 border-b-2 border-transparent px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:border-accent data-[state=active]:text-accent"
             >
               Establecimientos ({items.length})
             </Tabs.Trigger>
             <Tabs.Trigger
               value="arcgis"
-              className="rounded-lg px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:bg-accent data-[state=active]:text-white"
+              className="min-h-11 border-b-2 border-transparent px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:border-accent data-[state=active]:text-accent"
             >
               Integración ArcGIS ({jobsQuery.data?.items?.length ?? 0})
             </Tabs.Trigger>
@@ -269,24 +295,24 @@ export function AdminDashboard() {
 
           <Tabs.Content value="records" className="space-y-4">
             {/* Filters & View Switcher */}
-            <div className="grid gap-3 bg-surface p-4 md:grid-cols-12 md:items-end">
-              <div className="md:col-span-4">
+            <div className="grid grid-cols-1 gap-3 rounded-lg border border-border-subtle bg-surface p-3 md:grid-cols-2 lg:grid-cols-12 lg:items-end">
+              <div className="lg:col-span-4">
                 <label className="mb-1 block text-xs font-semibold text-ink-secondary">
                   Buscar por código, nombre o responsable
                 </label>
                 <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-blue" />
                   <input
                     type="search"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Ej. 1001 o Café..."
-                    className="min-h-[40px] w-full rounded-lg border border-border-strong bg-surface pl-9 pr-3 text-base md:text-sm"
+                    className="min-h-[42px] w-full rounded-xl border border-border-strong bg-surface pl-9 pr-3 text-base md:text-sm"
                   />
                 </div>
               </div>
 
-              <div className="md:col-span-5">
+              <div className="lg:col-span-5">
                 <TerritoryFilters
                   comunaCodigo={comuna}
                   barrioCodigo={barrio}
@@ -295,25 +321,25 @@ export function AdminDashboard() {
                 />
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 md:col-span-3 md:justify-end">
+              <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-2 lg:col-span-3 lg:justify-end">
                 <select
                   aria-label="Filtrar por estado"
                   value={estadoFilter}
                   onChange={(e) => setEstadoFilter(e.target.value)}
-                  className="min-h-[40px] rounded-lg border border-border-strong bg-surface px-2.5 text-base md:text-sm"
+                  className="min-h-[42px] rounded-xl border border-border-strong bg-surface px-3 text-base md:text-sm"
                 >
                   <option value="">Todos</option>
                   <option value="activo">Activos</option>
                   <option value="inactivo">Inactivos</option>
                 </select>
 
-                <div className="inline-flex rounded-lg border border-border-subtle bg-canvas p-0.5">
+                <div className="inline-flex rounded-xl border border-border-subtle bg-canvas p-0.5">
                   <button
                     type="button"
                     onClick={() => setLayoutMode('table')}
                     aria-label="Vista en tabla"
-                    className={`rounded-md p-2 ${
-                      layoutMode === 'table' ? 'bg-surface text-accent' : 'text-ink-secondary'
+                    className={`rounded-lg p-2 ${
+                      layoutMode === 'table' ? 'bg-surface text-accent shadow-sm' : 'text-ink-secondary'
                     }`}
                   >
                     <Table2 className="h-4 w-4" />
@@ -322,8 +348,8 @@ export function AdminDashboard() {
                     type="button"
                     onClick={() => setLayoutMode('map')}
                     aria-label="Vista en mapa"
-                    className={`rounded-md p-2 ${
-                      layoutMode === 'map' ? 'bg-surface text-accent' : 'text-ink-secondary'
+                    className={`rounded-lg p-2 ${
+                      layoutMode === 'map' ? 'bg-surface text-accent shadow-sm' : 'text-ink-secondary'
                     }`}
                   >
                     <MapIcon className="h-4 w-4" />
@@ -340,10 +366,11 @@ export function AdminDashboard() {
                   demoMode={false}
                   comunaCodigo={comuna}
                   barrioCodigo={barrio}
+                  hasBottomSheet={false}
                 />
               </div>
             ) : isMobile ? (
-              <div className="space-y-2.5">
+              <div className="divide-y divide-border-subtle border-y border-border-subtle bg-surface">
                 {items.length === 0 ? (
                   <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center text-sm text-ink-secondary">
                     No hay establecimientos que coincidan con los filtros actuales.
@@ -352,25 +379,30 @@ export function AdminDashboard() {
                   items.map((row) => (
                     <div
                       key={row.id}
-                      className="rounded-2xl border border-border-subtle bg-surface p-3.5 space-y-2"
+                      className="space-y-2 px-2 py-4"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-semibold text-accent">
-                          {row.codigo}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-semibold text-accent">
+                            {row.codigo}
+                          </span>
+                          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-ink-secondary">
+                            {resolveRowSector(row)}
+                          </span>
+                        </div>
                         <span
-                          className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${
                             row.estado === 'activo'
-                              ? 'text-ink-secondary'
-                              : 'text-status-offline'
+                              ? 'bg-status-synced-bg text-status-synced'
+                              : 'bg-status-offline-bg text-status-offline'
                           }`}
                         >
                           {row.estado}
                         </span>
                       </div>
-                      <h3 className="text-sm font-semibold text-ink-primary">{row.nombre}</h3>
+                      <h3 className="font-display text-sm font-semibold text-ink-primary">{row.nombre}</h3>
                       <p className="text-xs text-ink-secondary">
-                        Responsable: <strong className="text-ink-primary">{row.responsable}</strong>
+                        Responsable: {resolveRowResponsible(row)} · Autoría: {resolveRowAuthor(row)}
                       </p>
                       <p className="text-xs text-ink-secondary">
                         {row.comuna_codigo} · {row.comuna_nombre}
@@ -380,9 +412,9 @@ export function AdminDashboard() {
                         <button
                           type="button"
                           onClick={() => setInspectId(row.id)}
-                          className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-border-strong px-3 text-xs font-semibold text-ink-primary hover:bg-muted"
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong px-3 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40 hover:text-accent"
                         >
-                          <Eye className="h-3.5 w-3.5 text-accent" />
+                          <Eye className="h-3.5 w-3.5 text-brand-blue" />
                           <span>Inspeccionar evidencias</span>
                         </button>
                       </div>
@@ -395,9 +427,10 @@ export function AdminDashboard() {
                 <table className="w-full border-collapse text-left text-sm">
                   <thead className="border-b border-border-subtle bg-muted text-xs font-semibold text-ink-secondary">
                     <tr>
-                      <th className="px-3 py-3 lg:px-4">Código</th>
+                      <th className="px-3 py-3 lg:px-4">Código / Sector</th>
                       <th className="px-3 py-3 lg:px-4">Establecimiento</th>
                       <th className="px-3 py-3 lg:px-4">Responsable</th>
+                      <th className="px-3 py-3 lg:px-4">Autoría</th>
                       <th className="px-3 py-3 lg:px-4">Territorio</th>
                       <th className="px-3 py-3 lg:px-4">Estado</th>
                       <th className="hidden px-4 py-3 lg:table-cell">Captura</th>
@@ -407,21 +440,29 @@ export function AdminDashboard() {
                   <tbody className="divide-y divide-border-subtle">
                     {items.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="px-4 py-8 text-center text-sm text-ink-secondary">
+                        <td colSpan={8} className="px-4 py-8 text-center text-sm text-ink-secondary">
                           No hay establecimientos que coincidan con los filtros actuales.
                         </td>
                       </tr>
                     ) : (
                       items.map((row) => (
                         <tr key={row.id} className="hover:bg-canvas/70">
-                          <td className="px-3 py-3 font-mono text-xs font-semibold text-accent lg:px-4">
-                            {row.codigo}
+                          <td className="px-3 py-3 lg:px-4">
+                            <span className="block font-mono text-xs font-semibold text-accent">
+                              {row.codigo}
+                            </span>
+                            <span className="mt-1 inline-block rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-ink-secondary">
+                              {resolveRowSector(row)}
+                            </span>
                           </td>
                           <td className="px-3 py-3 font-semibold text-ink-primary lg:px-4">
                             {row.nombre}
                           </td>
                           <td className="px-3 py-3 text-ink-secondary lg:px-4">
-                            {row.responsable}
+                            {resolveRowResponsible(row)}
+                          </td>
+                          <td className="px-3 py-3 text-xs text-ink-secondary lg:px-4">
+                            {resolveRowAuthor(row)}
                           </td>
                           <td className="px-3 py-3 text-xs text-ink-secondary lg:px-4">
                             {row.comuna_codigo} · {row.comuna_nombre}
@@ -439,7 +480,7 @@ export function AdminDashboard() {
                             </span>
                           </td>
                           <td className="hidden px-4 py-3 font-mono text-xs text-ink-secondary lg:table-cell">
-                            {new Date(row.fecha_captura).toLocaleDateString('es-CO')}
+                            {formatCaptureDate(row.fecha_captura)}
                           </td>
                           <td className="px-3 py-3 text-right lg:px-4">
                             <button
@@ -468,52 +509,146 @@ export function AdminDashboard() {
               </span>
             </div>
 
-            <div className="overflow-x-auto rounded-2xl border border-border-subtle bg-surface">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead className="border-b border-border-subtle bg-muted text-xs font-semibold text-ink-secondary">
-                  <tr>
-                    <th className="px-4 py-3">Código</th>
-                    <th className="px-4 py-3">Establecimiento</th>
-                    <th className="px-4 py-3">Destino</th>
-                    <th className="px-4 py-3">Estado</th>
-                    <th className="px-4 py-3">Intentos</th>
-                    <th className="px-4 py-3">Último error</th>
-                    <th className="px-4 py-3 text-right">Acción</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-subtle">
-                  {(jobsQuery.data?.items ?? []).map((job) => (
-                    <tr key={job.id}>
-                      <td className="px-4 py-3 font-mono text-xs font-semibold text-accent">
-                        {job.establecimiento_codigo}
-                      </td>
-                      <td className="px-4 py-3">{job.establecimiento_nombre}</td>
-                      <td className="px-4 py-3 font-mono text-xs">{job.destino}</td>
-                      <td className="px-4 py-3 text-xs font-semibold">{job.estado}</td>
-                      <td className="px-4 py-3 font-mono text-xs">{job.intentos}</td>
-                      <td className="px-4 py-3 text-xs text-status-error">
-                        {job.ultimo_error ?? '—'}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await apiClient.retrySyncJob(job.id, token);
-                            await refreshAll();
-                          }}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border-strong px-2.5 text-xs font-semibold hover:bg-muted"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" />
-                          <span>Reencolar</span>
-                        </button>
-                      </td>
+            {isMobile ? (
+              <div className="space-y-2.5">
+                {(jobsQuery.data?.items ?? []).length === 0 ? (
+                  <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center text-sm text-ink-secondary">
+                    No hay trabajos de integración pendientes.
+                  </div>
+                ) : (
+                  (jobsQuery.data?.items ?? []).map((job) => (
+                    <div
+                      key={job.id}
+                      className="space-y-2 rounded-2xl border border-border-subtle bg-surface p-3.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-semibold text-accent">
+                          {job.establecimiento_codigo}
+                        </span>
+                        <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-ink-primary">
+                          {job.estado}
+                        </span>
+                      </div>
+                      <h3 className="font-display text-sm font-semibold text-ink-primary">
+                        {job.establecimiento_nombre}
+                      </h3>
+                      <p className="font-mono text-xs text-ink-secondary">
+                        Destino: {job.destino} · Intentos: {job.intentos}
+                      </p>
+                      {job.ultimo_error && (
+                        <p className="rounded-lg bg-status-error-bg px-2.5 py-1.5 text-xs font-semibold text-status-error">
+                          {job.ultimo_error}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await apiClient.retrySyncJob(job.id, token);
+                          await refreshAll();
+                        }}
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 text-brand-blue" />
+                        <span>Reencolar</span>
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-2xl border border-border-subtle bg-surface">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead className="border-b border-border-subtle bg-muted text-xs font-semibold text-ink-secondary">
+                    <tr>
+                      <th className="px-4 py-3">Código</th>
+                      <th className="px-4 py-3">Establecimiento</th>
+                      <th className="px-4 py-3">Destino</th>
+                      <th className="px-4 py-3">Estado</th>
+                      <th className="px-4 py-3">Intentos</th>
+                      <th className="px-4 py-3">Último error</th>
+                      <th className="px-4 py-3 text-right">Acción</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-border-subtle">
+                    {(jobsQuery.data?.items ?? []).map((job) => (
+                      <tr key={job.id}>
+                        <td className="px-4 py-3 font-mono text-xs font-semibold text-accent">
+                          {job.establecimiento_codigo}
+                        </td>
+                        <td className="px-4 py-3">{job.establecimiento_nombre}</td>
+                        <td className="px-4 py-3 font-mono text-xs">{job.destino}</td>
+                        <td className="px-4 py-3 text-xs font-semibold">{job.estado}</td>
+                        <td className="px-4 py-3 font-mono text-xs">{job.intentos}</td>
+                        <td className="px-4 py-3 text-xs text-status-error">
+                          {job.ultimo_error ?? '—'}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await apiClient.retrySyncJob(job.id, token);
+                              await refreshAll();
+                            }}
+                            className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-border-strong px-3 text-xs font-semibold hover:border-brand-blue hover:bg-accent-soft/40"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5 text-brand-blue" />
+                            <span>Reencolar</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </Tabs.Content>
         </Tabs.Root>
+        {/* Operational KPIs */}
+        <section aria-label="Indicadores operativos" className="grid grid-cols-2 md:order-first divide-x divide-border-subtle border-y border-border-subtle lg:grid-cols-4">
+          <MetricCard
+            label="Establecimientos activos"
+            value={metricsQuery.data?.total_activos ?? 0}
+            sub={`${metricsQuery.data?.total_inactivos ?? 0} inactivos`}
+          />
+          <MetricCard
+            label="Registros recientes (7 días)"
+            value={metricsQuery.data?.recientes_7_dias ?? 0}
+            sub="Caracterizados en campo"
+          />
+          <MetricCard
+            label="Pendientes ArcGIS"
+            value={metricsQuery.data?.pendientes_arcgis ?? 0}
+            sub="Etapa 2 en espera"
+          />
+          <MetricCard
+            label="Errores de integración"
+            value={metricsQuery.data?.errores_sync ?? 0}
+            sub="Requieren revisión"
+            highlightError={(metricsQuery.data?.errores_sync ?? 0) > 0}
+          />
+        </section>
+
+        {/* Territory Summary Strip */}
+        {(metricsQuery.data?.por_territorio?.length ?? 0) > 0 && (
+          <section className="rounded-2xl border border-border-subtle bg-surface p-4 md:order-first">
+            <h2 className="section-underline mb-3 font-display text-sm font-semibold text-ink-primary">
+              Distribución por comuna o corregimiento
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              {metricsQuery.data?.por_territorio.map((t) => (
+                <span
+                  key={t.comuna_codigo}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3 py-1 text-xs"
+                >
+                  <span className="font-mono font-semibold text-accent">{t.comuna_codigo}</span>
+                  <span className="text-ink-primary">{t.comuna_nombre}</span>
+                  <strong className="font-mono text-ink-primary">{t.cantidad}</strong>
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
+
       </main>
 
       <AdminDetailDrawer
@@ -538,10 +673,10 @@ function MetricCard({
   highlightError?: boolean;
 }) {
   return (
-    <div className="rounded-xl border border-border-subtle bg-surface p-4">
+    <div className="min-w-0 bg-surface px-3 py-3">
       <span className="block text-xs font-semibold text-ink-secondary">{label}</span>
       <span
-        className={`mt-1 block text-2xl font-semibold tabular-nums ${
+        className={`mt-1 block font-display text-2xl font-bold tabular-nums ${
           highlightError ? 'text-status-error' : 'text-ink-primary'
         }`}
       >

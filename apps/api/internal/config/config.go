@@ -17,6 +17,7 @@ type Config struct {
 	CORSAllowedOrigins   []string
 	MinGPSAccuracyMeters float64
 	StrictGPSAccuracy    bool
+	ActorSurveyTest      bool
 	MaxUploadBytes       int64
 	StorageDriver        string
 	LocalStoragePath     string
@@ -43,6 +44,7 @@ func Load() (Config, error) {
 		CORSAllowedOrigins:   splitCSV(getEnv("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:4173")),
 		MinGPSAccuracyMeters: getEnvFloat("MIN_GPS_ACCURACY_METERS", 50.0),
 		StrictGPSAccuracy:    getEnvBool("STRICT_GPS_ACCURACY", false),
+		ActorSurveyTest:      getEnvBool("ACTOR_SURVEY_TEST", false) && allowsActorSurveyTest(env),
 		MaxUploadBytes:       int64(getEnvInt("MAX_UPLOAD_BYTES", 10*1024*1024)),
 		StorageDriver:        getEnv("STORAGE_DRIVER", "local"),
 		LocalStoragePath:     getEnv("LOCAL_STORAGE_PATH", "./storage"),
@@ -70,6 +72,21 @@ func Load() (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// Railway's environment takes precedence over API_ENV: Develop may use
+// production-strength secrets, while a misplaced test flag must not enable
+// acceptance of synthetic surveys in Railway Production.
+func allowsActorSurveyTest(apiEnv string) bool {
+	if railway := strings.ToLower(strings.TrimSpace(os.Getenv("RAILWAY_ENVIRONMENT_NAME"))); railway != "" {
+		return railway == "develop" || railway == "development" || railway == "test"
+	}
+	switch strings.ToLower(strings.TrimSpace(apiEnv)) {
+	case "develop", "development", "test":
+		return true
+	default:
+		return false
+	}
 }
 
 func getEnv(key, fallback string) string {

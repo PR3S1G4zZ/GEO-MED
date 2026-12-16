@@ -21,6 +21,13 @@ export default {
           hover: 'rgb(var(--rgb-accent-hover) / <alpha-value>)',
           soft: 'rgb(var(--rgb-accent-soft) / <alpha-value>)',
         },
+        brand: {
+          blue: 'rgb(var(--rgb-brand-blue) / <alpha-value>)',
+          cyan: 'rgb(var(--rgb-brand-cyan) / <alpha-value>)',
+          sky: 'rgb(var(--rgb-brand-sky) / <alpha-value>)',
+          purple: 'rgb(var(--rgb-brand-purple) / <alpha-value>)',
+          orange: 'rgb(var(--rgb-brand-orange) / <alpha-value>)',
+        },
         status: {
           synced: 'rgb(var(--rgb-status-synced) / <alpha-value>)',
           'synced-bg': 'rgb(var(--rgb-status-synced-bg) / <alpha-value>)',
@@ -35,8 +42,15 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['"Public Sans"', 'system-ui', '-apple-system', 'sans-serif'],
+        sans: ['"Work Sans"', 'system-ui', '-apple-system', 'sans-serif'],
+        display: ['"Montserrat"', '"Work Sans"', 'system-ui', 'sans-serif'],
         mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+      },
+      backgroundImage: {
+        'brand-bar': 'var(--gradient-brand-bar)',
+        'brand-cta': 'var(--gradient-brand-cta)',
+        'brand-accent': 'var(--gradient-brand-accent)',
+        'hero-soft': 'var(--gradient-hero-soft)',
       },
       boxShadow: {
         float: 'var(--shadow-float)',

@@ -1,6 +1,4 @@
 import { test, expect } from '@playwright/test';
-import fs from 'node:fs';
-import path from 'node:path';
 
 const VIEWPORTS = [
   { name: 'mobile-390x844', width: 390, height: 844, isMobile: true },
@@ -9,13 +7,42 @@ const VIEWPORTS = [
   { name: 'desktop-1920x1080', width: 1920, height: 1080, isMobile: false },
 ];
 
-const OUT_DIR = path.resolve(
-  'C:/Users/USUARIO/.gemini/antigravity-cli/brain/df7203d2-08d3-450c-9699-1179a2a0a6f8/scratch/ui-reviews/f2'
-);
-
 test.describe('Auditoría visual F2 — Experiencia cartográfica', () => {
   for (const vp of VIEWPORTS) {
     test(`captura y verifica layout en ${vp.name}`, async ({ page }, testInfo) => {
+      await page.route('**/api/v1/establishments*', async (route) => {
+        if (route.request().method() === 'GET') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              total: 1,
+              items: [
+                {
+                  id: '9f8e7d6c-5b4a-4321-8901-abcdef012345',
+                  codigo: '1001',
+                  nombre: 'Café Mirador El Poblado',
+                  comuna_codigo: '14',
+                  comuna_nombre: 'El Poblado',
+                  barrio_codigo: '1414',
+                  barrio_nombre: 'El Poblado',
+                  latitud: 6.2104,
+                  longitud: -75.5712,
+                  precision_gps: 10,
+                  fecha_captura: '2026-12-10T10:00:00.000Z',
+                  fecha_sincronizacion: '2026-12-10T10:05:00.000Z',
+                  estado: 'activo',
+                  fotografia_url: null,
+                  miniatura_url: null,
+                },
+              ],
+            }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto('/', { waitUntil: 'domcontentloaded' });
 
@@ -31,6 +58,8 @@ test.describe('Auditoría visual F2 — Experiencia cartográfica', () => {
       await expect(comunaBoundaries).toHaveCount(0);
       await territorialLimits.click();
       await expect(comunaBoundaries).toHaveCount(21);
+      await expect(page.getByText('Leyenda', { exact: true })).toHaveCount(0);
+      await expect(territorialLimits.getByText('Capas', { exact: true })).toBeVisible();
 
       // Assert zero horizontal overflow
       const overflowX = await page.evaluate(
@@ -42,6 +71,28 @@ test.describe('Auditoría visual F2 — Experiencia cartográfica', () => {
         path: testInfo.outputPath(`${vp.name}-explore.png`),
         fullPage: false,
       });
+
+      if (vp.isMobile) await expect(page.getByText('Filtros', { exact: true }).first()).toBeVisible();
+
+      if (vp.isMobile) {
+        await page.getByRole('button', { name: 'Abrir menú principal' }).click();
+        const menu = page.getByRole('dialog', { name: 'GEO-MED' });
+        await expect(menu.getByRole('button', { name: 'Acceso', exact: true })).toBeVisible();
+        await menu.getByRole('button', { name: 'Cerrar menú' }).click();
+      } else {
+        const actions = page.getByRole('group', { name: 'Acciones del mapa' });
+        await expect(actions.getByRole('button', { name: 'Acceso', exact: true })).toBeVisible();
+      }
+
+      await page.locator('button:has-text("Registrar punto"):visible').first().click();
+      const form = page.getByRole('dialog', { name: /Nueva ficha de inventario/i });
+      await expect(form.getByRole('button', { name: 'Guardar ficha' })).toBeVisible();
+      await expect(form.getByRole('button', { name: 'Guardar borrador' })).toBeVisible();
+      await expect(form.locator('canvas')).toHaveCount(0);
+      await expect(form.getByText(/\b(DEP|SEC-CUL|SEC-SOC|SEC-DEP)\b/)).toHaveCount(0);
+      await expect(form.getByRole('region', { name: /Acuerdos y autorización/i })).toHaveCount(0);
+      await expect(form.getByRole('heading', { name: /Matriz de criterios de selección y priorización de experiencias/i })).toBeAttached();
+      await form.getByRole('button', { name: 'Cerrar ficha de inventario' }).click();
 
       // Verify selection opens contextual detail and highlights marker
       if (vp.isMobile) {

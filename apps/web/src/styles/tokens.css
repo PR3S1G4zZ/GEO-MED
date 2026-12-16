@@ -1,30 +1,44 @@
 :root {
   /* RGB channels for Tailwind <alpha-value> modifier support */
-  --rgb-bg-canvas: 245 247 245;
-  --rgb-bg-surface: 255 255 255;
-  --rgb-bg-muted: 238 241 236;
+  --rgb-bg-canvas: 244 246 249;      /* #F4F6F9 */
+  --rgb-bg-surface: 255 255 255;     /* #FFFFFF */
+  --rgb-bg-muted: 235 241 248;       /* #EBF1F8 */
 
-  --rgb-ink-primary: 17 28 24;
-  --rgb-ink-secondary: 68 84 77;
-  --rgb-ink-muted: 91 106 98;
+  --rgb-ink-primary: 16 32 47;       /* #10202F */
+  --rgb-ink-secondary: 67 82 99;     /* #435263 */
+  --rgb-ink-muted: 96 112 128;       /* #607080 */
 
-  --rgb-border-subtle: 216 223 216;
-  --rgb-border-strong: 184 197 188;
+  --rgb-border-subtle: 217 226 236;  /* #D9E2EC */
+  --rgb-border-strong: 180 196 212;  /* #B4C4D4 */
 
-  --rgb-accent: 11 93 75;
-  --rgb-accent-hover: 8 71 57;
-  --rgb-accent-soft: 227 241 236;
+  /* Corporativo Alcaldía + GeoMedellín (contraste AA >= 4.5:1 con texto blanco) */
+  --rgb-accent: 0 72 132;            /* #004884 */
+  --rgb-accent-hover: 0 54 102;      /* #003666 */
+  --rgb-accent-soft: 230 239 253;    /* #E6EFFD */
+
+  /* Acentos secundarios oficiales de ecosistema Alcaldía / GeoMedellín / Mapas Medellín */
+  --rgb-brand-blue: 51 102 204;      /* #3366CC */
+  --rgb-brand-cyan: 0 167 184;       /* #00A7B8 */
+  --rgb-brand-sky: 0 174 239;        /* #00AEEF */
+  --rgb-brand-purple: 174 62 151;    /* #AE3E97 */
+  --rgb-brand-orange: 251 132 6;     /* #FB8406 */
 
   --rgb-status-synced: 21 110 70;
   --rgb-status-synced-bg: 230 244 236;
-  --rgb-status-pending: 154 91 0;
+  --rgb-status-pending: 184 92 0;    /* #B85C00 - armonizado con naranja Medellín AA */
   --rgb-status-pending-bg: 254 243 220;
-  --rgb-status-syncing: 24 87 138;
-  --rgb-status-syncing-bg: 230 240 250;
+  --rgb-status-syncing: 51 102 204;  /* #3366CC */
+  --rgb-status-syncing-bg: 230 239 253;
   --rgb-status-error: 180 35 24;
   --rgb-status-error-bg: 254 236 235;
-  --rgb-status-offline: 62 76 71;
-  --rgb-status-offline-bg: 229 233 230;
+  --rgb-status-offline: 67 82 99;
+  --rgb-status-offline-bg: 232 237 242;
+
+  /* Degradados corporativos Alcaldía / GeoMedellín */
+  --gradient-brand-bar: linear-gradient(135deg, #004884 0%, #3366CC 52%, #00A7B8 100%);
+  --gradient-brand-cta: linear-gradient(135deg, #004884 0%, #006EA3 60%, #008FA0 100%);
+  --gradient-brand-accent: linear-gradient(90deg, #3366CC 0%, #AE3E97 55%, #00AEEF 100%);
+  --gradient-hero-soft: linear-gradient(135deg, rgba(51, 102, 204, 0.08) 0%, rgba(174, 62, 151, 0.06) 55%, rgba(0, 174, 239, 0.10) 100%);
 
   /* Semantic CSS custom properties */
   --color-bg-canvas: rgb(var(--rgb-bg-canvas));
@@ -41,6 +55,12 @@
   --color-accent-hover: rgb(var(--rgb-accent-hover));
   --color-accent-soft: rgb(var(--rgb-accent-soft));
 
+  --color-brand-blue: rgb(var(--rgb-brand-blue));
+  --color-brand-cyan: rgb(var(--rgb-brand-cyan));
+  --color-brand-sky: rgb(var(--rgb-brand-sky));
+  --color-brand-purple: rgb(var(--rgb-brand-purple));
+  --color-brand-orange: rgb(var(--rgb-brand-orange));
+
   --color-status-synced: rgb(var(--rgb-status-synced));
   --color-status-synced-bg: rgb(var(--rgb-status-synced-bg));
   --color-status-pending: rgb(var(--rgb-status-pending));
@@ -52,11 +72,11 @@
   --color-status-offline: rgb(var(--rgb-status-offline));
   --color-status-offline-bg: rgb(var(--rgb-status-offline-bg));
 
-  --shadow-float: 0 2px 10px rgba(17, 28, 24, 0.12), 0 0 0 1px rgba(17, 28, 24, 0.08);
-  --shadow-sheet: 0 -4px 20px rgba(17, 28, 24, 0.14);
+  --shadow-float: 0 4px 16px rgba(0, 40, 85, 0.14), 0 0 0 1px rgba(16, 32, 47, 0.08);
+  --shadow-sheet: 0 -6px 24px rgba(0, 40, 85, 0.14);
 
-  --radius-control: 8px;
-  --radius-panel: 12px;
+  --radius-control: 10px;
+  --radius-panel: 16px;
   --radius-pill: 9999px;
   --ease-ui-out: cubic-bezier(0.23, 1, 0.32, 1);
 
