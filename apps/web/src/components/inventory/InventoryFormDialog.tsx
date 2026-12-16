@@ -83,6 +83,7 @@ export interface InventoryFormDialogProps {
   onRequestLogin?: () => void;
   externalModalOpen?: boolean;
   actorSurveyCapture?: boolean;
+  actorSurveyPreview?: boolean;
 }
 
 export interface InventoryEditablePhoto extends InventoryEditPhotoInput {
@@ -274,6 +275,7 @@ const BLOCK_SECTIONS = [
   { id: 'bloque-7', shortLabel: '7. Seguridad y sostenibilidad' },
   { id: 'bloque-8', shortLabel: '8. Priorización (Anexo C)' },
   { id: 'bloque-9', shortLabel: '9. Fotos y cierre' },
+  { id: 'bloque-10', shortLabel: '10. Encuesta del actor' },
 ] as const;
 
 type BlockSectionId = (typeof BLOCK_SECTIONS)[number]['id'];
@@ -829,6 +831,7 @@ export function InventoryFormDialog({
   onRequestLogin,
   externalModalOpen = false,
   actorSurveyCapture = import.meta.env.VITE_ACTOR_SURVEY_TEST === 'true',
+  actorSurveyPreview = import.meta.env.MODE === 'test' || import.meta.env.VITE_ACTOR_SURVEY_PREVIEW === 'true',
 }: InventoryFormDialogProps) {
   const author = useAppStore((state) => state.authSession?.user);
   const compact = useIsMobile();
@@ -880,6 +883,9 @@ export function InventoryFormDialog({
   }, [scoreDraft]);
 
   const isEditing = Boolean(initialRecord);
+  const sections = isEditing ? BLOCK_SECTIONS.slice(0, -1) : BLOCK_SECTIONS;
+  const trackSurvey = actorSurveyCapture && !isEditing;
+  const availableBlockCount = trackSurvey ? sections.length : BLOCK_SECTIONS.length - 1;
   const isFinalizedLocal =
     isEditing ||
     initialDraft?.sync_state === 'pending' ||
@@ -1503,6 +1509,7 @@ export function InventoryFormDialog({
     }
     if (result !== null) count++;
     if (photos.length >= 1 && photos.length <= 5) count++;
+    if (trackSurvey && actorSurvey) count++;
     return count;
   }, [
     values,
@@ -1513,6 +1520,8 @@ export function InventoryFormDialog({
     seguridadSost,
     result,
     photos.length,
+    trackSurvey,
+    actorSurvey,
   ]);
 
   useEffect(() => {
@@ -1532,9 +1541,9 @@ export function InventoryFormDialog({
     const anchor = area.getBoundingClientRect().top + 48;
     let current: BlockSectionId = 'bloque-1';
     if (scrollTop > 0 && scrollTop + clientHeight >= scrollHeight - 2) {
-      current = BLOCK_SECTIONS.at(-1)?.id ?? current;
+      current = sections.at(-1)?.id ?? current;
     } else {
-      for (const { id } of BLOCK_SECTIONS) {
+      for (const { id } of sections) {
         const section = sectionRefs.current[id];
         if (section && section.getBoundingClientRect().top <= anchor) current = id;
       }
@@ -1661,7 +1670,7 @@ export function InventoryFormDialog({
           <div className="shrink-0 border-b border-border-subtle bg-canvas px-4 py-2.5 md:px-6">
             <div className="flex items-center justify-between gap-2 text-xs text-ink-secondary">
               <span className="font-semibold text-ink-primary">
-                Avance de ficha: {completedBlocksCount} de {BLOCK_SECTIONS.length} bloques
+                Avance de ficha: {completedBlocksCount} de {availableBlockCount} bloques{!isEditing && !trackSurvey ? ' habilitados' : ''}
               </span>
               <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${syncStatusClasses}`}>
                 {syncStatusLabel}
@@ -1671,13 +1680,13 @@ export function InventoryFormDialog({
               role="progressbar"
               aria-label="Progreso de diligenciamiento de la ficha A+C"
               aria-valuemin={0}
-              aria-valuemax={BLOCK_SECTIONS.length}
+              aria-valuemax={availableBlockCount}
               aria-valuenow={completedBlocksCount}
               className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted"
             >
               <div
                 className="h-full rounded-full bg-accent transition-all duration-150"
-                style={{ width: `${(completedBlocksCount / BLOCK_SECTIONS.length) * 100}%` }}
+                style={{ width: `${(completedBlocksCount / availableBlockCount) * 100}%` }}
               />
             </div>
             <nav
@@ -1685,7 +1694,7 @@ export function InventoryFormDialog({
               aria-label="Secciones de la ficha A+C"
               className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5"
             >
-              {BLOCK_SECTIONS.map((sec) => {
+              {sections.map((sec) => {
                 const isActive = activeSection === sec.id;
                 return (
                   <button
@@ -3233,7 +3242,20 @@ export function InventoryFormDialog({
                 </div>
               </section>
 
-              {!isEditing && <ActorSurveyPreview capture={actorSurveyCapture} saved={initialDraft?.encuesta_actor} onCompleted={setActorSurvey} />}
+              {!isEditing && (
+                <div id="bloque-10" ref={(node) => { sectionRefs.current['bloque-10'] = node; }}>
+                  {actorSurveyCapture || actorSurveyPreview ? (
+                    <ActorSurveyPreview capture={actorSurveyCapture} saved={initialDraft?.encuesta_actor} onCompleted={setActorSurvey} />
+                  ) : (
+                    <section aria-labelledby="actor-survey-unavailable" className="py-4">
+                      <h2 id="actor-survey-unavailable" className="font-display text-lg font-semibold">Encuesta del actor del punto</h2>
+                      <p className="mt-1 text-sm text-ink-secondary">
+                        La encuesta todavía no está habilitada. Puedes guardar la ficha sin completarla.
+                      </p>
+                    </section>
+                  )}
+                </div>
+              )}
 
               {!isOnline && (
                 <p

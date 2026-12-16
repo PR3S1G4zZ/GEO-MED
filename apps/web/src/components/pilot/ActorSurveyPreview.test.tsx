@@ -111,7 +111,7 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     const document = screen.getByLabelText('Tipo de documento');
     expect(within(document).getByRole('option', { name: 'Cédula de ciudadanía' })).toHaveValue('CC');
     const procedencia = screen.getByLabelText('Número de documento');
-    expect(procedencia).toHaveAttribute('placeholder', 'Número ficticio');
+    expect(procedencia).not.toHaveAttribute('placeholder');
 
     expect(screen.getByLabelText(/Nombre completo/i)).toBeInTheDocument();
     expect(screen.queryByText(/representante de grupo/i)).not.toBeInTheDocument();

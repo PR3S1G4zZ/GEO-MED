@@ -432,7 +432,6 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                       aria-describedby={capture || errors.fictitiousId ? documentHelpId : undefined}
                       autoComplete="off"
                       maxLength={64}
-                      placeholder="Número ficticio"
                       value={fictitiousId}
                       onChange={(event) => {
                         setFictitiousId(event.target.value);

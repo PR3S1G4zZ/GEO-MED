@@ -199,8 +199,8 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     deliverGpsReading = mockGpsSuccess();
   });
 
-  it('mantiene diseño cívico sobrio sin gradientes ni SignaturePad, con barra de progreso y salto rápido a los nueve bloques', () => {
-    const { baseElement } = renderDialog();
+  it('mantiene diseño cívico sobrio sin gradientes ni SignaturePad, con barra de progreso y salto rápido a los diez bloques de captura', () => {
+    const { baseElement } = renderDialog({ actorSurveyCapture: true });
     const dialog = screen.getByRole('dialog');
 
     expect(dialog.innerHTML).not.toMatch(/bg-gradient-/);
@@ -213,7 +213,8 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(within(nav).getByRole('button', { name: /1\. Identificación/i })).toBeInTheDocument();
     expect(within(nav).getByRole('button', { name: /8\. Priorización/i })).toBeInTheDocument();
     expect(within(nav).getByRole('button', { name: /9\. Fotos/i })).toBeInTheDocument();
-    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '9');
+    expect(within(nav).getByRole('button', { name: '10. Encuesta del actor' })).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '10');
     expect(within(nav).queryByRole('button', { name: /Acuerdos/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Guardar ficha' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeInTheDocument();
@@ -922,4 +923,17 @@ it('ofrece la encuesta del actor al final de la ficha sin guardarla al revisar',
   await user.click(survey.getByRole('button', { name: 'Revisar respuesta simulada' }));
   expect(onSubmitRecord).not.toHaveBeenCalled();
   expect(onSaveDraft).not.toHaveBeenCalled();
+});
+
+it('muestra el paso 10 sin permitir datos personales cuando la encuesta no está habilitada', async () => {
+  const user = userEvent.setup();
+  renderDialog({ actorSurveyCapture: false, actorSurveyPreview: false });
+  const survey = screen.getByRole('region', { name: 'Encuesta del actor del punto' });
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '9');
+  const step = screen.getByRole('button', { name: '10. Encuesta del actor' });
+  await user.click(step);
+  expect(step).toHaveAttribute('aria-current', 'step');
+  expect(within(survey).getByText(/todavía no está habilitada/i)).toBeVisible();
+  expect(within(survey).queryByLabelText(/Número de documento/i)).not.toBeInTheDocument();
+  expect(within(survey).queryByTestId('signature-canvas')).not.toBeInTheDocument();
 });

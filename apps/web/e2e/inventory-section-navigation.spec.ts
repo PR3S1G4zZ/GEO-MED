@@ -10,8 +10,8 @@ test('en tablet mantiene el avance visible al tocar Ubicación y sigue el despla
   const progress = dialog.getByRole('progressbar');
   const location = nav.getByRole('button', { name: '2. Ubicación', exact: true });
   const priority = nav.getByRole('button', { name: /8\. Priorización/ });
-  const closing = nav.getByRole('button', { name: '9. Fotos y cierre', exact: true });
-  await expect(nav.getByRole('button')).toHaveCount(9);
+  const survey = nav.getByRole('button', { name: '10. Encuesta del actor', exact: true });
+  await expect(nav.getByRole('button')).toHaveCount(10);
 
   const original = await progress.boundingBox();
   await location.tap();
@@ -22,14 +22,19 @@ test('en tablet mantiene el avance visible al tocar Ubicación y sigue el despla
 
   await priority.tap();
   await expect(priority).toHaveAttribute('aria-current', 'step');
-  const heading = dialog.getByRole('heading', { name: /^9\. Fotos y cierre/ });
+  const heading = dialog.getByRole('heading', { name: 'Encuesta del actor del punto' });
   // Wheel over the scrollable form body, not the section navigation.
   const section = dialog.getByRole('region', { name: /8\. Matriz de criterios de selección y priorización de experiencias/ });
   const bounds = (await section.boundingBox())!;
   await page.mouse.move(bounds.x + 40, Math.min(bounds.y + 100, 650));
   await page.mouse.wheel(0, 5000);
   await expect(heading).toBeInViewport();
-  await expect(closing).toHaveAttribute('aria-current', 'step');
+  await expect(survey).toHaveAttribute('aria-current', 'step');
   await expect(progress).toBeInViewport({ ratio: 1 });
   expect(await progress.boundingBox()).toEqual(original);
+
+  await location.tap();
+  await survey.tap();
+  await expect(survey).toHaveAttribute('aria-current', 'step');
+  await expect(heading).toBeInViewport();
 });
