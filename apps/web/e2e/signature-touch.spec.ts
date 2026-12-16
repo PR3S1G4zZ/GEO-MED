@@ -11,6 +11,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 
       await page.getByRole('button', { name: 'Registrar punto', exact: true }).first().click();
       await page.getByText('Probar encuesta', { exact: true }).click();
       const pad = page.getByTestId('signature-canvas');
+      await expect(pad).toHaveCount(0);
+      await page.getByRole('checkbox', { name: /tratamiento de datos de prueba/i }).check();
       await pad.scrollIntoViewIfNeeded();
       const box = (await pad.boundingBox())!;
       const client = await context.newCDPSession(page);

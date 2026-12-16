@@ -246,6 +246,8 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
     expect(await screen.findByText('Sin ruta asignada')).toBeInTheDocument();
     expect(screen.getByText('v1.0-piloto')).toBeInTheDocument();
     expect(screen.getByText(/Aceptado:\s*Sí/i)).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /Firma de María Pérez/i })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Ver firma histórica' }));
     const sigImg = screen.getByRole('img', { name: /Firma de María Pérez/i });
     expect(sigImg).toHaveAttribute('src', '/api/v1/files/private/firma-1002?exp=123&sig=abc');
   });

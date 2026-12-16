@@ -18,7 +18,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { TerritoryFilters } from '../explorer/TerritoryFilters';
 import { CartographicMap } from '../map/CartographicMap';
-import { AdminDetailDrawer } from './AdminDetailDrawer';
+import { AdminDetailDrawer, classificationLabel, sortEvaluationsNewestFirst } from './AdminDetailDrawer';
 import {
   INVENTORY_SECTOR_CODES,
   INVENTORY_SECTOR_LABELS,
@@ -54,6 +54,21 @@ function resolveRowSector(row: AdminEstablishmentRow): string {
 
 function resolveRowAuthor(row: AdminEstablishmentRow): string {
   return row.creado_por_nombre?.trim() || NO_CAPTURADO;
+}
+
+function PrioritizationSummary({ row }: { row: AdminEstablishmentRow }) {
+  const evaluation = sortEvaluationsNewestFirst(row.priorizaciones ?? [])[0];
+  const hasScore = evaluation && Number.isFinite(evaluation.puntaje_total);
+  return (
+    <div className="mt-1 text-xs text-ink-secondary">
+      <span className="mr-1.5">Anexo C:</span>
+      {hasScore ? (
+        <span className="font-semibold tabular-nums text-accent">
+          {evaluation.puntaje_total.toLocaleString('es-CO', { maximumFractionDigits: 4 })} / 100 · {classificationLabel(evaluation.clasificacion)}
+        </span>
+      ) : <span>Sin evaluación</span>}
+    </div>
+  );
 }
 
 function formatCaptureDate(value: string | null | undefined): string {
@@ -401,6 +416,7 @@ export function AdminDashboard() {
                         </span>
                       </div>
                       <h3 className="font-display text-sm font-semibold text-ink-primary">{row.nombre}</h3>
+                      <PrioritizationSummary row={row} />
                       <p className="text-xs text-ink-secondary">
                         Responsable: {resolveRowResponsible(row)} · Autoría: {resolveRowAuthor(row)}
                       </p>
@@ -457,6 +473,7 @@ export function AdminDashboard() {
                           </td>
                           <td className="px-3 py-3 font-semibold text-ink-primary lg:px-4">
                             {row.nombre}
+                            <PrioritizationSummary row={row} />
                           </td>
                           <td className="px-3 py-3 text-ink-secondary lg:px-4">
                             {resolveRowResponsible(row)}

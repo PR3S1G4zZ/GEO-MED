@@ -189,7 +189,9 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     expect(dataAuthCheckbox).not.toBeChecked();
     expect(imageAuthCheckbox).not.toBeChecked();
 
-    expect(screen.getByRole('button', { name: 'Borrar firma' })).toBeInTheDocument();
+    expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
+    expect(screen.getByText(/Firma bloqueada/i)).toBeVisible();
+    expect(screen.getByText(/Plantilla de ejemplo · No vigente/i)).toBeVisible();
 
     // Clicking review while empty must show inline validation errors (button is NOT disabled)
     const reviewButton = screen.getByRole('button', { name: 'Revisar respuesta simulada' });
@@ -201,7 +203,7 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     expect(screen.getByText(/Selecciona la valoración global/i)).toBeVisible();
     expect(screen.getByText(/Selecciona la probabilidad de recomendar/i)).toBeVisible();
     expect(screen.getByText(/Marca la autorización de datos de prueba/i)).toBeVisible();
-    expect(screen.getByText(/Dibuja una firma ficticia de prueba/i)).toBeVisible();
+    expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
     for (const dim of EXPECTED_DIMENSIONS) {
       const group = screen.getByRole('radiogroup', { name: new RegExp(dim.name, 'i') }).closest('fieldset');
       expect(group).not.toBeNull();
@@ -286,13 +288,28 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     expect(imageAuthCheckbox).not.toBeChecked();
     expect(screen.getByLabelText('Tipo de documento')).toHaveValue('');
     expect(screen.getByTestId('pilot-average')).toHaveTextContent('—');
-    expect(screen.getByText('Dibuja tu firma aquí')).toBeVisible();
+    expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
     expect(screen.queryByRole('status', { name: 'Resultado simulado' })).not.toBeInTheDocument();
 
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(localSetSpy).not.toHaveBeenCalled();
     expect(idbOpenSpy).not.toHaveBeenCalled();
     expect(window.localStorage.length).toBe(0);
+  });
+
+  it('desbloquea la firma al aceptar datos y borra el trazo al retirar la autorización', async () => {
+    const user = userEvent.setup();
+    renderSurvey({ capture: true });
+    const auth = screen.getByRole('checkbox', { name: /tratamiento de datos de prueba/i });
+    expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
+    await user.click(auth);
+    drawOnCanvas(screen.getByTestId('signature-canvas'));
+    expect(screen.getByText('Trazo capturado')).toBeVisible();
+    await user.click(auth);
+    expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
+    await user.click(auth);
+    expect(screen.getByTestId('signature-canvas')).toBeVisible();
+    expect(screen.queryByText('Trazo capturado')).not.toBeInTheDocument();
   });
 
   it('conserva compatibilidad total en SignaturePad sin props opcionales', () => {

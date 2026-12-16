@@ -172,6 +172,19 @@ function ScaleRadioGroup({
   );
 }
 
+export function ActorSurveyConsentExample() {
+  return (
+    <details className="my-2 rounded-lg border border-border-subtle px-3 py-2 text-xs text-ink-secondary">
+      <summary className="cursor-pointer py-1 font-semibold text-ink-primary">Plantilla de ejemplo · No vigente</summary>
+      <p className="mt-2">Este modelo no autoriza el uso de datos ni imágenes y no se puede firmar.</p>
+      <p className="mt-2">
+        [Entidad responsable] solicita autorización para [finalidad del tratamiento]. Consulta tus derechos en
+        [canal institucional]. Para el uso de imagen se debe indicar por separado [qué imagen, propósito y medios].
+      </p>
+    </details>
+  );
+}
+
 interface ActorSurveyPreviewProps {
   capture?: boolean;
   saved?: InventoryActorSurvey | null;
@@ -305,7 +318,7 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
     if (!dataAuthAccepted) {
       nextErrors.dataAuth = 'Marca la autorización de datos de prueba para continuar.';
     }
-    if (!signatureUrl) {
+    if (dataAuthAccepted && !signatureUrl) {
       nextErrors.signature = 'Dibuja una firma ficticia de prueba antes de revisar la respuesta simulada.';
     }
 
@@ -647,6 +660,7 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
               </div>
 
               <div className="space-y-4">
+                <ActorSurveyConsentExample />
                 <div>
                   <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-border-subtle bg-canvas/60 p-3">
                     <input
@@ -709,7 +723,7 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                   <span className="mb-1.5 block text-sm font-semibold text-ink-primary">
                     Firma ficticia de demostración *
                   </span>
-                  <SignaturePad
+                  {dataAuthAccepted ? <SignaturePad
                     ariaLabel="Área de firma simulada de demostración"
                     clearLabel="Borrar firma"
                     helperText={capture ? 'Dibuja una firma ficticia. Se guarda con la ficha de prueba.' : 'Firma simulada en memoria. No se guarda ni se envía.'}
@@ -722,7 +736,11 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                         clearFieldError('signature');
                       }
                     }}
-                  />
+                  /> : (
+                    <p className="rounded-lg bg-muted p-3 text-xs text-ink-secondary">
+                      Firma bloqueada. La casilla de tratamiento de datos habilita el recuadro.
+                    </p>
+                  )}
                 </div>
               </div>
             </section>
