@@ -36,7 +36,6 @@ import {
 } from './components/form/CharacterizationFormDialog';
 import { SyncQueueDrawer } from './components/sync/SyncQueueDrawer';
 import { AuthLoginDialog } from './components/auth/AuthLoginDialog';
-import { PilotDemo } from './components/pilot/PilotDemo';
 import type { InventoryCaptureDraft, InventoryCaptureSubmission, InventoryExplorerRecord } from './types/inventory';
 import type { PublicEstablishment } from './types/establishment';
 
@@ -80,7 +79,6 @@ export function App() {
   const viewMode = useAppStore((s) => s.viewMode);
 
   const [isSyncing, setIsSyncing] = useState(false);
-  const [pilotDemoOpen, setPilotDemoOpen] = useState(false);
   const [inventoryWorkspaceOpen, setInventoryWorkspaceOpen] = useState(false);
   const [selectedInventoryId, setSelectedInventoryId] = useState<string | null>(null);
   const [filteredInventoryRecords, setFilteredInventoryRecords] = useState<InventoryViewerItem[] | null>(null);
@@ -559,10 +557,6 @@ export function App() {
     [inventoryMapRecords, establishmentIdsOnMap]
   );
 
-  if (pilotDemoOpen) {
-    return <PilotDemo onClose={() => setPilotDemoOpen(false)} />;
-  }
-
   if (viewMode === 'admin') {
     return (
       <>
@@ -653,13 +647,6 @@ export function App() {
             className="pointer-events-auto inline-flex min-h-10 items-center rounded-full border border-brand-purple/40 bg-surface/95 px-3.5 text-xs font-semibold text-ink-primary shadow-float backdrop-blur-sm transition hover:border-brand-purple hover:bg-accent-soft hover:text-accent sm:text-sm"
           >
             Inventario ({inventoryInTerritory.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setPilotDemoOpen(true)}
-            className="pointer-events-auto inline-flex min-h-10 items-center rounded-full border border-brand-cyan/50 bg-surface/95 px-3.5 text-xs font-semibold text-ink-primary shadow-float backdrop-blur-sm transition hover:border-brand-blue hover:bg-accent-soft hover:text-accent sm:text-sm"
-          >
-            Demo piloto
           </button>
         </div>
       )}

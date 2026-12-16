@@ -7,7 +7,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 
     test('acepta el trazo con el dedo y permite borrarlo', async ({ page, context, browserName }) => {
       test.skip(browserName !== 'chromium', 'El gesto táctil se envía por CDP.');
       await page.goto('/');
-      await page.getByRole('button', { name: 'Demo piloto' }).click();
+      await expect(page.getByRole('button', { name: 'Demo piloto', exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Registrar punto', exact: true }).first().click();
+      await page.getByText('Probar encuesta', { exact: true }).click();
       const pad = page.getByTestId('signature-canvas');
       await pad.scrollIntoViewIfNeeded();
       const box = (await pad.boundingBox())!;

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { PilotDemo } from './PilotDemo';
+import { ActorSurveyPreview } from './ActorSurveyPreview';
 import { SignaturePad } from '../form/SignaturePad';
 
 const EXPECTED_DIMENSIONS = [
@@ -45,7 +45,15 @@ function drawOnCanvas(canvas: HTMLElement) {
   fireEvent.pointerUp(canvas, { clientX: 90, clientY: 80, pointerId: 1, pointerType: 'touch' });
 }
 
-describe('PilotDemo (Anexo B · Demo)', () => {
+function renderSurvey() {
+  const result = render(<ActorSurveyPreview />);
+  const details = result.container.querySelector('details')!;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+  return result;
+}
+
+describe('ActorSurveyPreview (Anexo B · Demo)', () => {
   beforeEach(() => {
     cleanup();
     vi.restoreAllMocks();
@@ -69,27 +77,18 @@ describe('PilotDemo (Anexo B · Demo)', () => {
   });
 
   it('muestra un aviso único de demo y evita gradientes decorativos', () => {
-    const { container } = render(<PilotDemo onClose={() => {}} />);
+    const { container } = renderSurvey();
 
     expect(screen.getByText('Usa solo datos y firmas ficticios. Nada se guarda ni se envía.')).toBeVisible();
-    expect(screen.getAllByText(/no cada punto del inventario/i)[0]).toBeVisible();
+    expect(screen.getByText(/persona que atendió al recolector/i)).toBeVisible();
     expect(screen.queryByText(/Ingresa únicamente datos ficticios/i)).not.toBeInTheDocument();
     expect(container.innerHTML).not.toMatch(/bg-gradient-/);
   });
 
   it('ofrece los campos de contexto oficiales del piloto sin forzar representante vs participante', () => {
-    render(<PilotDemo onClose={() => {}} />);
+    renderSurvey();
 
-    const routeSelect = screen.getByLabelText('Recorrido piloto', { exact: true }) as HTMLSelectElement;
-    const routeOptions = Array.from(routeSelect.options)
-      .filter((opt) => opt.value !== '')
-      .map((opt) => opt.textContent?.trim());
-    expect(routeOptions).toEqual([
-      'Ruta Deporte',
-      'Santa Elena · Cultura',
-      'Santa Elena · Social',
-      'Santa Elena · Deporte',
-    ]);
+    expect(screen.queryByLabelText('Recorrido piloto')).not.toBeInTheDocument();
 
     const actorSelect = screen.getByLabelText(/Tipo de actor/i) as HTMLSelectElement;
     const actorOptions = Array.from(actorSelect.options)
@@ -99,20 +98,25 @@ describe('PilotDemo (Anexo B · Demo)', () => {
       'Operador',
       'Prestador',
       'Institución',
+      'Administrador de escenario deportivo',
+      'Asociación',
+      'Familia silletera',
+      'Organización social',
+      'Guía',
       'Medio',
       'Comunidad',
       'Otro',
     ]);
 
-    const procedencia = screen.getByLabelText(/Procedencia ficticia/i);
-    expect(procedencia).toHaveAttribute('placeholder', 'Ej. Comuna 11 / Visitante ficticio');
+    const procedencia = screen.getByLabelText(/Identificación ficticia/i);
+    expect(procedencia).toHaveAttribute('placeholder', 'Ej. QA-001');
 
-    expect(screen.getByLabelText(/Nombre o alias ficticio/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Nombre ficticio/i)).toBeInTheDocument();
     expect(screen.queryByText(/representante de grupo/i)).not.toBeInTheDocument();
   });
 
   it('muestra las ocho dimensiones reales del Anexo B y las tres preguntas abiertas', () => {
-    render(<PilotDemo onClose={() => {}} />);
+    renderSurvey();
 
     for (const dim of EXPECTED_DIMENSIONS) {
       expect(screen.getByRole('heading', { name: dim.name })).toBeVisible();
@@ -127,7 +131,7 @@ describe('PilotDemo (Anexo B · Demo)', () => {
 
   it('mantiene separado el promedio de las ocho dimensiones frente a valoración global y recomendación', async () => {
     const user = userEvent.setup();
-    render(<PilotDemo onClose={() => {}} />);
+    renderSurvey();
 
     for (const dim of EXPECTED_DIMENSIONS) {
       await user.click(screen.getByRole('radio', { name: `${dim.name}: 3 de 5` }));
@@ -158,7 +162,7 @@ describe('PilotDemo (Anexo B · Demo)', () => {
 
   it('exige casilla de datos demo, firma interactiva, contexto, 8 dimensiones, valoración global y recomendación con errores inline', async () => {
     const user = userEvent.setup();
-    render(<PilotDemo onClose={() => {}} />);
+    renderSurvey();
 
     const dataAuthCheckbox = screen.getByRole('checkbox', {
       name: /Autorización de tratamiento de datos de prueba \(demo\)/i,
@@ -175,9 +179,9 @@ describe('PilotDemo (Anexo B · Demo)', () => {
     const reviewButton = screen.getByRole('button', { name: 'Revisar respuesta simulada' });
     await user.click(reviewButton);
 
-    expect(screen.getByText(/Selecciona un recorrido piloto/i)).toBeVisible();
     expect(screen.getByText(/Selecciona un tipo de actor/i)).toBeVisible();
-    expect(screen.getByText(/Ingresa una procedencia ficticia/i)).toBeVisible();
+    expect(screen.getByText(/Ingresa una identificación ficticia/i)).toBeVisible();
+    expect(screen.getByText(/Ingresa un nombre ficticio/i)).toBeVisible();
     expect(screen.getByText(/Selecciona la valoración global/i)).toBeVisible();
     expect(screen.getByText(/Selecciona la probabilidad de recomendar/i)).toBeVisible();
     expect(screen.getByText(/Marca la autorización de datos de prueba/i)).toBeVisible();
@@ -188,10 +192,10 @@ describe('PilotDemo (Anexo B · Demo)', () => {
       expect(within(group!).getByRole('alert')).toBeVisible();
     }
 
-    // Fill required fields (leaving optional alias and optional image checkbox empty!)
-    await user.selectOptions(screen.getByLabelText('Recorrido piloto', { exact: true }), 'Santa Elena · Deporte');
+    // Fill required fields (leaving optional image checkbox unchecked)
     await user.selectOptions(screen.getByLabelText(/Tipo de actor/i), 'Operador');
-    await user.type(screen.getByLabelText(/Procedencia ficticia/i), 'Comuna 11 ficticia');
+    await user.type(screen.getByLabelText(/Identificación ficticia/i), 'QA-001');
+    await user.type(screen.getByLabelText(/Nombre ficticio/i), 'Nombre QA');
 
     for (const dim of EXPECTED_DIMENSIONS) {
       await user.click(screen.getByRole('radio', { name: `${dim.name}: 3 de 5` }));
@@ -225,12 +229,11 @@ describe('PilotDemo (Anexo B · Demo)', () => {
     const localSetSpy = vi.spyOn(Storage.prototype, 'setItem');
     const idbOpenSpy = vi.spyOn(window.indexedDB, 'open');
 
-    render(<PilotDemo onClose={() => {}} />);
+    renderSurvey();
 
-    await user.selectOptions(screen.getByLabelText('Recorrido piloto', { exact: true }), 'Ruta Deporte');
     await user.selectOptions(screen.getByLabelText(/Tipo de actor/i), 'Comunidad');
-    await user.type(screen.getByLabelText(/Procedencia ficticia/i), 'Comuna 14 ficticia');
-    await user.type(screen.getByLabelText(/Nombre o alias ficticio/i), 'Alias Demo');
+    await user.type(screen.getByLabelText(/Identificación ficticia/i), 'QA-002');
+    await user.type(screen.getByLabelText(/Nombre ficticio/i), 'Alias Demo');
     for (const dim of EXPECTED_DIMENSIONS) {
       await user.click(screen.getByRole('radio', { name: `${dim.name}: 5 de 5` }));
     }
@@ -255,10 +258,9 @@ describe('PilotDemo (Anexo B · Demo)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Restablecer demo' }));
 
-    expect(screen.getByLabelText('Recorrido piloto', { exact: true })).toHaveValue('');
     expect(screen.getByLabelText(/Tipo de actor/i)).toHaveValue('');
-    expect(screen.getByLabelText(/Procedencia ficticia/i)).toHaveValue('');
-    expect(screen.getByLabelText(/Nombre o alias ficticio/i)).toHaveValue('');
+    expect(screen.getByLabelText(/Identificación ficticia/i)).toHaveValue('');
+    expect(screen.getByLabelText(/Nombre ficticio/i)).toHaveValue('');
     expect(screen.getByLabelText('¿Qué fue lo mejor del recorrido?')).toHaveValue('');
     expect(screen.getByLabelText('¿Qué mejoraría?')).toHaveValue('');
     expect(screen.getByLabelText('Sugerencias')).toHaveValue('');
@@ -288,7 +290,7 @@ describe('PilotDemo (Anexo B · Demo)', () => {
 
   it('permite operar escalas y casillas independientes por teclado', async () => {
     const user = userEvent.setup();
-    render(<PilotDemo onClose={() => {}} />);
+    renderSurvey();
 
     const firstRadio = screen.getByRole('radio', { name: 'Organización: 1 de 5' });
     firstRadio.focus();

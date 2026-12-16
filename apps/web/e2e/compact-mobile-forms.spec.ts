@@ -35,7 +35,9 @@ test('ficha móvil: el pie ocupa una fila y las observaciones se abren a demanda
 
 test('encuesta móvil: un aviso y ocho dimensiones sin repetir Bajo y Alto', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Demo piloto', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Demo piloto', exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Registrar punto', exact: true }).first().click();
+      await page.getByText('Probar encuesta', { exact: true }).click();
   await expect(page.getByText('Usa solo datos y firmas ficticios. Nada se guarda ni se envía.', { exact: true })).toBeVisible();
   await expect(page.getByText(/Ingresa únicamente datos ficticios/)).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('encuesta-movil.png'), animations: 'disabled' });

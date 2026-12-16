@@ -1,18 +1,16 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, CheckCircle2, RotateCcw, ShieldAlert, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, RotateCcw, ShieldAlert, TriangleAlert } from 'lucide-react';
 import { SignaturePad } from '../form/SignaturePad';
-
-const PILOT_ROUTES = [
-  'Ruta Deporte',
-  'Santa Elena · Cultura',
-  'Santa Elena · Social',
-  'Santa Elena · Deporte',
-] as const;
 
 const ACTOR_TYPES = [
   'Operador',
   'Prestador',
   'Institución',
+  'Administrador de escenario deportivo',
+  'Asociación',
+  'Familia silletera',
+  'Organización social',
+  'Guía',
   'Medio',
   'Comunidad',
   'Otro',
@@ -76,9 +74,9 @@ function createEmptyScores(): DimensionScores {
 }
 
 interface ValidationErrors {
-  pilotRoute?: string;
   actorType?: string;
-  fictitiousOrigin?: string;
+  fictitiousId?: string;
+  fictitiousName?: string;
   dimensions: Record<string, string>;
   globalValuation?: string;
   recommendation?: string;
@@ -92,9 +90,9 @@ const EMPTY_ERRORS: ValidationErrors = {
 
 function hasValidationErrors(validationErrors: ValidationErrors): boolean {
   return Boolean(
-    validationErrors.pilotRoute ||
+    validationErrors.fictitiousName ||
       validationErrors.actorType ||
-      validationErrors.fictitiousOrigin ||
+      validationErrors.fictitiousId ||
       Object.keys(validationErrors.dimensions).length > 0 ||
       validationErrors.globalValuation ||
       validationErrors.recommendation ||
@@ -171,15 +169,26 @@ function ScaleRadioGroup({
   );
 }
 
-interface PilotDemoProps {
-  onClose: () => void;
+export function ActorSurveyPreview() {
+  const [started, setStarted] = useState(false);
+  return (
+    <section aria-labelledby="actor-survey-title" className="my-4 border-t border-border-subtle pt-4">
+      <h2 id="actor-survey-title" className="font-display text-lg font-semibold">Encuesta del actor del punto</h2>
+      <p className="mt-1 text-sm text-ink-secondary">
+        Para la persona que atendió al recolector y explicó los datos del punto.
+      </p>
+      <details className="mt-3" onToggle={(event) => { if (event.currentTarget.open) setStarted(true); }}>
+        <summary className="min-h-11 cursor-pointer rounded-lg py-2 text-sm font-semibold text-accent">Probar encuesta</summary>
+        {started && <ActorSurvey />}
+      </details>
+    </section>
+  );
 }
 
-export function PilotDemo({ onClose }: PilotDemoProps) {
-  const [pilotRoute, setPilotRoute] = useState('');
+function ActorSurvey() {
   const [actorType, setActorType] = useState('');
-  const [fictitiousOrigin, setFictitiousOrigin] = useState('');
-  const [fictitiousAlias, setFictitiousAlias] = useState('');
+  const [fictitiousId, setFictitiousId] = useState('');
+  const [fictitiousName, setFictitiousName] = useState('');
   const [scores, setScores] = useState<DimensionScores>(createEmptyScores);
   const [globalValuation, setGlobalValuation] = useState<number | null>(null);
   const [recommendation, setRecommendation] = useState<number | null>(null);
@@ -224,10 +233,9 @@ export function PilotDemo({ onClose }: PilotDemoProps) {
   };
 
   const resetDemo = () => {
-    setPilotRoute('');
     setActorType('');
-    setFictitiousOrigin('');
-    setFictitiousAlias('');
+    setFictitiousId('');
+    setFictitiousName('');
     setScores(createEmptyScores());
     setGlobalValuation(null);
     setRecommendation(null);
@@ -246,14 +254,14 @@ export function PilotDemo({ onClose }: PilotDemoProps) {
   const handleReview = () => {
     const nextErrors: ValidationErrors = { dimensions: {} };
 
-    if (!pilotRoute) {
-      nextErrors.pilotRoute = 'Selecciona un recorrido piloto.';
-    }
     if (!actorType) {
       nextErrors.actorType = 'Selecciona un tipo de actor.';
     }
-    if (!fictitiousOrigin.trim()) {
-      nextErrors.fictitiousOrigin = 'Ingresa una procedencia ficticia para revisar la respuesta.';
+    if (!fictitiousId.trim()) {
+      nextErrors.fictitiousId = 'Ingresa una identificación ficticia.';
+    }
+    if (!fictitiousName.trim()) {
+      nextErrors.fictitiousName = 'Ingresa un nombre ficticio.';
     }
     for (const dim of DIMENSIONS) {
       if (scores[dim.id] === null) {
@@ -285,37 +293,20 @@ export function PilotDemo({ onClose }: PilotDemoProps) {
   };
 
   return (
-    <div className="min-h-[100dvh] overflow-y-auto bg-canvas text-ink-primary">
-      <header className="sticky top-0 z-20 border-b border-border-subtle bg-surface/95 shadow-sm backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="min-w-0">
-            <p className="font-display text-sm font-bold tracking-tight sm:text-base">GEO-MED</p>
-            <p className="truncate text-xs text-ink-secondary">Encuesta piloto · Anexo B</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft hover:text-accent sm:px-4 sm:text-sm"
-          >
-            <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-            Volver al mapa
-          </button>
-        </div>
-      </header>
-
-      <main aria-label="Formulario demostrativo del Anexo B" className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-6 sm:py-8">
-        <section aria-labelledby="pilot-demo-title" className="space-y-2.5">
-          <h1 id="pilot-demo-title" className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
-            Evaluación del recorrido piloto
-          </h1>
-          <p className="text-sm text-ink-secondary">Evalúa el recorrido completo, no cada punto del inventario.</p>
-          <p className="flex items-start gap-2 rounded-lg border border-status-pending/30 bg-status-pending-bg px-3 py-2.5 text-xs leading-relaxed text-ink-primary">
-            <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-status-pending" />
-            <span>Usa solo datos y firmas ficticios. Nada se guarda ni se envía.</span>
-          </p>
-        </section>
-
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
+    <div
+      className="mt-2 space-y-4"
+      onKeyDown={(event) => {
+        // Preview text fields must not implicitly submit the parent inventory form.
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement && event.target.type === 'text') {
+          event.preventDefault();
+        }
+      }}
+    >
+      <p className="flex items-start gap-2 rounded-lg border border-status-pending/30 bg-status-pending-bg px-3 py-2.5 text-xs leading-relaxed">
+        <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-status-pending" />
+        <span>Usa solo datos y firmas ficticios. Nada se guarda ni se envía.</span>
+      </p>
+      <div className="space-y-5">
           <div className="min-w-0 space-y-5">
             <section
               aria-labelledby="pilot-context-heading"
@@ -323,44 +314,13 @@ export function PilotDemo({ onClose }: PilotDemoProps) {
             >
               <div className="mb-4">
                 <h2 id="pilot-context-heading" className="font-display text-lg font-semibold">
-                  Contexto de la demostración
+                  Persona que respondió
                 </h2>
                 <p className="mt-1 text-sm text-ink-secondary">
-                  Identificación sintética del recorrido y perfil del actor evaluador.
+                  Datos ficticios para probar la encuesta en esta ficha.
                 </p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="min-w-0">
-                  <label className="block">
-                    <span className="mb-1.5 block text-sm font-semibold">Recorrido piloto *</span>
-                    <select
-                      aria-label="Recorrido piloto"
-                      aria-invalid={Boolean(errors.pilotRoute)}
-                      value={pilotRoute}
-                      onChange={(event) => {
-                        setPilotRoute(event.target.value);
-                        setReviewRequested(false);
-                        clearFieldError('pilotRoute');
-                      }}
-                      className={`min-h-11 w-full rounded-xl border bg-surface px-3 text-base focus:border-brand-blue ${
-                        errors.pilotRoute ? 'border-status-error' : 'border-border-strong'
-                      }`}
-                    >
-                      <option value="">Selecciona un recorrido</option>
-                      {PILOT_ROUTES.map((route) => (
-                        <option key={route} value={route}>
-                          {route}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {errors.pilotRoute && (
-                    <p role="alert" className="mt-1 text-xs font-semibold text-status-error">
-                      {errors.pilotRoute}
-                    </p>
-                  )}
-                </div>
-
                 <div className="min-w-0">
                   <label className="block">
                     <span className="mb-1.5 block text-sm font-semibold">Tipo de actor *</span>
@@ -394,57 +354,56 @@ export function PilotDemo({ onClose }: PilotDemoProps) {
 
                 <div className="min-w-0">
                   <label className="block">
-                    <span className="mb-1.5 block text-sm font-semibold">Procedencia ficticia *</span>
+                    <span className="mb-1.5 block text-sm font-semibold">Identificación ficticia *</span>
                     <input
                       type="text"
-                      aria-label="Procedencia ficticia"
-                      aria-invalid={Boolean(errors.fictitiousOrigin)}
+                      aria-label="Identificación ficticia"
+                      aria-invalid={Boolean(errors.fictitiousId)}
                       autoComplete="off"
                       maxLength={120}
-                      placeholder="Ej. Comuna 11 / Visitante ficticio"
-                      value={fictitiousOrigin}
+                      placeholder="Ej. QA-001"
+                      value={fictitiousId}
                       onChange={(event) => {
-                        setFictitiousOrigin(event.target.value);
+                        setFictitiousId(event.target.value);
                         setReviewRequested(false);
                         if (event.target.value.trim()) {
-                          clearFieldError('fictitiousOrigin');
+                          clearFieldError('fictitiousId');
                         }
                       }}
                       className={`min-h-11 w-full rounded-xl border bg-surface px-3 text-base placeholder:text-ink-muted focus:border-brand-blue ${
-                        errors.fictitiousOrigin ? 'border-status-error' : 'border-border-strong'
+                        errors.fictitiousId ? 'border-status-error' : 'border-border-strong'
                       }`}
                     />
                   </label>
-                  <span className="mt-1 block text-xs text-ink-muted">
-                    Usa un lugar o perfil inventado; no ingreses direcciones ni datos reales.
-                  </span>
-                  {errors.fictitiousOrigin && (
+                  {errors.fictitiousId && (
                     <p role="alert" className="mt-1 text-xs font-semibold text-status-error">
-                      {errors.fictitiousOrigin}
+                      {errors.fictitiousId}
                     </p>
                   )}
                 </div>
 
                 <div className="min-w-0">
                   <label className="block">
-                    <span className="mb-1.5 block text-sm font-semibold">Nombre o alias ficticio (opcional)</span>
+                    <span className="mb-1.5 block text-sm font-semibold">Nombre ficticio *</span>
                     <input
                       type="text"
-                      aria-label="Nombre o alias ficticio"
+                      aria-label="Nombre ficticio"
+                      aria-invalid={Boolean(errors.fictitiousName)}
                       autoComplete="off"
                       maxLength={80}
                       placeholder="Ej. Participante ficticio A"
-                      value={fictitiousAlias}
+                      value={fictitiousName}
                       onChange={(event) => {
-                        setFictitiousAlias(event.target.value);
+                        setFictitiousName(event.target.value);
+                        if (event.target.value.trim()) clearFieldError('fictitiousName');
                         setReviewRequested(false);
                       }}
                       className="min-h-11 w-full rounded-xl border border-border-strong bg-surface px-3 text-base placeholder:text-ink-muted focus:border-brand-blue"
                     />
                   </label>
-                  <span className="mt-1 block text-xs text-ink-muted">
-                    Opcional; solo alias inventado para la demostración.
-                  </span>
+                  {errors.fictitiousName && (
+                    <p role="alert" className="mt-1 text-xs font-semibold text-status-error">{errors.fictitiousName}</p>
+                  )}
                 </div>
               </div>
             </section>
@@ -738,9 +697,7 @@ export function PilotDemo({ onClose }: PilotDemoProps) {
                       Valoración global: {globalValuation} / 5 · Recomendación: {recommendation} / 5
                     </p>
                     <p className="text-xs text-ink-secondary">
-                      Contexto: {pilotRoute} · {actorType} · {fictitiousOrigin.trim()}
-                      {fictitiousAlias.trim() ? ` · Alias: ${fictitiousAlias.trim()}` : ''} · Autorización imagen
-                      simulada: {imageAuthAccepted ? 'marcada' : 'no marcada'}.
+                      Tipo de actor: {actorType} · Autorización de imagen simulada: {imageAuthAccepted ? 'marcada' : 'no marcada'}.
                     </p>
                     <p className="text-xs font-semibold text-ink-secondary">
                       Resultado simulado en memoria. No se guardó ni se envió.
@@ -751,7 +708,7 @@ export function PilotDemo({ onClose }: PilotDemoProps) {
             )}
           </div>
 
-          <aside className="space-y-4 lg:sticky lg:top-24">
+          <aside className="space-y-4 ">
             <section aria-label="Resumen del puntaje" className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-sm">
               <p className="text-xs font-semibold uppercase tracking-[0.1em] text-ink-secondary">
                 Promedio de las ocho dimensiones
@@ -799,7 +756,6 @@ export function PilotDemo({ onClose }: PilotDemoProps) {
 
           </aside>
         </div>
-      </main>
     </div>
   );
 }

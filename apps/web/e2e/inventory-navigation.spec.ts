@@ -601,8 +601,10 @@ test.describe('Navegación del inventario territorial', () => {
     await seedSyntheticPendingLegacyRecord(page);
     await page.reload({ waitUntil: 'domcontentloaded' });
 
-    await page.getByRole('button', { name: 'Demo piloto' }).click();
-    await expect(page.getByRole('heading', { name: 'Evaluación del recorrido piloto' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Demo piloto', exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Registrar punto', exact: true }).first().click();
+      await page.getByText('Probar encuesta', { exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Encuesta del actor del punto' })).toBeVisible();
     await page.evaluate(() => {
       (window as Window & { __syntheticOnline: boolean }).__syntheticOnline = true;
       window.dispatchEvent(new Event('online'));

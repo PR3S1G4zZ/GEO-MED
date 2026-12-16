@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { ActorSurveyPreview } from '../pilot/ActorSurveyPreview';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import {
   COMUNAS_CORREGIMIENTOS,
@@ -3220,6 +3221,8 @@ export function InventoryFormDialog({
                   )}
                 </div>
               </section>
+
+              {!isEditing && <ActorSurveyPreview />}
 
               {!isOnline && (
                 <p
