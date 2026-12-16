@@ -38,3 +38,17 @@ test('en tablet mantiene el avance visible al tocar Ubicación y sigue el despla
   await expect(survey).toHaveAttribute('aria-current', 'step');
   await expect(heading).toBeInViewport();
 });
+
+test('el paso 10 no muestra identificación ni firma cuando la captura está deshabilitada', async ({ page }) => {
+  test.skip(process.env.VITE_ACTOR_SURVEY_TEST === 'true' || process.env.VITE_ACTOR_SURVEY_PREVIEW === 'true',
+    'Se ejecuta solo con el build predeterminado, sin captura ni vista previa.');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Registrar punto', exact: true }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Nueva ficha de inventario' });
+  await dialog.getByRole('button', { name: '10. Encuesta del actor', exact: true }).tap();
+  const survey = dialog.getByRole('region', { name: 'Encuesta del actor del punto' });
+  await expect(survey.getByText(/todavía no está habilitada/i)).toBeVisible();
+  await expect(survey.getByLabel('Número de documento')).toHaveCount(0);
+  await expect(survey.getByTestId('signature-canvas')).toHaveCount(0);
+  await expect(dialog.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '9');
+});
