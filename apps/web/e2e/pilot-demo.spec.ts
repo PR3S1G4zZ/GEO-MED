@@ -143,7 +143,7 @@ test.describe('Demo del recorrido piloto (Anexo B)', () => {
       // Clicking review before completing fields shows inline validation errors
       await page.getByRole('button', { name: 'Revisar respuesta simulada' }).click();
       await expect(page.getByText(/Selecciona un tipo de actor/i)).toBeVisible();
-      await expect(page.getByText(/Ingresa una identificación ficticia/i)).toBeVisible();
+      await expect(page.getByText(/Ingresa un número de documento ficticio/i)).toBeVisible();
       await expect(page.getByText(/Ingresa un nombre ficticio/i)).toBeVisible();
       await expect(page.getByText(/Selecciona la valoración global/i)).toBeVisible();
       await expect(page.getByText(/Selecciona la probabilidad de recomendar/i)).toBeVisible();
@@ -151,8 +151,9 @@ test.describe('Demo del recorrido piloto (Anexo B)', () => {
       await expect(page.getByText(/Dibuja una firma ficticia de prueba/i)).toBeVisible();
 
       await page.getByLabel(/Tipo de actor/i).selectOption('Operador');
-      await page.getByLabel(/Identificación ficticia/i).fill('QA-001');
-      await page.getByLabel(/Nombre ficticio/i).fill('Alias Demo QA');
+      await page.getByLabel('Tipo de documento').selectOption('CC');
+      await page.getByLabel(/Número de documento/i).fill('QA-001');
+      await page.getByLabel(/Nombre completo/i).fill('Alias Demo QA');
 
       for (const dimension of DIMENSIONS) {
         const option = page.getByRole('radio', { name: `${dimension}: 3 de 5` });
@@ -210,8 +211,9 @@ test.describe('Demo del recorrido piloto (Anexo B)', () => {
       await expect(page.getByText('Dibuja tu firma aquí')).toBeVisible();
 
       await page.getByLabel(/Tipo de actor/i).selectOption('Otro');
-      await page.getByLabel(/Identificación ficticia/i).fill('QA-002');
-      await page.getByLabel(/Nombre ficticio/i).fill('Actor ficticio QA');
+      await page.getByLabel('Tipo de documento').selectOption('PA');
+      await page.getByLabel(/Número de documento/i).fill('QA-002');
+      await page.getByLabel(/Nombre completo/i).fill('Actor ficticio QA');
       for (const dimension of DIMENSIONS) {
         const option = page.getByRole('radio', { name: `${dimension}: 4 de 5` });
         await option.locator('xpath=..').click();
@@ -236,7 +238,7 @@ test.describe('Demo del recorrido piloto (Anexo B)', () => {
       await expect(page.getByRole('button', { name: 'Demo piloto', exact: true })).toHaveCount(0);
       await page.getByRole('button', { name: 'Registrar punto', exact: true }).first().click();
       await page.getByText('Probar encuesta', { exact: true }).click();
-      await expect(page.getByLabel(/Identificación ficticia/i)).toHaveValue('');
+      await expect(page.getByLabel(/Número de documento/i)).toHaveValue('');
     });
   }
 });

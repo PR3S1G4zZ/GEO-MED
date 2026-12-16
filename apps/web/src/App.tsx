@@ -812,6 +812,7 @@ function toInventoryResumableDraft(
     sostenibilidad: source.sostenibilidad,
     sostenibilidad_detalle: source.sostenibilidad_detalle ?? null,
     acuerdos: source.acuerdos,
+    encuesta_actor: source.encuesta_actor ?? null,
     acuerdos_autorizacion_detalle: source.acuerdos_autorizacion_detalle ?? null,
     gps: source.gps ?? null,
     priorizacion: source.priorizacion ?? undefined,

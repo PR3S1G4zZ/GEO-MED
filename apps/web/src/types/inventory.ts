@@ -307,8 +307,36 @@ export interface InventoryRecordTextFields {
   acuerdos_autorizacion_detalle?: InventoryAcuerdosAutorizacionDetalle | null;
 }
 
+export const ACTOR_DOCUMENT_TYPES = [
+  ['CC', 'Cédula de ciudadanía'],
+  ['CE', 'Cédula de extranjería'],
+  ['PA', 'Pasaporte'],
+  ['TI', 'Tarjeta de identidad'],
+  ['PPT', 'Permiso por Protección Temporal'],
+  ['OTRO', 'Otro documento'],
+] as const;
+
+export type ActorDocumentType = (typeof ACTOR_DOCUMENT_TYPES)[number][0];
+
+export interface InventoryActorSurvey {
+  tipo_actor: string;
+  tipo_documento: ActorDocumentType;
+  numero_documento: string;
+  nombre: string;
+  respuestas: number[];
+  valoracion_global: number;
+  recomendacion: number;
+  mejor_parte?: string;
+  mejoraria?: string;
+  sugerencias?: string;
+  autoriza_datos: boolean;
+  autoriza_imagen: boolean;
+  firma_data_url: string;
+}
+
 /** Complete inventory form output accepted by local persistence and the inventory staging adapter. */
 export interface InventoryCaptureSubmission extends InventoryRecordTextFields, InventoryAssessmentInput {
+  encuesta_actor?: InventoryActorSurvey;
   id: string;
   gps: InventoryGpsCapture;
   /** Local-only capture owner; omitted from every API payload. */
@@ -338,6 +366,7 @@ export interface InventoryEditSubmission extends Omit<InventoryCaptureSubmission
 
 /** Partial offline draft. Missing GPS remains absent and never becomes a fabricated map point. */
 export interface InventoryCaptureDraft extends InventoryAssessmentDraft {
+  encuesta_actor?: InventoryActorSurvey | null;
   es_inventario?: boolean;
   capturado_por_id: string;
   capturado_por_nombre: string;

@@ -3,6 +3,7 @@ import type { ConsentRecord, SyncState, UserRole } from '../types/establishment'
 import type {
   InventoryAccesibilidadDetalle,
   InventoryAcuerdosAutorizacionDetalle,
+  InventoryActorSurvey,
   InventoryFormalidadEstado,
   InventoryGpsCapture,
   InventoryOperacionDetalle,
@@ -72,6 +73,8 @@ export interface LocalEstablishmentRecord {
   sostenibilidad?: string | null;
   sostenibilidad_detalle?: InventorySostenibilidadDetalle | null;
   acuerdos?: string | null;
+  /** Pending synthetic survey; removed from the device after acknowledged synchronization. */
+  encuesta_actor?: InventoryActorSurvey | null;
   acuerdos_autorizacion_detalle?: InventoryAcuerdosAutorizacionDetalle | null;
   /** Local-only capture owner. Never included in API staging payloads. */
   capturado_por_id?: string;

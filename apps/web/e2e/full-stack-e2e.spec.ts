@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 const API_ORIGIN = process.env.E2E_API_ORIGIN || 'http://127.0.0.1:8080';
 
@@ -30,6 +30,34 @@ async function apiLogin(request: APIRequestContext, email: string, password: str
   const token = body.access_token || body.token;
   if (!token) throw new Error('Login did not return access token');
   return token;
+}
+
+const ACTOR_SURVEY_CAPTURE = process.env.VITE_ACTOR_SURVEY_TEST === 'true';
+
+async function completeActorSurvey(page: Page, dialog: Locator, number: string) {
+  const survey = dialog.getByRole('region', { name: 'Encuesta del actor del punto' });
+  await survey.getByText('Diligenciar encuesta de prueba', { exact: true }).click();
+  await survey.getByLabel('Tipo de actor').selectOption('Familia silletera');
+  await survey.getByLabel('Tipo de documento').selectOption('PA');
+  await survey.getByLabel('Número de documento').fill(number);
+  await survey.getByLabel('Nombre completo').fill('Actor Ficticio QA');
+  const dimensions = ['Organización', 'Guianza y narrativa', 'Itinerario y tiempos',
+    'Experiencias', 'Accesibilidad e inclusión', 'Seguridad', 'Sostenibilidad', 'Servicios',
+    'Valoración global del recorrido', 'Probabilidad de recomendar la ruta'];
+  for (const dimension of dimensions) {
+    await survey.getByRole('radio', { name: `${dimension}: 4 de 5`, exact: true }).locator('xpath=..').click();
+  }
+  await survey.getByRole('checkbox', { name: /tratamiento de datos de prueba/i }).check();
+  const pad = survey.getByTestId('signature-canvas');
+  await pad.scrollIntoViewIfNeeded();
+  const box = (await pad.boundingBox())!;
+  await page.mouse.move(box.x + 25, box.y + 50);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 100, box.y + 85);
+  await page.mouse.move(box.x + 170, box.y + 40);
+  await page.mouse.up();
+  await survey.getByRole('button', { name: 'Terminar encuesta de prueba' }).click();
+  await expect(survey.getByRole('status', { name: 'Resultado simulado' })).toContainText('4,00 / 5');
 }
 
 /** Seeds one historical establishment WITH handwritten signature and NO sector_codigo via real ACID API. */
@@ -314,6 +342,12 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await expect(dialog.getByText('1 de 5')).toBeVisible();
     await expect(dialog.getByText(/Diligenciado por: Recolector Piloto/i)).toBeVisible();
 
+    if (ACTOR_SURVEY_CAPTURE) {
+      await dialog.getByRole('button', { name: 'Guardar ficha' }).click();
+      await expect(dialog.getByRole('alert').filter({ hasText: 'Completa la encuesta del actor' })).toBeVisible();
+      await completeActorSurvey(page, dialog, 'QA-001');
+    }
+
     await dialog.getByRole('button', { name: 'Guardar ficha' }).click();
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
 
@@ -358,6 +392,17 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     for (const label of criteriaLabels) {
       await dialog.getByLabel(label).fill('4');
     }
+    if (ACTOR_SURVEY_CAPTURE) {
+      await completeActorSurvey(page, dialog, 'QA-002');
+      await dialog.getByRole('button', { name: 'Guardar borrador' }).click();
+      await expect(dialog).toHaveCount(0);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: /Mis registros/i }).click();
+      await page.getByRole('button', { name: 'Retomar borrador' }).first().click();
+      dialog = page.getByRole('dialog', { name: 'Completar borrador de inventario' });
+      await expect(dialog.getByText('Encuesta de prueba completa: 4,00 / 5')).toBeVisible();
+    }
+
     await dialog.getByRole('button', { name: 'Guardar ficha' }).click();
     await expect(dialog).toHaveCount(0);
 
@@ -409,6 +454,12 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await dialog.getByLabel(criteriaLabels[0]!).fill('4,5');
     await page.screenshot({ path: testInfo.outputPath('ficha-ac-mobile-390x844.png'), fullPage: false });
     await dialog.getByRole('button', { name: 'Cerrar ficha de inventario' }).click();
+
+    if (ACTOR_SURVEY_CAPTURE) {
+      const publicResponse = await request.get(`${API_ORIGIN}/api/v1/establishments`);
+      expect(publicResponse.ok()).toBeTruthy();
+      expect(await publicResponse.text()).not.toMatch(/QA-001|QA-002|Actor Ficticio QA|encuesta_actor|firma_data_url/);
+    }
 
     // 5. Public viewer checks historical point without sector + keeps private signature hidden from public & recolector
     const recAdminAttempt = await request.get(`${API_ORIGIN}/api/v1/admin/establishments/${historical.id}`, {

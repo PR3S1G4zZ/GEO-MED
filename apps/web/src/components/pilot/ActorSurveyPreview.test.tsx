@@ -45,8 +45,8 @@ function drawOnCanvas(canvas: HTMLElement) {
   fireEvent.pointerUp(canvas, { clientX: 90, clientY: 80, pointerId: 1, pointerType: 'touch' });
 }
 
-function renderSurvey() {
-  const result = render(<ActorSurveyPreview />);
+function renderSurvey(props: Parameters<typeof ActorSurveyPreview>[0] = {}) {
+  const result = render(<ActorSurveyPreview {...props} />);
   const details = result.container.querySelector('details')!;
   details.open = true;
   fireEvent(details, new Event('toggle'));
@@ -108,10 +108,12 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
       'Otro',
     ]);
 
-    const procedencia = screen.getByLabelText(/Identificación ficticia/i);
+    const document = screen.getByLabelText('Tipo de documento');
+    expect(within(document).getByRole('option', { name: 'Cédula de ciudadanía' })).toHaveValue('CC');
+    const procedencia = screen.getByLabelText('Número de documento');
     expect(procedencia).toHaveAttribute('placeholder', 'Ej. QA-001');
 
-    expect(screen.getByLabelText(/Nombre ficticio/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Nombre completo/i)).toBeInTheDocument();
     expect(screen.queryByText(/representante de grupo/i)).not.toBeInTheDocument();
   });
 
@@ -180,7 +182,7 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     await user.click(reviewButton);
 
     expect(screen.getByText(/Selecciona un tipo de actor/i)).toBeVisible();
-    expect(screen.getByText(/Ingresa una identificación ficticia/i)).toBeVisible();
+    expect(screen.getByText(/Ingresa un número de documento ficticio/i)).toBeVisible();
     expect(screen.getByText(/Ingresa un nombre ficticio/i)).toBeVisible();
     expect(screen.getByText(/Selecciona la valoración global/i)).toBeVisible();
     expect(screen.getByText(/Selecciona la probabilidad de recomendar/i)).toBeVisible();
@@ -194,8 +196,9 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
 
     // Fill required fields (leaving optional image checkbox unchecked)
     await user.selectOptions(screen.getByLabelText(/Tipo de actor/i), 'Operador');
-    await user.type(screen.getByLabelText(/Identificación ficticia/i), 'QA-001');
-    await user.type(screen.getByLabelText(/Nombre ficticio/i), 'Nombre QA');
+    await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'CC');
+    await user.type(screen.getByLabelText(/Número de documento/i), 'QA-001');
+    await user.type(screen.getByLabelText(/Nombre completo/i), 'Nombre QA');
 
     for (const dim of EXPECTED_DIMENSIONS) {
       await user.click(screen.getByRole('radio', { name: `${dim.name}: 3 de 5` }));
@@ -232,8 +235,9 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     renderSurvey();
 
     await user.selectOptions(screen.getByLabelText(/Tipo de actor/i), 'Comunidad');
-    await user.type(screen.getByLabelText(/Identificación ficticia/i), 'QA-002');
-    await user.type(screen.getByLabelText(/Nombre ficticio/i), 'Alias Demo');
+    await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'CC');
+    await user.type(screen.getByLabelText(/Número de documento/i), 'QA-002');
+    await user.type(screen.getByLabelText(/Nombre completo/i), 'Alias Demo');
     for (const dim of EXPECTED_DIMENSIONS) {
       await user.click(screen.getByRole('radio', { name: `${dim.name}: 5 de 5` }));
     }
@@ -259,13 +263,14 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     await user.click(screen.getByRole('button', { name: 'Restablecer demo' }));
 
     expect(screen.getByLabelText(/Tipo de actor/i)).toHaveValue('');
-    expect(screen.getByLabelText(/Identificación ficticia/i)).toHaveValue('');
-    expect(screen.getByLabelText(/Nombre ficticio/i)).toHaveValue('');
+    expect(screen.getByLabelText(/Número de documento/i)).toHaveValue('');
+    expect(screen.getByLabelText(/Nombre completo/i)).toHaveValue('');
     expect(screen.getByLabelText('¿Qué fue lo mejor del recorrido?')).toHaveValue('');
     expect(screen.getByLabelText('¿Qué mejoraría?')).toHaveValue('');
     expect(screen.getByLabelText('Sugerencias')).toHaveValue('');
     expect(dataAuthCheckbox).not.toBeChecked();
     expect(imageAuthCheckbox).not.toBeChecked();
+    expect(screen.getByLabelText('Tipo de documento')).toHaveValue('');
     expect(screen.getByTestId('pilot-average')).toHaveTextContent('—');
     expect(screen.getByText('Dibuja tu firma aquí')).toBeVisible();
     expect(screen.queryByRole('status', { name: 'Resultado simulado' })).not.toBeInTheDocument();

@@ -333,7 +333,39 @@ func (r *Repository) UpsertSyncStaging(ctx context.Context, payload domain.SyncS
 
 	var uploadedRaw []byte
 	var stagedActor *uuid.UUID
-	err = r.pool.QueryRow(ctx, `
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, payload.EstablecimientoID.String()); err != nil {
+		return nil, err
+	}
+	var committed bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM establecimientos WHERE id=$1)`, payload.EstablecimientoID).Scan(&committed); err != nil {
+		return nil, err
+	}
+	if committed {
+		return nil, domain.ErrConflict
+	}
+	var before []byte
+	var previousActor *uuid.UUID
+	err = tx.QueryRow(ctx, `SELECT payload, creado_por FROM sync_staging WHERE establecimiento_id=$1 FOR UPDATE`, payload.EstablecimientoID).Scan(&before, &previousActor)
+	if err == nil {
+		if !isAdmin && !sameActorOrNil(previousActor, actorID) {
+			return nil, domain.ErrForbidden
+		}
+		var previous domain.SyncStagingPayload
+		if err := json.Unmarshal(before, &previous); err != nil {
+			return nil, err
+		}
+		if previous.EncuestaActor != nil && !domain.SameStagedActorSurvey(payload.EncuestaActor, previous.EncuestaActor) {
+			return nil, domain.ErrConflict
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	err = tx.QueryRow(ctx, `
 		INSERT INTO sync_staging (establecimiento_id, payload, expected_hashes, creado_por, actualizado_en)
 		VALUES ($1, $2::jsonb, $3::jsonb, $4, NOW())
 		ON CONFLICT (establecimiento_id) DO UPDATE SET
@@ -350,6 +382,9 @@ func (r *Repository) UpsertSyncStaging(ctx context.Context, payload domain.SyncS
 		return nil, err
 	}
 
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
 	uploaded := make(map[string]domain.StagedFileInfo)
 	if len(uploadedRaw) > 0 {
 		_ = json.Unmarshal(uploadedRaw, &uploaded)
@@ -723,6 +758,24 @@ func (r *Repository) CommitStagedEstablishment(ctx context.Context, establecimie
 		}
 	}
 
+	if survey := payload.EncuestaActor; survey != nil {
+		mean, signature, surveyErr := domain.ValidateActorSurvey(survey)
+		if surveyErr != nil {
+			return nil, false, surveyErr
+		}
+		safeCopy := *survey
+		safeCopy.FirmaDataURL = ""
+		privateJSON, marshalErr := json.Marshal(safeCopy)
+		if marshalErr != nil {
+			return nil, false, marshalErr
+		}
+		if _, err := tx.Exec(ctx, `
+   INSERT INTO encuestas_actor_privadas (establecimiento_id, datos, promedio, firma_png, capturado_por)
+   VALUES ($1,$2::jsonb,$3,$4,$5)
+  `, establecimientoID, privateJSON, mean, signature, operationActor); err != nil {
+			return nil, false, fmt.Errorf("no se pudo guardar la encuesta privada")
+		}
+	}
 	auditPayload, _ := json.Marshal(map[string]any{
 		"codigo":        codigo,
 		"nombre":        payload.Nombre,

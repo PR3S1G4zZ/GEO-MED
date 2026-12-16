@@ -180,8 +180,15 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
     expect(await db.syncQueue.get(ESTABLISHMENT_ID)).toMatchObject({ status: 'pending' });
   });
 
-  it('conserva UUID/manifiesto y sube solo las fotos faltantes con resultado servidor', async () => {
-    await saveLocalInventoryCharacterization(makeSubmission(), db);
+  it('conserva UUID/manifiesto, envía la encuesta privada y la retira de la copia local tras sincronizar', async () => {
+    const survey = {
+      tipo_actor: 'Operador', tipo_documento: 'PA' as const, numero_documento: 'QA-001',
+      nombre: 'Actor ficticio', respuestas: Array(8).fill(4), valoracion_global: 5,
+      recomendacion: 4, autoriza_datos: true, autoriza_imagen: false, firma_data_url: 'fixture',
+    };
+    await saveLocalInventoryCharacterization({ ...makeSubmission(), encuesta_actor: survey }, db);
+    const fieldList = await loadLocalInventoryExplorerRecords(db);
+    expect(JSON.stringify(fieldList)).not.toContain('QA-001');
     const localResult = calculateInventoryPrioritization(SCORES);
     const serverResult = {
       ...localResult,
@@ -229,6 +236,8 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
     );
     expect(staged).not.toHaveProperty('responsable');
     expect(staged).not.toHaveProperty('consentimiento');
+    expect(staged).toHaveProperty('encuesta_actor', survey);
+    expect((await db.establishments.get(ESTABLISHMENT_ID))?.encuesta_actor).toBeNull();
     expect(staged).not.toHaveProperty('expected_files');
     const coverRecord = await db.fileBlobs.get(`${ESTABLISHMENT_ID}:fotografia`);
     expect(staged && 'fotografias' in staged ? staged.fotografias[0]?.sha256 : undefined).toBe(

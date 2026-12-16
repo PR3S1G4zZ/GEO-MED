@@ -916,8 +916,9 @@ it('ofrece la encuesta del actor al final de la ficha sin guardarla al revisar',
   await user.click(screen.getByText('Probar encuesta', { exact: true }));
   const survey = within(screen.getByRole('region', { name: 'Encuesta del actor del punto' }));
   expect(await survey.findByLabelText('Tipo de actor')).toBeInTheDocument();
-  expect(survey.getByLabelText('Identificación ficticia')).toBeInTheDocument();
-  expect(survey.getByLabelText('Nombre ficticio')).toBeInTheDocument();
+  expect(survey.getByLabelText('Tipo de documento')).toBeInTheDocument();
+  expect(survey.getByLabelText('Número de documento')).toBeInTheDocument();
+  expect(survey.getByLabelText('Nombre completo')).toBeInTheDocument();
   await user.click(survey.getByRole('button', { name: 'Revisar respuesta simulada' }));
   expect(onSubmitRecord).not.toHaveBeenCalled();
   expect(onSaveDraft).not.toHaveBeenCalled();

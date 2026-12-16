@@ -3,11 +3,17 @@
 package postgres_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"strings"
 	"sync"
@@ -315,6 +321,7 @@ func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM sync_staging WHERE establecimiento_id = $1`, establishmentID)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM establecimiento_fotografias WHERE establecimiento_id = $1`, establishmentID)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM priorizaciones_establecimiento WHERE establecimiento_id = $1`, establishmentID)
+		_, _ = pool.Exec(cleanupCtx, `DELETE FROM encuestas_actor_privadas WHERE establecimiento_id = $1`, establishmentID)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM establecimientos WHERE id = $1`, establishmentID)
 		_, _ = pool.Exec(cleanupCtx, `DELETE FROM usuarios WHERE id = $1`, actorID)
 	})
@@ -327,7 +334,18 @@ func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T)
 	sum := sha256.Sum256([]byte("ac image"))
 	hash := hex.EncodeToString(sum[:])
 
+	var signature bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 20, 20))
+	for i := 3; i < 12; i++ {
+		img.Set(i, i, color.Black)
+	}
+	if err := png.Encode(&signature, img); err != nil {
+		t.Fatal(err)
+	}
+	no := false
+	const privateDocument = "QA-000006"
 	payload := domain.SyncStagingPayload{
+		EncuestaActor:     &domain.ActorSurvey{TipoActor: "Guía de prueba", TipoDocumento: "PA", NumeroDocumento: privateDocument, Nombre: "Persona ficticia", Respuestas: []int{1, 2, 3, 4, 5, 5, 4, 4}, ValoracionGlobal: 4, Recomendacion: 3, AutorizaDatos: true, AutorizaImagen: &no, FirmaDataURL: "data:image/png;base64," + base64.StdEncoding.EncodeToString(signature.Bytes())},
 		EstablecimientoID: establishmentID, Nombre: "Inventario AC PostGIS",
 		Categoria:         strings.Repeat("Categoría extendida ", 11),
 		ResponsableNombre: "Responsable Privado AC", ResponsableCargo: "Dirección",
@@ -383,9 +401,40 @@ func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T)
 		t.Fatal(err)
 	}
 
+	var doc string
+	var mean float64
+	var signatureStored []byte
+	var includesInlineSignature bool
+	if err := pool.QueryRow(ctx, `SELECT datos->>'numero_documento', promedio::double precision, firma_png, datos ? 'firma_data_url' FROM encuestas_actor_privadas WHERE establecimiento_id=$1`, establishmentID).Scan(&doc, &mean, &signatureStored, &includesInlineSignature); err != nil || doc != privateDocument || mean != 3.5 || !bytes.Equal(signatureStored, signature.Bytes()) || includesInlineSignature {
+		t.Fatalf("encuesta privada no persistida correctamente: %v", err)
+	}
 	detail, _, err := repo.GetAdminByID(ctx, establishmentID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if match, err := repo.MatchesCommittedActorSurvey(ctx, establishmentID, payload.EncuestaActor); err != nil || !match {
+		t.Fatalf("exact survey retry not recognized: %v", err)
+	}
+	changed := *payload.EncuestaActor
+	changed.Recomendacion = 5
+	if match, err := repo.MatchesCommittedActorSurvey(ctx, establishmentID, &changed); err != nil || match {
+		t.Fatalf("different survey must not count as committed: %v", err)
+	}
+	if match, err := repo.MatchesCommittedActorSurvey(ctx, uuid.New(), payload.EncuestaActor); err != nil || match {
+		t.Fatalf("missing survey must not count as committed: %v", err)
+	}
+	public, err := repo.GetPublicByID(ctx, establishmentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, repeated, err := repo.CommitStagedEstablishment(ctx, establishmentID, &actorID, false); err != nil || !repeated {
+		t.Fatalf("reintento no idempotente: %v", err)
+	}
+	for _, projection := range []any{detail, public} {
+		encoded, err := json.Marshal(projection)
+		if err != nil || bytes.Contains(encoded, []byte(privateDocument)) || bytes.Contains(encoded, []byte("firma_data_url")) {
+			t.Fatalf("la ficha general no debe incluir evidencia de encuesta: %v", err)
+		}
 	}
 	if detail.CreadoPor == nil || *detail.CreadoPor != actorID {
 		t.Fatalf("expected original actor preserved, got %v", detail.CreadoPor)

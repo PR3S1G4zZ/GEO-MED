@@ -614,12 +614,15 @@ func HasInventoryFields(payload SyncStagingPayload) bool {
 		payload.OperacionDetalle != nil || payload.ServiciosDetalle != nil ||
 		payload.AccesibilidadDetalle != nil || payload.SeguridadDetalle != nil ||
 		payload.SostenibilidadDetalle != nil || payload.AcuerdosAutorizacionDetalle != nil ||
-		payload.PriorizacionObservaciones != nil
+		payload.PriorizacionObservaciones != nil || payload.EncuestaActor != nil
 }
 
 // NormalizeAndValidateInventoryStagingPayload trims, validates, and computes authoritative
 // Annex C prioritization for an inventory staging payload.
 func NormalizeAndValidateInventoryStagingPayload(payload *SyncStagingPayload) (PrioritizationResult, error) {
+	if _, _, err := ValidateActorSurvey(payload.EncuestaActor); err != nil {
+		return PrioritizationResult{}, err
+	}
 	fields := []*string{
 		&payload.Nombre, &payload.Responsable, &payload.ResponsableNombre,
 		&payload.ResponsableCargo, &payload.ResponsableTelefono, &payload.ResponsableCorreo,

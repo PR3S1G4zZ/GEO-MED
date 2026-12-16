@@ -90,6 +90,21 @@ func (s *SyncService) UpsertStaging(
 		} else if !isAdmin && (existing.CreadoPor == nil || actorID == nil || *existing.CreadoPor != *actorID) {
 			return nil, domain.ErrForbidden
 		}
+		if payload.EncuestaActor != nil {
+			checker, ok := s.repo.(interface {
+				MatchesCommittedActorSurvey(context.Context, uuid.UUID, *domain.ActorSurvey) (bool, error)
+			})
+			if !ok {
+				return nil, domain.ErrConflict
+			}
+			match, checkErr := checker.MatchesCommittedActorSurvey(ctx, payload.EstablecimientoID, payload.EncuestaActor)
+			if checkErr != nil {
+				return nil, checkErr
+			}
+			if !match {
+				return nil, domain.ErrConflict
+			}
+		}
 		return &StagingResponse{
 			AlreadySynced: true,
 			Codigo:        existing.Codigo,

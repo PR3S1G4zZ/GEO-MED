@@ -38,6 +38,7 @@ import {
   type InventoryAccesibilidadBaseEstado,
   type InventoryAccesibilidadDetalle,
   type InventoryAccesibilidadIdiomaEstado,
+  type InventoryActorSurvey,
   type InventoryCaptureDraft,
   type InventoryCaptureSubmission,
   type InventoryEditPhotoInput,
@@ -81,6 +82,7 @@ export interface InventoryFormDialogProps {
   onUpdateRecord?: (record: InventoryEditSubmission) => Promise<void>;
   onRequestLogin?: () => void;
   externalModalOpen?: boolean;
+  actorSurveyCapture?: boolean;
 }
 
 export interface InventoryEditablePhoto extends InventoryEditPhotoInput {
@@ -826,6 +828,7 @@ export function InventoryFormDialog({
   onUpdateRecord,
   onRequestLogin,
   externalModalOpen = false,
+  actorSurveyCapture = import.meta.env.VITE_ACTOR_SURVEY_TEST === 'true',
 }: InventoryFormDialogProps) {
   const author = useAppStore((state) => state.authSession?.user);
   const compact = useIsMobile();
@@ -846,6 +849,7 @@ export function InventoryFormDialog({
     createEmptySeguridadSostenibilidad()
   );
 
+  const [actorSurvey, setActorSurvey] = useState<InventoryActorSurvey | null>(null);
   const [scoreDraft, setScoreDraft] = useState<PrioritizationDraft>(EMPTY_SCORES);
   const [obsDraft, setObsDraft] = useState<ObservationDraft>(EMPTY_OBSERVATIONS);
   const [photos, setPhotos] = useState<PhotoPreview[]>([]);
@@ -930,6 +934,7 @@ export function InventoryFormDialog({
     setSeguridadSost(
       source ? hydrateSeguridadSostenibilidad(source) : createEmptySeguridadSostenibilidad()
     );
+    setActorSurvey(initialDraft?.encuesta_actor ?? null);
     setScoreDraft(scoresToDraft(source?.priorizacion));
     setObsDraft(observationsToDraft(source?.priorizacion_observaciones));
     setGps(source?.gps ?? null);
@@ -1334,6 +1339,10 @@ export function InventoryFormDialog({
     }
     const scores = validate();
     if (!scores || !gps) return;
+    if (actorSurveyCapture && !initialRecord && !actorSurvey) {
+      setSubmitError('Completa la encuesta del actor del punto o guarda un borrador para retomarla.');
+      return;
+    }
     setSubmitting(true);
     try {
       const capturadoPorId = captureOwner?.capturado_por_id ?? author.id;
@@ -1374,6 +1383,7 @@ export function InventoryFormDialog({
         await onSubmitRecord({
           id: initialDraft?.id ?? createUuid(),
           ...fields,
+          ...(actorSurveyCapture && actorSurvey ? { encuesta_actor: actorSurvey } : {}),
           sector_codigo: values.sector_codigo as InventorySectorCode,
           gps,
           priorizacion: scores,
@@ -1427,6 +1437,7 @@ export function InventoryFormDialog({
       await onSaveDraft({
         id: initialDraft?.id ?? createUuid(),
         ...fields,
+        ...(actorSurveyCapture ? { encuesta_actor: actorSurvey } : {}),
         ...(values.sector_codigo ? { sector_codigo: values.sector_codigo } : {}),
         ...(gps ? { gps } : {}),
         ...(Object.keys(scores).length ? { priorizacion: scores } : {}),
@@ -3222,7 +3233,7 @@ export function InventoryFormDialog({
                 </div>
               </section>
 
-              {!isEditing && <ActorSurveyPreview />}
+              {!isEditing && <ActorSurveyPreview capture={actorSurveyCapture} saved={initialDraft?.encuesta_actor} onCompleted={setActorSurvey} />}
 
               {!isOnline && (
                 <p

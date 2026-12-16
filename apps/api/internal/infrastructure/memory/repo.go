@@ -16,7 +16,14 @@ import (
 
 // Repo is an ACID-locked in-memory GeospatialRepository + UserRepository
 // strictly for unit tests and local E2E verification when PostGIS is unavailable.
+type privateActorSurvey struct {
+	datos    domain.ActorSurvey
+	promedio float64
+	firmaPNG []byte
+}
+
 type Repo struct {
+	actorSurveys    map[uuid.UUID]privateActorSurvey
 	mu              sync.Mutex
 	nextCode        int
 	nextSectorCode  map[string]int
@@ -44,7 +51,8 @@ func NewRepo(startNextCode int) (*Repo, error) {
 	admID := uuid.MustParse("00000000-0000-4000-8000-000000000002")
 
 	return &Repo{
-		nextCode: startNextCode,
+		nextCode:     startNextCode,
+		actorSurveys: make(map[uuid.UUID]privateActorSurvey),
 		nextSectorCode: map[string]int{
 			domain.SectorDEP: 1, domain.SectorSECCUL: 1, domain.SectorSECSOC: 1, domain.SectorSECDEP: 1,
 		},
@@ -166,6 +174,9 @@ func (m *Repo) GetSyncStaging(_ context.Context, id uuid.UUID) (*domain.SyncStag
 func (m *Repo) UpsertSyncStaging(_ context.Context, payload domain.SyncStagingPayload, actorID *uuid.UUID, isAdmin bool) (*domain.SyncStagingRecord, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if _, committed := m.estByID[payload.EstablecimientoID]; committed {
+		return nil, domain.ErrConflict
+	}
 	rec, exists := m.staging[payload.EstablecimientoID]
 	if !exists {
 		rec = &domain.SyncStagingRecord{
@@ -179,6 +190,9 @@ func (m *Repo) UpsertSyncStaging(_ context.Context, payload domain.SyncStagingPa
 	}
 	if !isAdmin && !sameActor(rec.CreadoPor, actorID) {
 		return nil, domain.ErrForbidden
+	}
+	if rec.Payload.EncuestaActor != nil && !domain.SameStagedActorSurvey(payload.EncuestaActor, rec.Payload.EncuestaActor) {
+		return nil, domain.ErrConflict
 	}
 	rec.Payload = payload
 	return rec, nil
@@ -230,6 +244,18 @@ func (m *Repo) CommitStagedEstablishment(ctx context.Context, id uuid.UUID, acto
 		return nil, false, domain.ErrForbidden
 	}
 	payload := rec.Payload
+	var surveyRecord privateActorSurvey
+	if survey := payload.EncuestaActor; survey != nil {
+		mean, signature, err := domain.ValidateActorSurvey(survey)
+		if err != nil {
+			return nil, false, err
+		}
+		surveyRecord = privateActorSurvey{datos: *survey, promedio: mean, firmaPNG: signature}
+		surveyRecord.datos.Respuestas = append([]int(nil), survey.Respuestas...)
+		auth := *survey.AutorizaImagen
+		surveyRecord.datos.AutorizaImagen = &auth
+		surveyRecord.datos.FirmaDataURL = ""
+	}
 	inventory := domain.HasInventoryFields(payload)
 	foto, okF := rec.UploadedFiles[domain.TipoFotografia]
 	mini, okM := rec.UploadedFiles[domain.TipoMiniatura]
@@ -374,6 +400,9 @@ func (m *Repo) CommitStagedEstablishment(ctx context.Context, id uuid.UUID, acto
 		}
 	}
 	m.estByID[id] = est
+	if payload.EncuestaActor != nil {
+		m.actorSurveys[id] = surveyRecord
+	}
 	if !inventory {
 		m.consents[id] = &domain.Consentimiento{
 			ID: uuid.New(), EstablecimientoID: id, NombreFirmante: payload.Responsable,
@@ -1079,4 +1108,12 @@ func (m *Repo) RetrySyncJob(_ context.Context, jobID uuid.UUID) (*domain.SyncJob
 	j.Estado = "pendiente"
 	j.ActualizadoEn = time.Now().UTC()
 	return j, nil
+}
+
+// MatchesCommittedActorSurvey is internal and called only after authorizing the point.
+func (m *Repo) MatchesCommittedActorSurvey(_ context.Context, id uuid.UUID, incoming *domain.ActorSurvey) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	record, ok := m.actorSurveys[id]
+	return ok && domain.ActorSurveyEvidenceMatches(incoming, &record.datos, record.firmaPNG), nil
 }

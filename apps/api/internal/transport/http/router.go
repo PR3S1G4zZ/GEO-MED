@@ -103,7 +103,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			// Sync endpoints
 			authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador)).Put(
 				"/sync/establishments/{id}/staging",
-				handleUpsertStaging(deps.Sync),
+				handleUpsertStaging(deps.Sync, deps.Config.ActorSurveyTest),
 			)
 			authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador)).Put(
 				"/sync/establishments/{id}/files/{tipo}",
@@ -235,7 +235,7 @@ func handleGetPublic(svc *application.EstablishmentService) http.HandlerFunc {
 	}
 }
 
-func handleUpsertStaging(syncSvc *application.SyncService) http.HandlerFunc {
+func handleUpsertStaging(syncSvc *application.SyncService, actorSurveyTest bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(chi.URLParam(r, "id"))
 		if err != nil {
@@ -243,8 +243,12 @@ func handleUpsertStaging(syncSvc *application.SyncService) http.HandlerFunc {
 			return
 		}
 		var payload domain.SyncStagingPayload
-		if err := json.NewDecoder(io.LimitReader(r.Body, 128*1024)).Decode(&payload); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256*1024)).Decode(&payload); err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_JSON", "Payload inválido")
+			return
+		}
+		if payload.EncuestaActor != nil && (!actorSurveyTest || !domain.IsSyntheticActorDocument(payload.EncuestaActor.NumeroDocumento)) {
+			writeError(w, http.StatusForbidden, "ACTOR_SURVEY_TEST_ONLY", "La encuesta solo admite documentos sintéticos QA en el entorno de pruebas")
 			return
 		}
 		payload.EstablecimientoID = id

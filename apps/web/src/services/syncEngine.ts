@@ -636,6 +636,7 @@ function optionalInventoryTextFields(
   | 'sostenibilidad'
   | 'sostenibilidad_detalle'
   | 'acuerdos'
+  | 'encuesta_actor'
   | 'acuerdos_autorizacion_detalle'
   | 'priorizacion_observaciones'
 > {
@@ -665,6 +666,7 @@ function optionalInventoryTextFields(
     sostenibilidad: nullableText(fields.sostenibilidad),
     sostenibilidad_detalle: fields.sostenibilidad_detalle ?? null,
     acuerdos: nullableText(fields.acuerdos),
+    encuesta_actor: fields.encuesta_actor ?? null,
     acuerdos_autorizacion_detalle: fields.acuerdos_autorizacion_detalle ?? null,
     priorizacion_observaciones: normalizeObservations(fields.priorizacion_observaciones),
   };
@@ -1381,6 +1383,7 @@ async function syncInventoryRecord(
       priorizacion: inventory.priorizacion,
       version_formula: inventory.version_formula,
       fotografias: inventory.manifest,
+      ...(establishment.encuesta_actor ? { encuesta_actor: establishment.encuesta_actor } : {}),
       ...inventoryPayloadTextFields(establishment),
     };
     const stagingRes = await adapter.upsertStaging(establishment.id, payload, token);
@@ -1643,6 +1646,7 @@ async function markSynced(
     await db.establishments.update(id, {
       codigo,
       sync_state: 'synced',
+      encuesta_actor: null,
       sync_error: null,
       fecha_sincronizacion: nowIso,
       next_retry_at: null,

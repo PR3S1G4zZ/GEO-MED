@@ -2,6 +2,7 @@ import type { PublicEstablishment } from './establishment';
 import type {
   InventoryAccesibilidadDetalle,
   InventoryAcuerdosAutorizacionDetalle,
+  InventoryActorSurvey,
   InventoryClassification,
   InventoryFormalidadEstado,
   InventoryGpsCapture,
@@ -42,6 +43,7 @@ export interface LegacyEstablishmentStagingPayload {
 
 /** New ficha payload: legacy signature/consent/file slots are intentionally absent. */
 export interface InventoryStagingPayload {
+  encuesta_actor?: InventoryActorSurvey;
   tipo: string;
   nombre: string;
   comuna_codigo: string;

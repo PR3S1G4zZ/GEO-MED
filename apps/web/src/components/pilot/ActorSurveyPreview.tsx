@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, RotateCcw, ShieldAlert, TriangleAlert } from 'lucide-react';
 import { SignaturePad } from '../form/SignaturePad';
+import { ACTOR_DOCUMENT_TYPES, type ActorDocumentType, type InventoryActorSurvey } from '../../types/inventory';
 
 const ACTOR_TYPES = [
   'Operador',
@@ -75,6 +76,7 @@ function createEmptyScores(): DimensionScores {
 
 interface ValidationErrors {
   actorType?: string;
+  documentType?: string;
   fictitiousId?: string;
   fictitiousName?: string;
   dimensions: Record<string, string>;
@@ -90,6 +92,7 @@ const EMPTY_ERRORS: ValidationErrors = {
 
 function hasValidationErrors(validationErrors: ValidationErrors): boolean {
   return Boolean(
+    validationErrors.documentType ||
     validationErrors.fictitiousName ||
       validationErrors.actorType ||
       validationErrors.fictitiousId ||
@@ -169,24 +172,40 @@ function ScaleRadioGroup({
   );
 }
 
-export function ActorSurveyPreview() {
+interface ActorSurveyPreviewProps {
+  capture?: boolean;
+  saved?: InventoryActorSurvey | null;
+  onCompleted?: (survey: InventoryActorSurvey | null) => void;
+}
+
+export function ActorSurveyPreview({ capture = false, saved, onCompleted }: ActorSurveyPreviewProps = {}) {
   const [started, setStarted] = useState(false);
+  const [replaceSaved, setReplaceSaved] = useState(false);
   return (
     <section aria-labelledby="actor-survey-title" className="my-4 border-t border-border-subtle pt-4">
       <h2 id="actor-survey-title" className="font-display text-lg font-semibold">Encuesta del actor del punto</h2>
       <p className="mt-1 text-sm text-ink-secondary">
         Para la persona que atendió al recolector y explicó los datos del punto.
       </p>
-      <details className="mt-3" onToggle={(event) => { if (event.currentTarget.open) setStarted(true); }}>
-        <summary className="min-h-11 cursor-pointer rounded-lg py-2 text-sm font-semibold text-accent">Probar encuesta</summary>
-        {started && <ActorSurvey />}
-      </details>
+      {capture && saved && !replaceSaved ? (
+        <div className="mt-3 rounded-lg border border-border-subtle p-3">
+          <p role="status" className="text-sm font-semibold">Encuesta de prueba completa: {(saved.respuestas.reduce((sum, item) => sum + item, 0) / 8).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / 5</p>
+          <button type="button" className="min-h-11 text-sm text-accent" onClick={() => {
+            onCompleted?.(null);
+            setReplaceSaved(true);
+          }}>Volver a diligenciar</button>
+        </div>
+      ) : <details className="mt-3" onToggle={(event) => { if (event.currentTarget.open) setStarted(true); }}>
+        <summary className="min-h-11 cursor-pointer rounded-lg py-2 text-sm font-semibold text-accent">{capture ? 'Diligenciar encuesta de prueba' : 'Probar encuesta'}</summary>
+        {started && <ActorSurvey capture={capture} onCompleted={onCompleted} />}
+      </details>}
     </section>
   );
 }
 
-function ActorSurvey() {
+function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?: ActorSurveyPreviewProps['onCompleted'] }) {
   const [actorType, setActorType] = useState('');
+  const [documentType, setDocumentType] = useState<ActorDocumentType | ''>('');
   const [fictitiousId, setFictitiousId] = useState('');
   const [fictitiousName, setFictitiousName] = useState('');
   const [scores, setScores] = useState<DimensionScores>(createEmptyScores);
@@ -197,7 +216,7 @@ function ActorSurvey() {
   const [suggestions, setSuggestions] = useState('');
   const [dataAuthAccepted, setDataAuthAccepted] = useState(false);
   const [imageAuthAccepted, setImageAuthAccepted] = useState(false);
-  const [hasSignature, setHasSignature] = useState(false);
+  const [signatureUrl, setSignatureUrl] = useState<string | null>(null);
   const [signatureResetCount, setSignatureResetCount] = useState(0);
   const [errors, setErrors] = useState<ValidationErrors>(EMPTY_ERRORS);
   const [validationAttempted, setValidationAttempted] = useState(false);
@@ -232,7 +251,12 @@ function ActorSurvey() {
     });
   };
 
+  useEffect(() => {
+    if (capture && !reviewRequested) onCompleted?.(null);
+  }, [capture, reviewRequested, onCompleted]);
+
   const resetDemo = () => {
+    setDocumentType('');
     setActorType('');
     setFictitiousId('');
     setFictitiousName('');
@@ -244,7 +268,7 @@ function ActorSurvey() {
     setSuggestions('');
     setDataAuthAccepted(false);
     setImageAuthAccepted(false);
-    setHasSignature(false);
+    setSignatureUrl(null);
     setSignatureResetCount((count) => count + 1);
     setErrors(EMPTY_ERRORS);
     setValidationAttempted(false);
@@ -257,10 +281,13 @@ function ActorSurvey() {
     if (!actorType) {
       nextErrors.actorType = 'Selecciona un tipo de actor.';
     }
+    if (!documentType) nextErrors.documentType = 'Selecciona un tipo de documento.';
     if (!fictitiousId.trim()) {
-      nextErrors.fictitiousId = 'Ingresa una identificación ficticia.';
+      nextErrors.fictitiousId = 'Ingresa un número de documento ficticio.';
+    } else if (capture && !/^QA-[0-9]{3,12}$/.test(fictitiousId.trim())) {
+      nextErrors.fictitiousId = 'Usa un número de prueba como QA-001. No ingreses un documento real.';
     }
-    if (!fictitiousName.trim()) {
+    if (Array.from(fictitiousName.trim()).length < 2) {
       nextErrors.fictitiousName = 'Ingresa un nombre ficticio.';
     }
     for (const dim of DIMENSIONS) {
@@ -277,7 +304,7 @@ function ActorSurvey() {
     if (!dataAuthAccepted) {
       nextErrors.dataAuth = 'Marca la autorización de datos de prueba para continuar.';
     }
-    if (!hasSignature) {
+    if (!signatureUrl) {
       nextErrors.signature = 'Dibuja una firma ficticia de prueba antes de revisar la respuesta simulada.';
     }
 
@@ -289,6 +316,23 @@ function ActorSurvey() {
       return;
     }
 
+    if (capture && documentType && signatureUrl && globalValuation !== null && recommendation !== null) {
+      onCompleted?.({
+        tipo_actor: actorType,
+        tipo_documento: documentType,
+        numero_documento: fictitiousId.trim(),
+        nombre: fictitiousName.trim(),
+        respuestas: DIMENSIONS.map(({ id }) => scores[id]!),
+        valoracion_global: globalValuation,
+        recomendacion: recommendation,
+        mejor_parte: bestPart.trim() || undefined,
+        mejoraria: whatToImprove.trim() || undefined,
+        sugerencias: suggestions.trim() || undefined,
+        autoriza_datos: dataAuthAccepted,
+        autoriza_imagen: imageAuthAccepted,
+        firma_data_url: signatureUrl,
+      });
+    }
     setReviewRequested(true);
   };
 
@@ -304,7 +348,7 @@ function ActorSurvey() {
     >
       <p className="flex items-start gap-2 rounded-lg border border-status-pending/30 bg-status-pending-bg px-3 py-2.5 text-xs leading-relaxed">
         <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-status-pending" />
-        <span>Usa solo datos y firmas ficticios. Nada se guarda ni se envía.</span>
+        <span>{capture ? 'Solo datos y firmas ficticios. La encuesta de prueba se guarda con la ficha.' : 'Usa solo datos y firmas ficticios. Nada se guarda ni se envía.'}</span>
       </p>
       <div className="space-y-5">
           <div className="min-w-0 space-y-5">
@@ -330,6 +374,8 @@ function ActorSurvey() {
                       value={actorType}
                       onChange={(event) => {
                         setActorType(event.target.value);
+                        setSignatureResetCount((count) => count + 1);
+                        setSignatureUrl(null);
                         setReviewRequested(false);
                         clearFieldError('actorType');
                       }}
@@ -354,17 +400,42 @@ function ActorSurvey() {
 
                 <div className="min-w-0">
                   <label className="block">
-                    <span className="mb-1.5 block text-sm font-semibold">Identificación ficticia *</span>
+                    <span className="mb-1.5 block text-sm font-semibold">Tipo de documento *</span>
+                    <select
+                      aria-label="Tipo de documento"
+                      aria-invalid={Boolean(errors.documentType)}
+                      value={documentType}
+                      onChange={(event) => {
+                        setDocumentType(event.target.value as ActorDocumentType | '');
+                        setReviewRequested(false);
+                        clearFieldError('documentType');
+                        setSignatureResetCount((count) => count + 1);
+                        setSignatureUrl(null);
+                      }}
+                      className="min-h-11 w-full rounded-xl border border-border-strong bg-surface px-3 text-base focus:border-brand-blue"
+                    >
+                      <option value="">Selecciona un documento</option>
+                      {ACTOR_DOCUMENT_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                  </label>
+                  {errors.documentType && <p role="alert" className="mt-1 text-xs font-semibold text-status-error">{errors.documentType}</p>}
+                </div>
+
+                <div className="min-w-0">
+                  <label className="block">
+                    <span className="mb-1.5 block text-sm font-semibold">Número de documento *</span>
                     <input
                       type="text"
-                      aria-label="Identificación ficticia"
+                      aria-label="Número de documento"
                       aria-invalid={Boolean(errors.fictitiousId)}
                       autoComplete="off"
-                      maxLength={120}
+                      maxLength={64}
                       placeholder="Ej. QA-001"
                       value={fictitiousId}
                       onChange={(event) => {
                         setFictitiousId(event.target.value);
+                        setSignatureResetCount((count) => count + 1);
+                        setSignatureUrl(null);
                         setReviewRequested(false);
                         if (event.target.value.trim()) {
                           clearFieldError('fictitiousId');
@@ -384,10 +455,10 @@ function ActorSurvey() {
 
                 <div className="min-w-0">
                   <label className="block">
-                    <span className="mb-1.5 block text-sm font-semibold">Nombre ficticio *</span>
+                    <span className="mb-1.5 block text-sm font-semibold">Nombre completo *</span>
                     <input
                       type="text"
-                      aria-label="Nombre ficticio"
+                      aria-label="Nombre completo"
                       aria-invalid={Boolean(errors.fictitiousName)}
                       autoComplete="off"
                       maxLength={80}
@@ -395,6 +466,8 @@ function ActorSurvey() {
                       value={fictitiousName}
                       onChange={(event) => {
                         setFictitiousName(event.target.value);
+                        setSignatureResetCount((count) => count + 1);
+                        setSignatureUrl(null);
                         if (event.target.value.trim()) clearFieldError('fictitiousName');
                         setReviewRequested(false);
                       }}
@@ -563,8 +636,8 @@ function ActorSurvey() {
                   Autorizaciones simuladas y firma de prueba
                 </h2>
                 <p className="mt-1 text-sm text-ink-secondary">
-                  Casillas sin premarcar y firma en memoria exclusivamente para validar la experiencia de pantalla. No
-                  guarda, sube ni transmite nada.
+                  {capture ? 'No uses datos ni firma reales. La firma acompaña la autorización de prueba.'
+                    : 'Casillas sin premarcar y firma en memoria exclusivamente para validar la pantalla. No se envía ni se guarda.'}
                 </p>
               </div>
 
@@ -577,6 +650,8 @@ function ActorSurvey() {
                       aria-invalid={Boolean(errors.dataAuth)}
                       onChange={(event) => {
                         setDataAuthAccepted(event.target.checked);
+                        setSignatureResetCount((count) => count + 1);
+                        setSignatureUrl(null);
                         setReviewRequested(false);
                         if (event.target.checked) {
                           clearFieldError('dataAuth');
@@ -589,8 +664,8 @@ function ActorSurvey() {
                         Autorización de tratamiento de datos de prueba (demo) *
                       </span>
                       <span className="mt-0.5 block text-xs leading-relaxed text-ink-secondary">
-                        Obligatoria solo para simular el cierre en esta demo. No autoriza tratamiento real de datos ni
-                        genera registro en servidor o dispositivo.
+                        {capture ? 'Esta casilla no autoriza el tratamiento de datos reales.'
+                          : 'No autoriza tratamiento real ni genera un registro persistente.'}
                       </span>
                     </span>
                   </label>
@@ -608,6 +683,8 @@ function ActorSurvey() {
                       checked={imageAuthAccepted}
                       onChange={(event) => {
                         setImageAuthAccepted(event.target.checked);
+                        setSignatureResetCount((count) => count + 1);
+                        setSignatureUrl(null);
                         setReviewRequested(false);
                       }}
                       className="mt-0.5 h-5 w-5 shrink-0 rounded border-border-strong accent-accent"
@@ -630,11 +707,11 @@ function ActorSurvey() {
                   <SignaturePad
                     ariaLabel="Área de firma simulada de demostración"
                     clearLabel="Borrar firma"
-                    helperText="Firma simulada solo para demostración en memoria. Nunca se guarda, sube ni transmite."
+                    helperText={capture ? 'Dibuja una firma ficticia. Se guarda con la ficha de prueba.' : 'Firma simulada en memoria. No se guarda ni se envía.'}
                     resetTrigger={signatureResetCount}
                     error={errors.signature}
-                    onChange={({ hasSignature: signed }) => {
-                      setHasSignature(signed);
+                    onChange={({ hasSignature: signed, previewUrl }) => {
+                      setSignatureUrl(signed ? previewUrl : null);
                       setReviewRequested(false);
                       if (signed) {
                         clearFieldError('signature');
@@ -669,7 +746,7 @@ function ActorSurvey() {
                 onClick={handleReview}
                 className="min-h-11 rounded-full bg-accent px-5 text-sm font-semibold text-white shadow-sm hover:bg-accent-hover"
               >
-                Revisar respuesta simulada
+                {capture ? 'Terminar encuesta de prueba' : 'Revisar respuesta simulada'}
               </button>
             </div>
 
@@ -700,7 +777,8 @@ function ActorSurvey() {
                       Tipo de actor: {actorType} · Autorización de imagen simulada: {imageAuthAccepted ? 'marcada' : 'no marcada'}.
                     </p>
                     <p className="text-xs font-semibold text-ink-secondary">
-                      Resultado simulado en memoria. No se guardó ni se envió.
+                      {capture ? 'Encuesta de prueba completa. Guarda la ficha para sincronizarla.'
+                        : 'Resultado simulado en memoria. No se guardó ni se envió.'}
                     </p>
                   </div>
                 </div>
