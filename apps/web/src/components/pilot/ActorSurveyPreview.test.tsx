@@ -111,10 +111,24 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     const document = screen.getByLabelText('Tipo de documento');
     expect(within(document).getByRole('option', { name: 'Cédula de ciudadanía' })).toHaveValue('CC');
     const procedencia = screen.getByLabelText('Número de documento');
-    expect(procedencia).toHaveAttribute('placeholder', 'Ej. QA-001');
+    expect(procedencia).toHaveAttribute('placeholder', 'Número ficticio');
 
     expect(screen.getByLabelText(/Nombre completo/i)).toBeInTheDocument();
     expect(screen.queryByText(/representante de grupo/i)).not.toBeInTheDocument();
+  });
+
+  it('explica el formato del documento de prueba sin mostrar un número predefinido', async () => {
+    const user = userEvent.setup();
+    renderSurvey({ capture: true });
+    const number = screen.getByLabelText('Número de documento');
+    expect(number).toHaveValue('');
+    expect(number).toHaveAccessibleDescription('Escribe QA- seguido de 3 a 12 dígitos. No uses un documento real.');
+
+    await user.type(number, '123456');
+    await user.click(screen.getByRole('button', { name: 'Terminar encuesta de prueba' }));
+    expect(number).toBeInvalid();
+    expect(number).toHaveAccessibleDescription(/El número debe empezar por QA-/);
+    expect(screen.queryByText(/QA-001/)).not.toBeInTheDocument();
   });
 
   it('muestra las ocho dimensiones reales del Anexo B y las tres preguntas abiertas', () => {

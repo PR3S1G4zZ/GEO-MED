@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { CheckCircle2, RotateCcw, ShieldAlert, TriangleAlert } from 'lucide-react';
 import { SignaturePad } from '../form/SignaturePad';
 import { ACTOR_DOCUMENT_TYPES, type ActorDocumentType, type InventoryActorSurvey } from '../../types/inventory';
@@ -204,6 +204,7 @@ export function ActorSurveyPreview({ capture = false, saved, onCompleted }: Acto
 }
 
 function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?: ActorSurveyPreviewProps['onCompleted'] }) {
+  const documentHelpId = useId();
   const [actorType, setActorType] = useState('');
   const [documentType, setDocumentType] = useState<ActorDocumentType | ''>('');
   const [fictitiousId, setFictitiousId] = useState('');
@@ -285,7 +286,7 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
     if (!fictitiousId.trim()) {
       nextErrors.fictitiousId = 'Ingresa un número de documento ficticio.';
     } else if (capture && !/^QA-[0-9]{3,12}$/.test(fictitiousId.trim())) {
-      nextErrors.fictitiousId = 'Usa un número de prueba como QA-001. No ingreses un documento real.';
+      nextErrors.fictitiousId = 'El número debe empezar por QA- y tener entre 3 y 12 dígitos después del guion.';
     }
     if (Array.from(fictitiousName.trim()).length < 2) {
       nextErrors.fictitiousName = 'Ingresa un nombre ficticio.';
@@ -428,9 +429,10 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                       type="text"
                       aria-label="Número de documento"
                       aria-invalid={Boolean(errors.fictitiousId)}
+                      aria-describedby={capture || errors.fictitiousId ? documentHelpId : undefined}
                       autoComplete="off"
                       maxLength={64}
-                      placeholder="Ej. QA-001"
+                      placeholder="Número ficticio"
                       value={fictitiousId}
                       onChange={(event) => {
                         setFictitiousId(event.target.value);
@@ -446,11 +448,15 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                       }`}
                     />
                   </label>
-                  {errors.fictitiousId && (
-                    <p role="alert" className="mt-1 text-xs font-semibold text-status-error">
+                  {errors.fictitiousId ? (
+                    <p id={documentHelpId} role="alert" className="mt-1 text-xs font-semibold text-status-error">
                       {errors.fictitiousId}
                     </p>
-                  )}
+                  ) : capture ? (
+                    <p id={documentHelpId} className="mt-1 text-xs text-ink-secondary">
+                      Escribe QA- seguido de 3 a 12 dígitos. No uses un documento real.
+                    </p>
+                  ) : null}
                 </div>
 
                 <div className="min-w-0">
