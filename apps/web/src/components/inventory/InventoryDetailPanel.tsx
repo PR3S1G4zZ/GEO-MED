@@ -1,4 +1,5 @@
 import { ArrowLeft, MapPin, Pencil } from 'lucide-react';
+import { GoogleMapsLink } from '../common/GoogleMapsLink';
 import {
   INVENTORY_PRIORITIZATION_WEIGHTS,
   INVENTORY_SECTOR_LABELS,
@@ -122,6 +123,9 @@ export function InventoryDetailPanel({ record, onClose, onCenterMap, onEdit }: I
               </span>
             )}
             {result && <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">{formatNumber(result.puntaje_total)}/100 · {classificationLabel(result.clasificacion)}</span>}
+          </div>
+          <div className="mt-3 empty:hidden">
+            <GoogleMapsLink latitude={record.gps?.latitud} longitude={record.gps?.longitud} />
           </div>
         </header>
 

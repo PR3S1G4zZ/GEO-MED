@@ -26,7 +26,25 @@ describe('InventoryDetailPanel', () => {
     expect(screen.getByText('Sin ruta asignada')).toBeInTheDocument();
     expect(screen.getByText('1005')).toBeInTheDocument();
     expect(screen.getByText('Esta ficha no tiene coordenadas GPS.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Ver en Google Maps' })).not.toBeInTheDocument();
     expect(screen.queryByText('undefined')).not.toBeInTheDocument();
+  });
+
+  it('abre el GPS exacto en Google Maps sin usar dirección ni datos privados', () => {
+    const record: InventoryViewerItem = {
+      id: 'gps-link', codigo: 'DEP-010', sector_codigo: 'DEP', nombre: 'Punto de prueba', tipo: 'Atractivo',
+      direccion_autorizada: 'Dirección escrita que no mueve el pin',
+      gps: { latitud: 6.208934568, longitud: -75.49958712, precision_gps: 6, metodo: 'web_geolocation', fecha_captura: '2026-12-16T10:00:00Z' },
+    };
+    const { rerender } = render(<InventoryDetailPanel record={record} onClose={vi.fn()} />);
+    const link = screen.getByRole('link', { name: 'Ver en Google Maps' });
+    const url = new URL(link.getAttribute('href')!);
+    expect(url.origin + url.pathname).toBe('https://www.google.com/maps/search/');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ api: '1', query: '6.208934568,-75.49958712' });
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    rerender(<InventoryDetailPanel record={{ ...record, gps: { ...record.gps!, latitud: 150 } }} onClose={vi.fn()} />);
+    expect(screen.queryByRole('link', { name: 'Ver en Google Maps' })).not.toBeInTheDocument();
   });
 
   it('muestra subtotales ponderados (nota/5)*peso junto a cada criterio incluyendo puntaje cero', () => {

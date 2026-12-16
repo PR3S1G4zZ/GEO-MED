@@ -475,6 +475,11 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await expect(explorer.getByText('Taller Histórico La Floresta E2E')).toBeVisible({ timeout: 10_000 });
     await expect(explorer.getByText('Sin ruta asignada').first()).toBeVisible();
     await expect(explorer.getByText(historical.codigo)).toBeVisible();
+    await explorer.getByRole('button', { name: /Taller Histórico La Floresta E2E/i }).click();
+    const maps = pubPage.getByRole('link', { name: 'Ver en Google Maps' });
+    await expect(maps).toBeVisible();
+    expect(new URL((await maps.getAttribute('href'))!).searchParams.get('query')).toBe('6.2584,-75.5968');
+    await pubPage.getByRole('button', { name: 'Volver al inventario' }).click();
     // Filtering by route hides unassigned historical point cleanly
     await pubPage.getByLabel('Sector', { exact: true }).selectOption('DEP');
     await expect(explorer.getByText('Taller Histórico La Floresta E2E')).toHaveCount(0);
