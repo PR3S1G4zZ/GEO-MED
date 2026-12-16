@@ -126,23 +126,23 @@ function ScaleRadioGroup({
 }: ScaleRadioGroupProps) {
   return (
     <fieldset
-      className={`rounded-xl border p-3 sm:px-4 ${
-        error ? 'border-status-error bg-status-error-bg/30' : 'border-border-subtle bg-canvas/60'
+      className={`min-w-0 border-t px-0 py-2 sm:px-1 sm:py-2.5 ${
+        error ? 'border-status-error bg-status-error-bg/30' : 'border-border-subtle'
       }`}
     >
       <legend className="sr-only">{title}</legend>
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+      <div className="grid gap-1.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-3">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-ink-primary">{title}</h3>
-          {description && <p className="mt-0.5 text-xs leading-relaxed text-ink-secondary">{description}</p>}
+          {description && <p className="mt-0.5 text-xs leading-snug text-ink-secondary sm:leading-relaxed">{description}</p>}
         </div>
         <div
           role="radiogroup"
           aria-label={groupAriaLabel}
-          className="flex items-center justify-between gap-2 sm:justify-end"
+          className="grid grid-cols-5 items-center gap-1 sm:w-64 sm:gap-1.5"
         >
           {SCALE.map((point) => (
-            <label key={point} className="group flex min-h-11 min-w-11 cursor-pointer flex-col items-center gap-1">
+            <label key={point} className="group flex min-h-11 min-w-0 cursor-pointer items-center">
               <input
                 type="radio"
                 name={name}
@@ -154,11 +154,10 @@ function ScaleRadioGroup({
               />
               <span
                 aria-hidden="true"
-                className="flex h-11 w-11 items-center justify-center rounded-full border border-border-strong bg-surface text-sm font-semibold text-ink-secondary transition group-hover:border-brand-blue peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-blue peer-checked:border-accent peer-checked:bg-accent peer-checked:text-white"
+                className="flex min-h-11 w-full items-center justify-center rounded-lg border border-border-strong bg-surface text-sm font-semibold text-ink-secondary transition group-hover:border-brand-blue peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-blue peer-checked:border-accent peer-checked:bg-accent peer-checked:text-white"
               >
                 {point}
               </span>
-              <span className="text-[10px] text-ink-muted">{point === 1 ? 'Bajo' : point === 5 ? 'Alto' : '\u00a0'}</span>
             </label>
           ))}
         </div>
@@ -291,7 +290,7 @@ export function PilotDemo({ onClose }: PilotDemoProps) {
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="min-w-0">
             <p className="font-display text-sm font-bold tracking-tight sm:text-base">GEO-MED</p>
-            <p className="truncate text-xs text-ink-secondary">Recorrido piloto · Anexo B (demostración)</p>
+            <p className="truncate text-xs text-ink-secondary">Encuesta piloto · Anexo B</p>
           </div>
           <button
             type="button"
@@ -305,34 +304,15 @@ export function PilotDemo({ onClose }: PilotDemoProps) {
       </header>
 
       <main aria-label="Formulario demostrativo del Anexo B" className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-6 sm:py-8">
-        <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-end">
-          <div className="space-y-3">
-            <span className="inline-flex items-center gap-2 rounded-full border border-status-pending/40 bg-status-pending-bg px-3.5 py-1.5 text-xs font-bold text-status-pending">
-              Demo: usa solo datos y firmas ficticios
-            </span>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-accent">
-                Anexo B · Evaluación simulada
-              </p>
-              <h1 id="pilot-demo-title" className="mt-1 font-display text-2xl font-bold tracking-tight sm:text-3xl">
-                Evaluación del recorrido piloto
-              </h1>
-              <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink-secondary sm:text-base">
-                Demostración independiente para validar el flujo del Anexo B. No aplica a cada punto del inventario,
-                no bloquea el guardado ni la sincronización de la ficha A+C, y nunca guarda, sube ni transmite datos o
-                firmas reales.
-              </p>
-            </div>
-          </div>
-          <div className="rounded-2xl border border-status-pending/30 bg-status-pending-bg p-4 text-sm leading-relaxed text-ink-primary">
-            <div className="flex items-start gap-2">
-              <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-status-pending" />
-              <p>
-                Ingresa únicamente datos ficticios y trazos de prueba. Todo vive solo en memoria de esta pantalla y se
-                descarta al salir o restablecer.
-              </p>
-            </div>
-          </div>
+        <section aria-labelledby="pilot-demo-title" className="space-y-2.5">
+          <h1 id="pilot-demo-title" className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
+            Evaluación del recorrido piloto
+          </h1>
+          <p className="text-sm text-ink-secondary">Evalúa el recorrido completo, no cada punto del inventario.</p>
+          <p className="flex items-start gap-2 rounded-lg border border-status-pending/30 bg-status-pending-bg px-3 py-2.5 text-xs leading-relaxed text-ink-primary">
+            <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-status-pending" />
+            <span>Usa solo datos y firmas ficticios. Nada se guarda ni se envía.</span>
+          </p>
         </section>
 
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
@@ -479,13 +459,12 @@ export function PilotDemo({ onClose }: PilotDemoProps) {
                     Ocho dimensiones de evaluación (Anexo B)
                   </h2>
                   <p className="mt-1 text-sm text-ink-secondary">
-                    Califica cada dimensión de 1 a 5. Su promedio se calcula aparte de la valoración global.
+                    1 = bajo, 5 = alto. El promedio no incluye la valoración global.
                   </p>
                 </div>
-                <p className="text-xs font-medium text-ink-muted">Escala 1 (bajo) a 5 (alto)</p>
               </div>
 
-              <div className="space-y-3">
+              <div>
                 {DIMENSIONS.map((dimension) => (
                   <ScaleRadioGroup
                     key={dimension.id}
@@ -817,18 +796,7 @@ export function PilotDemo({ onClose }: PilotDemoProps) {
               </div>
             </section>
 
-            <section
-              aria-label="Límites de la demostración"
-              className="rounded-2xl border border-border-subtle bg-surface p-4 text-sm leading-relaxed shadow-sm"
-            >
-              <h2 className="font-semibold">Límites de esta pantalla</h2>
-              <ul className="mt-2 space-y-1.5 text-ink-secondary">
-                <li>• Demo independiente: no aplica a cada punto del inventario.</li>
-                <li>• No bloquea el guardado ni la sincronización de la ficha A+C.</li>
-                <li>• Las respuestas y la firma viven solo en memoria y se descartan al salir.</li>
-                <li>• Cero escrituras en IndexedDB o localStorage y cero envíos al servidor.</li>
-              </ul>
-            </section>
+
           </aside>
         </div>
       </main>

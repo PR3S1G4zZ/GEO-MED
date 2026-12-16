@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import {
   COMUNAS_CORREGIMIENTOS,
   getBarriosByComuna,
@@ -782,6 +783,37 @@ function buildObservationsPayload(
   return preserveEmptyMap ? {} : undefined;
 }
 
+function OptionalObservation({
+  compact,
+  value,
+  label,
+  children,
+}: {
+  compact: boolean;
+  value: string;
+  label: string;
+  children: React.ReactNode;
+}) {
+  const detailsRef = useRef<HTMLDetailsElement | null>(null);
+  const hasNote = Boolean(value.trim());
+  useEffect(() => {
+    // Reopening a saved record/draft must display the existing note.
+    if (compact && hasNote && detailsRef.current) detailsRef.current.open = true;
+  }, [compact, hasNote]);
+
+  if (!compact) return <div>{children}</div>;
+  return (
+    <details ref={detailsRef} className="group/observation">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-xs font-semibold text-accent [&::-webkit-details-marker]:hidden">
+        <ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open/observation:rotate-180" />
+        <span>{hasNote ? 'Observación' : 'Agregar observación'}</span>
+        <span className="sr-only"> de {label}</span>
+      </summary>
+      <div className="pb-1">{children}</div>
+    </details>
+  );
+}
+
 export function InventoryFormDialog({
   open,
   isOnline,
@@ -795,6 +827,7 @@ export function InventoryFormDialog({
   externalModalOpen = false,
 }: InventoryFormDialogProps) {
   const author = useAppStore((state) => state.authSession?.user);
+  const compact = useIsMobile();
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRefs = useRef<Array<HTMLInputElement | null>>([]);
@@ -1604,6 +1637,7 @@ export function InventoryFormDialog({
               <button
                 type="button"
                 aria-label="Cerrar ficha de inventario"
+                disabled={submitting}
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-secondary hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
@@ -2669,7 +2703,7 @@ export function InventoryFormDialog({
                           </label>
                         ))}
                       </div>
-                      <div>
+                      <OptionalObservation compact={compact} value={accesibilidad[key].observacion} label={label}>
                         <label
                           htmlFor={`acc-${key}-obs`}
                           className="mb-1 block text-xs font-medium text-ink-secondary"
@@ -2689,7 +2723,7 @@ export function InventoryFormDialog({
                           className={fieldClassName}
                           placeholder="Barreras, apoyos físicos o condiciones de disponibilidad"
                         />
-                      </div>
+                      </OptionalObservation>
                     </fieldset>
                   ))}
                 </div>
@@ -2883,7 +2917,7 @@ export function InventoryFormDialog({
                               </p>
                             )}
                           </div>
-                          <div>
+                          <OptionalObservation compact={compact} value={obsDraft[key]} label={label}>
                             <label
                               htmlFor={`inventory-obs-${key}`}
                               className="mb-1 block text-xs font-medium text-ink-secondary"
@@ -2904,7 +2938,7 @@ export function InventoryFormDialog({
                               className={`${fieldClassName} min-h-20 resize-y`}
                               placeholder="Justificación o hallazgo de campo (opcional)"
                             />
-                          </div>
+                          </OptionalObservation>
                         </div>
                       </div>
                     );
@@ -3208,11 +3242,11 @@ export function InventoryFormDialog({
             </div>
 
             <footer
-              className="flex shrink-0 flex-col-reverse gap-2 border-t border-border-subtle bg-surface px-4 py-3 sm:flex-row sm:items-center sm:justify-between md:px-6"
-              style={{ paddingBottom: 'max(12px, var(--safe-bottom))' }}
+              className="flex shrink-0 items-center justify-between gap-2 border-t border-border-subtle bg-surface px-3 pt-2 md:px-6 md:py-3"
+              style={{ paddingBottom: 'max(10px, var(--safe-bottom))' }}
             >
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Dialog.Close asChild>
+              <div className="flex shrink-0 items-center gap-2">
+                {!compact && <Dialog.Close asChild>
                   <button
                     type="button"
                     disabled={submitting}
@@ -3220,7 +3254,7 @@ export function InventoryFormDialog({
                   >
                     Cancelar
                   </button>
-                </Dialog.Close>
+                </Dialog.Close>}
                 {onSaveDraft && !isEditing && (
                   <button
                     type="button"
@@ -3232,7 +3266,7 @@ export function InventoryFormDialog({
                       savedPhotosLoadFailed ||
                       Boolean(authorError)
                     }
-                    className="min-h-11 rounded-full border border-border-strong bg-canvas px-4 text-sm font-semibold text-ink-secondary hover:text-ink-primary disabled:opacity-60"
+                    className="min-h-11 rounded-lg px-2 text-xs font-semibold text-accent hover:bg-accent-soft disabled:opacity-60 md:rounded-full md:border md:border-border-strong md:bg-canvas md:px-4 md:text-sm md:text-ink-secondary"
                   >
                     {submitting ? 'Guardando…' : 'Guardar borrador'}
                   </button>
@@ -3249,7 +3283,7 @@ export function InventoryFormDialog({
                   Boolean(authorError) ||
                   (isEditing && !onUpdateRecord)
                 }
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-accent px-6 text-sm font-semibold text-white shadow-sm hover:bg-accent-hover disabled:opacity-60"
+                className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-accent px-3 text-sm font-semibold text-white shadow-sm hover:bg-accent-hover disabled:opacity-60 md:min-h-12 md:flex-none md:px-6"
               >
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                 {submitting ? 'Guardando…' : isEditing ? 'Guardar cambios' : 'Guardar ficha'}

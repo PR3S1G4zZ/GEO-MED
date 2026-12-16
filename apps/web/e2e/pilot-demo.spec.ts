@@ -121,8 +121,8 @@ test.describe('Demo del recorrido piloto (Anexo B)', () => {
       demoOpened = true;
 
       await expect(page.getByRole('heading', { name: 'Evaluación del recorrido piloto' })).toBeVisible();
-      await expect(page.getByText('Demo: usa solo datos y firmas ficticios')).toBeVisible();
-      await expect(page.getByText(/no aplica a cada punto del inventario/i).first()).toBeVisible();
+      await expect(page.getByText('Usa solo datos y firmas ficticios. Nada se guarda ni se envía.')).toBeVisible();
+      await expect(page.getByText(/no cada punto del inventario/i).first()).toBeVisible();
       await expect(page.locator('input[type="file"]')).toHaveCount(0);
       await expect(page.getByTestId('signature-canvas')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Borrar firma' })).toBeVisible();
@@ -148,7 +148,7 @@ test.describe('Demo del recorrido piloto (Anexo B)', () => {
       await expect(page.getByText(/Marca la autorización de datos de prueba/i)).toBeVisible();
       await expect(page.getByText(/Dibuja una firma ficticia de prueba/i)).toBeVisible();
 
-      await page.getByLabel(/Recorrido piloto/i).selectOption('Santa Elena · Deporte');
+      await page.getByLabel('Recorrido piloto', { exact: true }).selectOption('Santa Elena · Deporte');
       await page.getByLabel(/Tipo de actor/i).selectOption('Operador');
       await page.getByLabel(/Procedencia ficticia/i).fill('Comuna 11 / Visitante ficticio');
       await page.getByLabel(/Nombre o alias ficticio/i).fill('Alias Demo QA');
@@ -208,7 +208,7 @@ test.describe('Demo del recorrido piloto (Anexo B)', () => {
       await expect(imageAuthCheckbox).not.toBeChecked();
       await expect(page.getByText('Dibuja tu firma aquí')).toBeVisible();
 
-      await page.getByLabel(/Recorrido piloto/i).selectOption('Ruta Deporte');
+      await page.getByLabel('Recorrido piloto', { exact: true }).selectOption('Ruta Deporte');
       await page.getByLabel(/Tipo de actor/i).selectOption('Otro');
       await page.getByLabel(/Procedencia ficticia/i).fill('Corregimiento ficticio');
       for (const dimension of DIMENSIONS) {

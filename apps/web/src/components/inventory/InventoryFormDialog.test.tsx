@@ -219,6 +219,37 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeInTheDocument();
   });
 
+  it('en móvil abre las observaciones guardadas y deja plegadas las vacías', () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    try {
+      renderDialog({ initialRecord: {
+        ...makeEditableRecord(),
+        accesibilidad_detalle: {
+          movilidad_reducida: { estado: 'parcial', observacion: 'Rampa al costado' },
+          senalizacion: { estado: 'por_verificar' },
+          material_ingles: { estado: 'por_verificar' },
+          atencion_oral_ingles: { estado: 'por_verificar' },
+          guianza_ingles: { estado: 'por_verificar' },
+        },
+      } });
+      const notes = [
+        [/Observación de movilidad reducida/i, 'Rampa al costado'],
+        [/Observación de Pertinencia con el eje de entretenimiento/i, 'Buena alineación cultural'],
+      ] as const;
+      for (const [name, value] of notes) {
+        const field = screen.getByLabelText(name);
+        expect(field).toHaveValue(value);
+        expect(field.closest('details')).toHaveAttribute('open');
+      }
+      expect(screen.getByLabelText(/Observación de señalización/i).closest('details')).not.toHaveAttribute('open');
+      expect(screen.getByLabelText(/Observación de Accesibilidad física y comunicacional/i).closest('details')).not.toHaveAttribute('open');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('muestra etiquetas legibles de Ruta/subruta sin códigos internos y el catálogo oficial de Tipo de registro', () => {
     renderDialog();
     const routeSelect = screen.getByLabelText(/^Ruta \/ subruta/) as HTMLSelectElement;

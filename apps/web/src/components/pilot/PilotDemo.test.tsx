@@ -68,20 +68,19 @@ describe('PilotDemo (Anexo B · Demo)', () => {
     HTMLCanvasElement.prototype.toDataURL = vi.fn(() => 'data:image/png;base64,iVBORw0KGgo=');
   });
 
-  it('muestra la etiqueta Demo visible, aclara que no bloquea A+C y evita gradientes decorativos', () => {
+  it('muestra un aviso único de demo y evita gradientes decorativos', () => {
     const { container } = render(<PilotDemo onClose={() => {}} />);
 
-    expect(screen.getByText('Demo: usa solo datos y firmas ficticios')).toBeVisible();
-    expect(screen.getAllByText(/no aplica a cada punto del inventario/i)[0]).toBeVisible();
-    expect(screen.getAllByText(/no bloquea/i)[0]).toBeVisible();
-    expect(screen.getByText(/nunca guarda, sube ni transmite/i)).toBeVisible();
+    expect(screen.getByText('Usa solo datos y firmas ficticios. Nada se guarda ni se envía.')).toBeVisible();
+    expect(screen.getAllByText(/no cada punto del inventario/i)[0]).toBeVisible();
+    expect(screen.queryByText(/Ingresa únicamente datos ficticios/i)).not.toBeInTheDocument();
     expect(container.innerHTML).not.toMatch(/bg-gradient-/);
   });
 
   it('ofrece los campos de contexto oficiales del piloto sin forzar representante vs participante', () => {
     render(<PilotDemo onClose={() => {}} />);
 
-    const routeSelect = screen.getByLabelText(/Recorrido piloto/i) as HTMLSelectElement;
+    const routeSelect = screen.getByLabelText('Recorrido piloto', { exact: true }) as HTMLSelectElement;
     const routeOptions = Array.from(routeSelect.options)
       .filter((opt) => opt.value !== '')
       .map((opt) => opt.textContent?.trim());
@@ -190,7 +189,7 @@ describe('PilotDemo (Anexo B · Demo)', () => {
     }
 
     // Fill required fields (leaving optional alias and optional image checkbox empty!)
-    await user.selectOptions(screen.getByLabelText(/Recorrido piloto/i), 'Santa Elena · Deporte');
+    await user.selectOptions(screen.getByLabelText('Recorrido piloto', { exact: true }), 'Santa Elena · Deporte');
     await user.selectOptions(screen.getByLabelText(/Tipo de actor/i), 'Operador');
     await user.type(screen.getByLabelText(/Procedencia ficticia/i), 'Comuna 11 ficticia');
 
@@ -228,7 +227,7 @@ describe('PilotDemo (Anexo B · Demo)', () => {
 
     render(<PilotDemo onClose={() => {}} />);
 
-    await user.selectOptions(screen.getByLabelText(/Recorrido piloto/i), 'Ruta Deporte');
+    await user.selectOptions(screen.getByLabelText('Recorrido piloto', { exact: true }), 'Ruta Deporte');
     await user.selectOptions(screen.getByLabelText(/Tipo de actor/i), 'Comunidad');
     await user.type(screen.getByLabelText(/Procedencia ficticia/i), 'Comuna 14 ficticia');
     await user.type(screen.getByLabelText(/Nombre o alias ficticio/i), 'Alias Demo');
@@ -256,7 +255,7 @@ describe('PilotDemo (Anexo B · Demo)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Restablecer demo' }));
 
-    expect(screen.getByLabelText(/Recorrido piloto/i)).toHaveValue('');
+    expect(screen.getByLabelText('Recorrido piloto', { exact: true })).toHaveValue('');
     expect(screen.getByLabelText(/Tipo de actor/i)).toHaveValue('');
     expect(screen.getByLabelText(/Procedencia ficticia/i)).toHaveValue('');
     expect(screen.getByLabelText(/Nombre o alias ficticio/i)).toHaveValue('');
