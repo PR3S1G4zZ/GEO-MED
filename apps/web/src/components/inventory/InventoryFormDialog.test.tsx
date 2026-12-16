@@ -202,6 +202,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
   it('mantiene diseño cívico sobrio sin gradientes ni SignaturePad, con barra de progreso y salto rápido a los diez bloques de captura', () => {
     const { baseElement } = renderDialog({ actorSurveyCapture: true });
     const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(`Diligenciado por: ${testAuthor.nombre}`)).toBeVisible();
 
     expect(dialog.innerHTML).not.toMatch(/bg-gradient-/);
     expect(baseElement.querySelector('canvas')).not.toBeInTheDocument();
@@ -289,7 +290,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(await screen.findByText('6.234567°')).toBeInTheDocument();
     expect(screen.getByText(/no asignamos veredas ficticias/i)).toBeInTheDocument();
     const closingMeta = screen.getByLabelText('Cierre y trazabilidad');
-    expect(within(closingMeta).getByText(/Diligenciado por: Persona de campo de prueba/i)).toBeInTheDocument();
+    expect(screen.getByText(/Diligenciado por: Persona de campo de prueba/i)).toBeInTheDocument();
     expect(within(closingMeta).getByText('Borrador')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Guardar ficha' }));

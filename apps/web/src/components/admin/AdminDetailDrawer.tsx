@@ -57,7 +57,7 @@ interface AdminEstablishmentDetail extends AdminEstablishment {
   creado_por_nombre?: string;
   gps?: InventoryGpsCapture | null;
   ficha?: InventoryPrivateFicha | null;
-  priorizaciones?: InventoryPrioritizationHistory[];
+  priorizaciones?: InventoryPrioritizationHistory[] | null;
   fotografias?: InventoryPrivatePhoto[];
 }
 
@@ -136,8 +136,10 @@ export function AdminDetailDrawer({
   const [editBarrio, setEditBarrio] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
+  const [visibleSignature, setVisibleSignature] = useState<string | null>(null);
 
   useEffect(() => {
+    setVisibleSignature(null);
     if (!establishmentId) {
       setDetail(null);
       setAudit([]);
@@ -310,20 +312,30 @@ export function AdminDetailDrawer({
                   <div className="rounded-xl border border-border-subtle bg-canvas p-2.5">
                     <span className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-ink-secondary">
                       <Shield className="h-3.5 w-3.5 text-accent" />
-                      Firma manuscrita (restringida)
+                      Firma histórica (restringida)
                     </span>
-                    {firmaSrc ? (
+                    {firmaSrc && visibleSignature === firmaSrc ? (
                       <img
                         src={firmaSrc}
                         alt={`Firma de ${detail.consentimiento?.nombre_firmante || detail.responsable || detail.nombre}`}
                         className="h-36 w-full rounded-lg border border-border-subtle bg-surface object-contain p-1"
                       />
+                    ) : firmaSrc ? (
+                      <button type="button" onClick={() => setVisibleSignature(firmaSrc)}
+                        className="min-h-11 rounded-lg border border-border-strong bg-surface px-3 text-xs font-semibold text-ink-primary">
+                        Ver firma histórica
+                      </button>
                     ) : (
                       <div className="flex h-36 items-center justify-center rounded-lg bg-muted text-xs text-ink-muted">
-                        Firma no disponible
+                        Sin firma histórica disponible
                       </div>
                     )}
                   </div>
+                </div>
+
+                <div className="rounded-xl border border-border-subtle bg-canvas p-3 text-xs text-ink-secondary">
+                  <h3 className="font-semibold text-ink-primary">Encuesta del actor</h3>
+                  <p className="mt-1">Su puntaje y firma son distintos del Anexo C y de la firma histórica. Todavía no se muestran en el panel.</p>
                 </div>
 
                 {/* Historical Consent Metadata (preserved verbatim) */}
@@ -916,7 +928,7 @@ function DetailRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function sortEvaluationsNewestFirst(
+export function sortEvaluationsNewestFirst(
   evaluations: readonly InventoryPrioritizationHistory[]
 ): InventoryPrioritizationHistory[] {
   return [...evaluations].sort((a, b) => {
@@ -1059,7 +1071,7 @@ function authBadgeClass(value?: InventoryAutorizacionEstado | null): string {
   }
 }
 
-function classificationLabel(classification: string): string {
+export function classificationLabel(classification: string): string {
   switch (classification) {
     case 'incluida': return 'Incluida';
     case 'complementaria': return 'Complementaria';

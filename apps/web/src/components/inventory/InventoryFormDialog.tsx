@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-import { ActorSurveyPreview } from '../pilot/ActorSurveyPreview';
+import { ActorSurveyConsentExample, ActorSurveyPreview } from '../pilot/ActorSurveyPreview';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import {
   COMUNAS_CORREGIMIENTOS,
@@ -1653,6 +1653,9 @@ export function InventoryFormDialog({
                 Ficha única A+C · Caracterización territorial y priorización técnica · Medellín y
                 Santa Elena
               </Dialog.Description>
+              <p className="mt-1 text-xs text-ink-secondary">
+                {`Diligenciado por: ${displayAuthor}`}
+              </p>
             </div>
             <Dialog.Close asChild>
               <button
@@ -3225,7 +3228,7 @@ export function InventoryFormDialog({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-ink-primary">
                       <CheckCircle2 className="h-4 w-4 text-accent" aria-hidden="true" />
-                      Diligenciado por: {displayAuthor}
+                      Trazabilidad de la ficha
                     </span>
                     <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-semibold ${syncStatusClasses}`}>
                       {syncStatusLabel}
@@ -3252,6 +3255,8 @@ export function InventoryFormDialog({
                       <p className="mt-1 text-sm text-ink-secondary">
                         La encuesta todavía no está habilitada. Puedes guardar la ficha sin completarla.
                       </p>
+                      <p className="mt-1 text-sm text-ink-secondary">Firma bloqueada hasta contar con la autorización institucional.</p>
+                      <ActorSurveyConsentExample />
                     </section>
                   )}
                 </div>

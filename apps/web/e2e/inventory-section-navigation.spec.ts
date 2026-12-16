@@ -48,6 +48,8 @@ test('el paso 10 no muestra identificación ni firma cuando la captura está des
   await dialog.getByRole('button', { name: '10. Encuesta del actor', exact: true }).tap();
   const survey = dialog.getByRole('region', { name: 'Encuesta del actor del punto' });
   await expect(survey.getByText(/todavía no está habilitada/i)).toBeVisible();
+  await expect(survey.getByText(/plantilla de ejemplo · no vigente/i)).toBeVisible();
+  await expect(survey.getByRole('checkbox')).toHaveCount(0);
   await expect(survey.getByLabel('Número de documento')).toHaveCount(0);
   await expect(survey.getByTestId('signature-canvas')).toHaveCount(0);
   await expect(dialog.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '9');

@@ -93,6 +93,31 @@ describe('AdminDashboard (F6)', () => {
     expect(screen.getByRole('button', { name: /Exportar inventario autorizado/i })).toBeInTheDocument();
   });
 
+  it('distingue la última evaluación de cero de una ficha sin evaluación', async () => {
+    const basic = {
+      codigo: 'DEP-100', responsable: 'Responsable', comuna_codigo: '10', comuna_nombre: 'La Candelaria',
+      barrio_codigo: null, barrio_nombre: null, latitud: 6.2, longitud: -75.5, precision_gps: 8,
+      fecha_captura: '2026-12-12T10:00:00Z', estado: 'activo' as const, fotografia_url: null,
+      miniatura_url: null, firma_url: null, sync_state: 'synced' as const, actualizado_en: '2026-12-12T10:01:00Z',
+    };
+    const scores = { pertinencia: 0, accesibilidad: 0, sostenibilidad: 0, calidad_seguridad: 0, logistica: 0, articulacion: 0, promocion: 0, version_formula: 'f1' };
+    const evaluated = { ...basic, id: 'row-1', nombre: 'Ficha evaluada', priorizaciones: [
+      { ...scores, puntaje_total: 88, clasificacion: 'incluida' as const, creado_en: '2026-12-10T12:00:00Z' },
+      { ...scores, puntaje_total: 0, clasificacion: 'solo_inventario' as const, creado_en: '2026-12-12T12:00:00Z' },
+    ]};
+    vi.spyOn(apiClient, 'fetchAdminEstablishments').mockResolvedValue({ total: 2, items: [
+      evaluated, { ...basic, id: 'row-2', codigo: 'DEP-101', nombre: 'Ficha sin evaluar' },
+    ]});
+    vi.spyOn(apiClient, 'fetchSyncJobs').mockResolvedValue({ items: [] });
+    useAppStore.setState({ authSession: { token: 'adm-jwt', user: { id: 'u2', email: 'admin@medellin.local', nombre: 'Admin', rol: 'administrador' } } });
+    renderWithQuery(<AdminDashboard />);
+    const row = await screen.findByRole('row', { name: /Ficha evaluada/i });
+    expect(within(row).getByText(/0 \/ 100 · Solo inventario/i)).toBeVisible();
+    expect(within(row).queryByText(/88 \/ 100/)).not.toBeInTheDocument();
+    const unscored = screen.getByRole('row', { name: /Ficha sin evaluar/i });
+    expect(within(unscored).getByText('Sin evaluación')).toBeVisible();
+  });
+
   it('descarga inventario-autorizado-medellin.geojson con Exportar inventario autorizado, maneja errores y mantiene GeoJSON/Esri JSON', async () => {
     const user = userEvent.setup();
     vi.spyOn(apiClient, 'fetchAdminMetrics').mockResolvedValue({

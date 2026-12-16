@@ -126,8 +126,8 @@ test.describe('Demo del recorrido piloto (Anexo B)', () => {
       await expect(page.getByText('Usa solo datos y firmas ficticios. Nada se guarda ni se envía.')).toBeVisible();
       await expect(page.getByText(/persona que atendió al recolector/i)).toBeVisible();
       await expect(page.getByRole('region', { name: 'Encuesta del actor del punto' }).locator('input[type="file"]')).toHaveCount(0);
-      await expect(page.getByTestId('signature-canvas')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Borrar firma' })).toBeVisible();
+      await expect(page.getByTestId('signature-canvas')).toHaveCount(0);
+      await expect(page.getByText(/Firma bloqueada/i)).toBeVisible();
 
       const dataAuthCheckbox = page.getByRole('checkbox', {
         name: /Autorización de tratamiento de datos de prueba \(demo\)/i,
@@ -148,7 +148,7 @@ test.describe('Demo del recorrido piloto (Anexo B)', () => {
       await expect(page.getByText(/Selecciona la valoración global/i)).toBeVisible();
       await expect(page.getByText(/Selecciona la probabilidad de recomendar/i)).toBeVisible();
       await expect(page.getByText(/Marca la autorización de datos de prueba/i)).toBeVisible();
-      await expect(page.getByText(/Dibuja una firma ficticia de prueba/i)).toBeVisible();
+      await expect(page.getByTestId('signature-canvas')).toHaveCount(0);
 
       await page.getByLabel(/Tipo de actor/i).selectOption('Operador');
       await page.getByLabel('Tipo de documento').selectOption('CC');
@@ -208,7 +208,7 @@ test.describe('Demo del recorrido piloto (Anexo B)', () => {
       await expect(page.getByTestId('pilot-average')).toHaveText('—');
       await expect(dataAuthCheckbox).not.toBeChecked();
       await expect(imageAuthCheckbox).not.toBeChecked();
-      await expect(page.getByText('Dibuja tu firma aquí')).toBeVisible();
+      await expect(page.getByTestId('signature-canvas')).toHaveCount(0);
 
       await page.getByLabel(/Tipo de actor/i).selectOption('Otro');
       await page.getByLabel('Tipo de documento').selectOption('PA');
