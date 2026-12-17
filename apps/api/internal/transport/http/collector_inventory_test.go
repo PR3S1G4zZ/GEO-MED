@@ -83,6 +83,14 @@ func TestCollectorInventoryMineIncludesInactiveOwnRowsOnly(t *testing.T) {
 	get("/admin/users/not-a-uuid/establishments", admin, http.StatusBadRequest)
 	get("/admin/users/"+uuid.NewString()+"/establishments", admin, http.StatusNotFound)
 	get("/admin/users/00000000-0000-4000-8000-000000000002/establishments", admin, http.StatusNotFound)
+	activityPath := "/admin/users/" + collectorID + "/activity"
+	get(activityPath, "", http.StatusUnauthorized)
+	get(activityPath, owner, http.StatusForbidden)
+	get(activityPath+"?limit=0", admin, http.StatusBadRequest)
+	get("/admin/users/"+uuid.NewString()+"/activity", admin, http.StatusNotFound)
+	if r := get(activityPath, admin, http.StatusOK); !strings.Contains(r.Body.String(), `"items":[]`) {
+		t.Fatalf("activity must serialize an empty list: %s", r.Body.String())
+	}
 	endpoints := []string{"0", "1", "2"}
 	seen = map[string]string{}
 	for i, offset := range endpoints {

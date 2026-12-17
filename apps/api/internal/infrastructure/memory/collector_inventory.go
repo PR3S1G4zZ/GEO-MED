@@ -45,3 +45,8 @@ func (m *Repo) CountCollectorInventory(_ context.Context, actor uuid.UUID) (int,
 	}
 	return total, nil
 }
+
+// El repositorio en memoria no guarda auditoría por ficha: la actividad siempre está vacía.
+func (m *Repo) ListCollectorActivity(context.Context, uuid.UUID, int, int) ([]domain.CollectorActivityRow, bool, error) {
+	return []domain.CollectorActivityRow{}, false, nil
+}

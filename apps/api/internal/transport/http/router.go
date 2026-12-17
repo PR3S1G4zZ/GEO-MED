@@ -146,6 +146,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 					collectorAccounts := application.NewCollectorAccounts(accounts)
 					registerCollectorAccounts(adminGroup, collectorAccounts)
 					adminGroup.Get("/users/{id}/establishments", handleAdminCollectorInventory(deps.Repo, collectorAccounts))
+					adminGroup.Get("/users/{id}/activity", handleAdminCollectorActivity(deps.Repo, collectorAccounts))
 				}
 				adminGroup.Get("/metrics", handleAdminMetrics(deps.Admin))
 				adminGroup.Get("/establishments", handleAdminList(deps.Establishments))

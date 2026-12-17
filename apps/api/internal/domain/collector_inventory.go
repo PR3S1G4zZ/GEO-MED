@@ -15,3 +15,13 @@ type CollectorInventoryRow struct {
 	Sector string    `json:"sector_codigo"`
 	Fecha  time.Time `json:"fecha_captura"`
 }
+
+// CollectorActivityRow es una acción auditada que realizó un recolector sobre una ficha.
+type CollectorActivityRow struct {
+	ID                uuid.UUID `json:"id"`
+	EstablecimientoID uuid.UUID `json:"establecimiento_id"`
+	Codigo            string    `json:"codigo"`
+	Nombre            string    `json:"nombre"`
+	Accion            string    `json:"accion"`
+	CreadoEn          time.Time `json:"creado_en"`
+}
