@@ -109,11 +109,16 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(modal.getByRole('button', { name: 'Ver encuesta guardada' })).toHaveAttribute('aria-expanded', 'false');
     const viewSignature = modal.getByRole('button', { name: 'Ver firma de la encuesta' });
     await expect(viewSignature).toBeVisible();
+    await expect(modal.getByText('Tipo de actor', { exact: true })).toHaveCount(0);
+    expect(signatureRequests).toEqual([]);
+    await modal.getByRole('button', { name: 'Ver encuesta guardada' }).click();
+    await expect(modal.getByText('Tipo de actor', { exact: true })).toBeVisible();
     expect((await viewSignature.boundingBox())!.y).toBeLessThan((await modal.getByText('Tipo de actor', { exact: true }).boundingBox())!.y);
     expect(signatureRequests).toEqual([]);
     await viewSignature.click();
     await expect(modal.getByRole('img', { name: /firma de la encuesta/i })).toBeVisible();
     expect(signatureRequests).toHaveLength(1);
+    await modal.getByRole('button', { name: 'Ocultar firma de la encuesta' }).click();
     await modal.getByRole('button', { name: 'Ocultar encuesta' }).click();
     await page.screenshot({ path: test.info().outputPath(`evidencias-${viewport.width}.png`) });
     await expect(modal.getByText('Referencia de prueba')).toHaveCount(0);
