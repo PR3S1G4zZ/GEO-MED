@@ -619,6 +619,13 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     });
   });
 
+  it('acorta el encabezado y el acceso a priorización sin quitar el título completo de la sección', () => {
+    renderDialog();
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/^Caracterización territorial y priorización técnica/);
+    expect(screen.getByRole('button', { name: /^8\. Priorización$/ })).toBeVisible();
+    expect(screen.getByRole('heading', { name: /8\. Matriz de criterios de selección y priorización de experiencias \(Anexo C\)/ })).toBeVisible();
+  });
+
   it('usa Anexo C completo sin mostrar pesos, con observaciones opcionales, estado Sin diligenciar y clasificación sin redondeo', async () => {
     const user = userEvent.setup({ delay: null });
     renderDialog();

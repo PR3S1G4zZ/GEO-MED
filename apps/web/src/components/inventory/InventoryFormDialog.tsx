@@ -282,7 +282,7 @@ const BLOCK_SECTIONS = [
   { id: 'bloque-5', shortLabel: '5. Servicios' },
   { id: 'bloque-6', shortLabel: '6. Accesibilidad' },
   { id: 'bloque-7', shortLabel: '7. Seguridad y sostenibilidad' },
-  { id: 'bloque-8', shortLabel: '8. Priorización (Anexo C)' },
+  { id: 'bloque-8', shortLabel: '8. Priorización' },
   { id: 'bloque-9', shortLabel: '9. Fotos y cierre' },
   { id: 'bloque-10', shortLabel: '10. Encuesta del actor' },
 ] as const;
@@ -1665,7 +1665,7 @@ export function InventoryFormDialog({
                 id="inventory-form-description"
                 className="text-xs text-ink-secondary"
               >
-                Ficha única A+C · Caracterización territorial y priorización técnica · Medellín y
+                Caracterización territorial y priorización técnica · Medellín y
                 Santa Elena
               </Dialog.Description>
               <p className="mt-1 text-xs text-ink-secondary">
