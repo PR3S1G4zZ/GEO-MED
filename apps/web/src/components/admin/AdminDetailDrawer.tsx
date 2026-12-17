@@ -327,15 +327,15 @@ export function AdminDetailDrawer({
           }}
           className="fixed inset-0 z-[1570] flex h-[100dvh] w-full flex-col overflow-hidden bg-surface shadow-float md:m-auto md:h-[min(90dvh,900px)] md:w-[calc(100%_-_3rem)] md:max-w-6xl md:rounded-2xl"
         >
-          <header className="shrink-0 border-b border-border-subtle bg-surface px-4 pb-3 sm:px-6"
+          <header className="shrink-0 border-b border-border-subtle bg-surface px-4 pb-3 sm:flex sm:items-center sm:justify-between sm:gap-5 sm:px-6 sm:pb-4"
             style={{ paddingTop: 'max(8px, var(--safe-top))' }}>
             <Dialog.Close asChild>
-              <button type="button" className="mb-1 inline-flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm font-semibold text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+              <button type="button" className="mb-1 inline-flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm font-semibold text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:order-last sm:mb-0 sm:shrink-0 sm:px-2">
                 <ArrowLeft aria-hidden="true" className="h-4 w-4" />
                 Volver al listado
               </button>
             </Dialog.Close>
-            <div className="flex min-w-0 items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3 sm:pt-1">
               {detail && (
                 coverSrc ? (
                   <img src={coverSrc} alt={coverId ? 'Portada privada del establecimiento' : `Fotografía ${detail.nombre}`}
@@ -351,7 +351,7 @@ export function AdminDetailDrawer({
                   {detail?.nombre ?? 'Detalle administrativo'}
                 </Dialog.Title>
                 {detail && (
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-secondary">
                     <span className="font-mono">{detail.codigo}</span>
                     <span className={`rounded-full px-2 py-0.5 font-semibold ${detail.estado === 'activo' ? 'bg-status-synced-bg text-status-synced' : 'bg-muted text-ink-secondary'}`}>
                       {detail.estado === 'activo' ? 'Activo' : 'Inactivo'}
@@ -375,7 +375,7 @@ export function AdminDetailDrawer({
               setActiveTab(value);
               if (value !== 'evidencias') setVisibleSignature(null);
             }}>
-              <Tabs.List aria-label="Secciones del detalle" className="grid shrink-0 grid-cols-3 border-b border-border-subtle px-4 sm:flex sm:px-6">
+              <Tabs.List aria-label="Secciones del detalle" className="grid shrink-0 grid-cols-3 gap-1 border-b border-border-subtle bg-canvas/50 px-4 sm:flex sm:gap-3 sm:px-6">
                 <Tabs.Trigger value="datos" className={tabClass}>Datos</Tabs.Trigger>
                 <Tabs.Trigger value="evidencias" className={tabClass}>Evidencias</Tabs.Trigger>
                 <Tabs.Trigger value="historial" className={tabClass}>Historial</Tabs.Trigger>
@@ -587,10 +587,8 @@ export function AdminDetailDrawer({
 
                 {/* Photos & Restricted Signature */}
                 <div className="space-y-3">
-                  <div className="rounded-xl border border-border-subtle bg-canvas p-2.5">
-                    <span className="mb-1.5 block text-xs font-semibold text-ink-secondary">
-                      Fotos del establecimiento
-                    </span>
+                  <div className="rounded-xl border border-border-subtle bg-surface p-3.5 sm:p-4">
+                    <h3 className="mb-2 text-base font-semibold text-ink-primary">Fotos del establecimiento</h3>
                     {detail.fotografias?.length ? (
                       <AdminEvidenceGallery
                         coverState={coverState}
@@ -766,14 +764,14 @@ function FichaACInspectionSection({ detail, token, onViewCollector }: {
   const latestEval = sortedEvals[0] ?? null;
 
   return (
-    <div className="space-y-4">
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       {/* Autoría vs Responsable + Identificación */}
-      <section aria-label="Inspección autorizada Ficha A" className="space-y-3 rounded-xl border border-border-subtle p-4 text-xs">
-        <h3 className="text-sm font-semibold text-ink-primary">Datos del establecimiento</h3>
+      <section aria-label="Inspección autorizada Ficha A" className="min-w-0 space-y-4 rounded-xl border border-border-subtle px-4 py-3.5 text-sm">
+        <h3 className="text-base font-semibold text-ink-primary">Datos del establecimiento</h3>
 
-        <div className="grid gap-3 md:grid-cols-2">
-          <div className="rounded-lg bg-canvas p-3">
-            <h4 className="font-semibold text-ink-primary">Autoría original y clasificación</h4>
+        <div className="grid gap-4 border-t border-border-subtle pt-3 sm:grid-cols-2">
+          <div className="min-w-0">
+            <h4 className="text-xs font-semibold text-ink-primary">Autoría original y clasificación</h4>
             <dl className="mt-2 space-y-1">
               <CaptureAuthor key={detail.creado_por ?? detail.id} detail={detail} token={token} onViewCollector={onViewCollector} />
               <DetailRow label="Sector" value={sectorText} />
@@ -786,8 +784,8 @@ function FichaACInspectionSection({ detail, token, onViewCollector }: {
             </dl>
           </div>
 
-          <div className="rounded-lg bg-canvas p-3">
-            <h4 className="font-semibold text-ink-primary">Responsable del establecimiento</h4>
+          <div className="min-w-0 border-t border-border-subtle pt-3 sm:border-t-0 sm:pt-0">
+            <h4 className="text-xs font-semibold text-ink-primary">Responsable del establecimiento</h4>
             <dl className="mt-2 space-y-1">
               <DetailRow
                 label="Nombre"
@@ -850,12 +848,12 @@ function FichaACInspectionSection({ detail, token, onViewCollector }: {
       </section>
 
       {/* Anexo C - Priorización completa */}
-      <section aria-label="Priorización Anexo C" className="space-y-3 rounded-xl border border-border-subtle p-4 text-xs">
-        <h3 className="text-sm font-semibold text-ink-primary">Priorización técnica (Anexo C)</h3>
+      <section aria-label="Priorización Anexo C" className="min-w-0 space-y-3 rounded-xl border border-border-subtle px-4 py-3.5 text-xs">
+        <h3 className="text-base font-semibold text-ink-primary">Priorización técnica (Anexo C)</h3>
         {latestEval ? (
           <EvaluationCard title="Evaluación vigente" evaluation={latestEval} />
         ) : (
-          <p className="rounded-lg bg-canvas p-3 text-ink-secondary">{NO_CAPTURADO}</p>
+          <p className="text-sm text-ink-secondary">Sin evaluación de priorización.</p>
         )}
       </section>
     </div>
@@ -1059,7 +1057,7 @@ function EvaluationCard({ title, evaluation }: { title: string; evaluation: Inve
         Fórmula: <span className="font-mono text-ink-primary">{evaluation.version_formula}</span> · Fecha:{' '}
         {formatDateTime(evaluation.creado_en)}
       </p>
-      <dl className="grid gap-2 sm:grid-cols-2">
+      <dl className="divide-y divide-border-subtle">
         {CRITERIA_ORDER.map((criterion) => {
           const score = evaluation[criterion];
           const weight = INVENTORY_PRIORITIZATION_WEIGHTS[criterion];
@@ -1071,7 +1069,7 @@ function EvaluationCard({ title, evaluation }: { title: string; evaluation: Inve
             : null;
           const obs = evaluation.observaciones?.[criterion];
           return (
-            <div key={criterion} className="rounded-md border border-border-subtle bg-surface p-2">
+            <div key={criterion} className="py-2">
               <div className="flex items-baseline justify-between gap-2">
                 <dt className="font-semibold text-ink-secondary">
                   {CRITERION_LABELS[criterion]} ({weight}%)

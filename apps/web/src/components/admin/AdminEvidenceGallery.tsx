@@ -67,6 +67,13 @@ function PrivatePhoto({ establishmentId, token, photoId, index, portada = false,
   );
 }
 
+interface PreparedReplacement {
+  photoId: string;
+  uploadId: string;
+  blob: Blob;
+  preview: string;
+}
+
 const buttonClass = 'min-h-11 rounded-lg border border-border-strong bg-surface px-3 text-xs font-semibold text-ink-primary disabled:opacity-50';
 
 export function AdminEvidenceGallery({ establishmentId, token, photos, coverState, onPhotosUpdated }: {
@@ -78,6 +85,9 @@ export function AdminEvidenceGallery({ establishmentId, token, photos, coverStat
 }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [replacement, setReplacement] = useState<PreparedReplacement | null>(null);
+  const locked = busy || preparing;
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const id = useId();
@@ -101,11 +111,27 @@ export function AdminEvidenceGallery({ establishmentId, token, photos, coverStat
     }
   };
 
-  const replace = async (photoId: string, file: File) => {
-    const { photoBlob } = await processEstablishmentPhoto(file);
-    const checksum = await sha256Hex(await photoBlob.arrayBuffer());
-    await apiClient.uploadInventoryPhoto(establishmentId, crypto.randomUUID(), photoBlob, checksum, token, photoId);
+  const prepareReplacement = async (photoId: string, file: File) => {
+    if (locked) return;
+    setPreparing(true);
+    setReplacement(null);
+    setError('');
+    setNotice('');
+    try {
+      const { photoBlob, photoDataUrl } = await processEstablishmentPhoto(file);
+      setReplacement({ photoId, uploadId: crypto.randomUUID(), blob: photoBlob, preview: photoDataUrl });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo preparar la vista previa.');
+    } finally {
+      setPreparing(false);
+    }
   };
+
+  const saveReplacement = (proposal: PreparedReplacement) => save(async () => {
+    const checksum = await sha256Hex(await proposal.blob.arrayBuffer());
+    await apiClient.uploadInventoryPhoto(establishmentId, proposal.uploadId, proposal.blob, checksum, token, proposal.photoId);
+    setReplacement(null);
+  });
 
   return (
     <>
@@ -113,7 +139,7 @@ export function AdminEvidenceGallery({ establishmentId, token, photos, coverStat
         <span className="text-xs text-ink-secondary">{ordered.length} {ordered.length === 1 ? 'foto privada' : 'fotos privadas'}</span>
         {onPhotosUpdated && (
           <button type="button" aria-expanded={editing} aria-controls={editing ? id : undefined}
-            onClick={() => setEditing(!editing)} className={buttonClass} disabled={busy}>
+            onClick={() => { setEditing(!editing); setReplacement(null); setError(''); }} className={buttonClass} disabled={locked}>
             {editing ? 'Cerrar edición de fotos' : 'Editar fotos'}
           </button>
         )}
@@ -133,19 +159,19 @@ export function AdminEvidenceGallery({ establishmentId, token, photos, coverStat
       {editing && onPhotosUpdated && (
         <ul id={id} aria-label="Editar fotos privadas" className="mt-3 space-y-2">
           {ordered.map((photo, index) => (
-            <li key={photo.id} className="rounded-lg border border-border-subtle p-2">
+            <li key={photo.id} className="border-t border-border-subtle py-3 first:border-t-0">
               <p className="text-xs font-semibold">Foto {index + 1}{index === 0 ? ' · Portada' : ''}</p>
               <div className="mt-2 flex flex-wrap gap-2">
-                <label className={`${buttonClass} flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-accent`}>
+                <label className={`${buttonClass} relative flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-accent`}>
                   Reemplazar foto {index + 1}
-                  <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} className="sr-only" onChange={(event) => {
+                  <input type="file" accept="image/jpeg,image/png,image/webp" disabled={locked} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" onChange={(event) => {
                     const file = event.currentTarget.files?.[0];
                     event.currentTarget.value = '';
-                    if (file) void save(() => replace(photo.id, file));
+                    if (file) void prepareReplacement(photo.id, file);
                   }} />
                 </label>
                 {index > 0 && (
-                  <button type="button" className={buttonClass} disabled={busy}
+                  <button type="button" className={buttonClass} disabled={locked || Boolean(replacement)}
                     onClick={() => void save(() => apiClient.reorderInventoryPhotos(
                       establishmentId, [photo.id, ...ordered.filter((item) => item.id !== photo.id).map((item) => item.id)], token
                     ))}>
@@ -153,11 +179,30 @@ export function AdminEvidenceGallery({ establishmentId, token, photos, coverStat
                   </button>
                 )}
               </div>
+              {replacement?.photoId === photo.id && (
+                <div className="mt-3 grid items-start gap-3 rounded-lg bg-canvas p-3 sm:grid-cols-2">
+                  <img
+                    src={replacement.preview}
+                    alt={`Vista previa del reemplazo de la foto ${index + 1}`}
+                    className="aspect-[4/3] max-h-48 w-full rounded-lg bg-muted object-contain"
+                  />
+                  <div>
+                    <p className="text-sm font-semibold">Vista previa del reemplazo</p>
+                    <p className="mt-1 text-xs text-ink-secondary">La foto actual se conserva hasta que guardes el cambio.</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button type="button" className="min-h-11 rounded-lg bg-accent px-3 text-xs font-semibold text-white disabled:opacity-50" disabled={locked}
+                        onClick={() => void saveReplacement(replacement)}>Guardar reemplazo</button>
+                      <button type="button" className={buttonClass} disabled={locked}
+                        onClick={() => { setReplacement(null); setError(''); }}>Descartar reemplazo</button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </li>
           ))}
         </ul>
       )}
-      {(busy || notice) && <p role="status" className="mt-2 text-xs text-ink-secondary">{busy ? 'Guardando fotos…' : notice}</p>}
+      {(busy || preparing || notice) && <p role="status" className="mt-2 text-xs text-ink-secondary">{busy ? 'Guardando fotos…' : preparing ? 'Preparando vista previa…' : notice}</p>}
       {error && <p role="alert" className="mt-2 text-xs text-status-error">{error}</p>}
     </>
   );
