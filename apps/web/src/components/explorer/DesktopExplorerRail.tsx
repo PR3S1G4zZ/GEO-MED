@@ -8,6 +8,7 @@ import { EstablishmentDetailPanel } from './EstablishmentDetailPanel';
 
 interface DesktopExplorerRailProps {
   establishments: PublicEstablishment[];
+  inventoryInVereda?: number;
   isLoading: boolean;
   errorMessage: string | null;
   isSyncing: boolean;
@@ -16,6 +17,7 @@ interface DesktopExplorerRailProps {
 
 export function DesktopExplorerRail({
   establishments,
+  inventoryInVereda,
   isLoading,
   errorMessage,
   isSyncing,
@@ -32,13 +34,15 @@ export function DesktopExplorerRail({
   const setComunaFilter = useAppStore((s) => s.setComunaFilter);
   const barrioFilter = useAppStore((s) => s.barrioFilter);
   const setBarrioFilter = useAppStore((s) => s.setBarrioFilter);
+  const veredaFilter = useAppStore((s) => s.veredaFilter);
+  const setVeredaFilter = useAppStore((s) => s.setVeredaFilter);
   const clearFilters = useAppStore((s) => s.clearFilters);
   const isOnline = useAppStore((s) => s.isOnline);
   const setSyncDrawerOpen = useAppStore((s) => s.setSyncDrawerOpen);
   const setViewMode = useAppStore((s) => s.setViewMode);
 
   const selectedEstablishment = establishments.find((e) => e.id === selectedId) ?? null;
-  const hasFilters = Boolean(searchQuery || comunaFilter || barrioFilter);
+  const hasFilters = Boolean(searchQuery || comunaFilter || barrioFilter || veredaFilter);
 
   if (!sidebarOpen) {
     return (
@@ -139,6 +143,9 @@ export function DesktopExplorerRail({
               barrioCodigo={barrioFilter}
               onComunaChange={setComunaFilter}
               onBarrioChange={setBarrioFilter}
+              veredaCodigo={veredaFilter}
+              onVeredaChange={setVeredaFilter}
+              inventoryInVereda={inventoryInVereda}
             />
 
             {hasFilters && (

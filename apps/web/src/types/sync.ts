@@ -1,12 +1,22 @@
 import type { PublicEstablishment } from './establishment';
 import type {
-  InventoryGpsCapture,
+  InventoryAccesibilidadDetalle,
+  InventoryAcuerdosAutorizacionDetalle,
+  InventoryActorSurvey,
   InventoryClassification,
+  InventoryFormalidadEstado,
+  InventoryGpsCapture,
+  InventoryOperacionDetalle,
   InventoryPhotoManifestItem,
   InventoryPhotoMetadata,
+  InventoryPrioritizationObservations,
   InventoryPrioritizationResult,
   InventoryPrioritizationScores,
+  InventoryRntEstado,
   InventorySectorCode,
+  InventorySeguridadDetalle,
+  InventoryServiciosDetalle,
+  InventorySostenibilidadDetalle,
 } from './inventory';
 
 export interface LegacyEstablishmentStagingPayload {
@@ -33,6 +43,7 @@ export interface LegacyEstablishmentStagingPayload {
 
 /** New ficha payload: legacy signature/consent/file slots are intentionally absent. */
 export interface InventoryStagingPayload {
+  encuesta_actor?: InventoryActorSurvey;
   tipo: string;
   nombre: string;
   comuna_codigo: string;
@@ -42,6 +53,7 @@ export interface InventoryStagingPayload {
   fecha_captura: string;
   sector_codigo: InventorySectorCode;
   priorizacion: InventoryPrioritizationScores;
+  priorizacion_observaciones?: InventoryPrioritizationObservations;
   version_formula: 'v1';
   fotografias: InventoryPhotoManifestItem[];
   ruta?: string;
@@ -51,13 +63,25 @@ export interface InventoryStagingPayload {
   direccion?: string;
   barrio_vereda_texto?: string;
   contacto_privado?: string;
+  responsable_nombre?: string;
+  responsable_cargo?: string;
+  responsable_telefono?: string;
+  responsable_correo?: string;
+  formalidad_estado?: InventoryFormalidadEstado;
+  rnt_estado?: InventoryRntEstado;
   rnt?: string;
   operacion?: string;
+  operacion_detalle?: InventoryOperacionDetalle;
   servicios?: string;
+  servicios_detalle?: InventoryServiciosDetalle;
   accesibilidad?: string;
+  accesibilidad_detalle?: InventoryAccesibilidadDetalle;
   seguridad?: string;
+  seguridad_detalle?: InventorySeguridadDetalle;
   sostenibilidad?: string;
+  sostenibilidad_detalle?: InventorySostenibilidadDetalle;
   acuerdos?: string;
+  acuerdos_autorizacion_detalle?: InventoryAcuerdosAutorizacionDetalle;
 }
 
 export type EstablishmentOrInventoryStagingPayload =
@@ -89,6 +113,7 @@ export interface InventoryUpdatePayload {
   barrio_codigo?: string | null;
   gps?: InventoryGpsCapture;
   priorizacion?: InventoryPrioritizationScores;
+  priorizacion_observaciones?: InventoryPrioritizationObservations | null;
   version_formula?: 'v1';
   ruta?: string | null;
   subruta?: string | null;
@@ -97,13 +122,25 @@ export interface InventoryUpdatePayload {
   direccion?: string | null;
   barrio_vereda_texto?: string | null;
   contacto_privado?: string | null;
+  responsable_nombre?: string | null;
+  responsable_cargo?: string | null;
+  responsable_telefono?: string | null;
+  responsable_correo?: string | null;
+  formalidad_estado?: InventoryFormalidadEstado | null;
+  rnt_estado?: InventoryRntEstado | null;
   rnt?: string | null;
   operacion?: string | null;
+  operacion_detalle?: InventoryOperacionDetalle | null;
   servicios?: string | null;
+  servicios_detalle?: InventoryServiciosDetalle | null;
   accesibilidad?: string | null;
+  accesibilidad_detalle?: InventoryAccesibilidadDetalle | null;
   seguridad?: string | null;
+  seguridad_detalle?: InventorySeguridadDetalle | null;
   sostenibilidad?: string | null;
+  sostenibilidad_detalle?: InventorySostenibilidadDetalle | null;
   acuerdos?: string | null;
+  acuerdos_autorizacion_detalle?: InventoryAcuerdosAutorizacionDetalle | null;
 }
 
 export interface InventoryMutationResponse {
@@ -131,13 +168,25 @@ export interface InventoryPrivateFicha {
   direccion?: string;
   barrio_vereda_texto?: string;
   contacto_privado?: string;
+  responsable_nombre?: string;
+  responsable_cargo?: string;
+  responsable_telefono?: string;
+  responsable_correo?: string;
+  formalidad_estado?: InventoryFormalidadEstado;
+  rnt_estado?: InventoryRntEstado;
   rnt?: string;
   operacion?: string;
+  operacion_detalle?: InventoryOperacionDetalle;
   servicios?: string;
+  servicios_detalle?: InventoryServiciosDetalle;
   accesibilidad?: string;
+  accesibilidad_detalle?: InventoryAccesibilidadDetalle;
   seguridad?: string;
+  seguridad_detalle?: InventorySeguridadDetalle;
   sostenibilidad?: string;
+  sostenibilidad_detalle?: InventorySostenibilidadDetalle;
   acuerdos?: string;
+  acuerdos_autorizacion_detalle?: InventoryAcuerdosAutorizacionDetalle;
 }
 
 export interface InventoryPrioritizationHistory extends InventoryPrioritizationScores {
@@ -146,6 +195,7 @@ export interface InventoryPrioritizationHistory extends InventoryPrioritizationS
   version_formula: string;
   puntaje_total: number;
   clasificacion: InventoryClassification;
+  observaciones?: InventoryPrioritizationObservations;
   usuario_id?: string | null;
   creado_en: string;
 }
@@ -160,6 +210,7 @@ export interface InventoryPrivateEstablishment {
   id: string;
   codigo: string;
   nombre: string;
+  responsable?: string;
   comuna_codigo: string;
   comuna_nombre: string;
   barrio_codigo: string | null;

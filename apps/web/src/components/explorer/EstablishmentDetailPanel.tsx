@@ -7,6 +7,7 @@ import {
   PowerOff,
 } from 'lucide-react';
 import type { PublicEstablishment } from '../../types/establishment';
+import { GoogleMapsLink } from '../common/GoogleMapsLink';
 import { SyncBadge } from '../common/SyncBadge';
 import { useAppStore } from '../../store/useAppStore';
 
@@ -69,6 +70,9 @@ export function EstablishmentDetailPanel({
               </span>
             )}
             <SyncBadge state={establishment.sync_state} />
+          </div>
+          <div className="mt-3 empty:hidden">
+            <GoogleMapsLink latitude={establishment.latitud} longitude={establishment.longitud} />
           </div>
         </header>
 

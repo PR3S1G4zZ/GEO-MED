@@ -1,5 +1,9 @@
 import { localDb, type GeoLocalDatabase } from '../db/localDb';
-import type { InventoryExplorerPhoto, InventoryExplorerRecord } from '../types/inventory';
+import type {
+  InventoryExplorerPhoto,
+  InventoryExplorerRecord,
+  InventorySectorCode,
+} from '../types/inventory';
 
 /** Reads inventory rows and projects only fields safe for the local field explorer. */
 export async function loadLocalInventoryExplorerRecords(
@@ -9,7 +13,7 @@ export async function loadLocalInventoryExplorerRecords(
   const records: InventoryExplorerRecord[] = [];
 
   for (const row of rows) {
-    if (!row.sector_codigo) continue;
+    if (!row.es_inventario && !row.sector_codigo) continue;
     const localPhotoRows = await db.fileBlobs
       .where('establecimiento_id')
       .equals(row.id)
@@ -31,7 +35,8 @@ export async function loadLocalInventoryExplorerRecords(
       id: row.id,
       codigo: row.codigo,
       sync_state: row.sync_state,
-      sector_codigo: row.sector_codigo,
+      ...(row.es_inventario ? { es_inventario: true } : {}),
+      sector_codigo: (row.sector_codigo ?? '') as InventorySectorCode,
       tipo: row.tipo ?? null,
       nombre: row.nombre,
       ruta: row.ruta ?? null,
@@ -48,6 +53,16 @@ export async function loadLocalInventoryExplorerRecords(
       fecha_captura: row.fecha_captura,
       priorizacion: row.priorizacion ?? null,
       priorizacion_resultado: row.priorizacion_resultado ?? null,
+      operacion: row.operacion ?? null,
+      operacion_detalle: row.operacion_detalle ?? null,
+      servicios: row.servicios ?? null,
+      servicios_detalle: row.servicios_detalle ?? null,
+      accesibilidad: row.accesibilidad ?? null,
+      accesibilidad_detalle: row.accesibilidad_detalle ?? null,
+      seguridad: row.seguridad ?? null,
+      seguridad_detalle: row.seguridad_detalle ?? null,
+      sostenibilidad: row.sostenibilidad ?? null,
+      sostenibilidad_detalle: row.sostenibilidad_detalle ?? null,
       fotografias,
     });
   }

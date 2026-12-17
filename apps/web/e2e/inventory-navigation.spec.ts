@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 
+const APPROVED_COVER = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jAioAAAAASUVORK5CYII=';
 const OWNER_ID = '14810335-7906-4b31-8479-4035971cd924';
 const INVENTORY_ID = 'a4cb2990-b337-47d2-9f45-4539d6bcc012';
 const OTHER_INVENTORY_ID = '706e9769-3d0e-42f4-824b-418f9e39de57';
@@ -226,6 +227,26 @@ async function seedSyntheticPendingLegacyRecord(page: Page) {
 }
 
 test.describe('Navegación del inventario territorial', () => {
+  test('muestra la portada autorizada en el marcador y no solicita una URL privada', async ({ page }) => {
+    const privateCover = '/api/v1/files/private/portada-sintetica';
+    const requests: string[] = [];
+    page.on('request', (request) => requests.push(new URL(request.url()).pathname));
+    await stubNetwork(page, [
+      { ...publicInventoryFixture(INVENTORY_ID, 'Portada autorizada', 'Subruta alfa'), foto_portada_url: APPROVED_COVER },
+      { ...publicInventoryFixture(PUBLIC_INVENTORY_B_ID, 'Portada privada', 'Subruta beta'), miniatura_url: privateCover },
+    ]);
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+    const visibleMarker = page.locator(`[data-inventory-marker-id="${INVENTORY_ID}"]`);
+    const restrictedMarker = page.locator(`[data-inventory-marker-id="${PUBLIC_INVENTORY_B_ID}"]`);
+    await expect(visibleMarker.locator('img')).toHaveAttribute('src', APPROVED_COVER);
+    await expect.poll(() => visibleMarker.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
+    await expect(restrictedMarker.locator('svg')).toHaveCount(1);
+    await expect(restrictedMarker.locator('img')).toHaveCount(0);
+    await expect(restrictedMarker.getByText('F', { exact: true })).toHaveCount(0);
+    expect(requests).not.toContain(privateCover);
+  });
+
   test('muestra el inventario remoto por ruta y subruta sin sesión ni campos privados', async ({ page }) => {
     const publicItems = [
       publicInventoryFixture(INVENTORY_ID, 'Cancha remota pública alfa', 'Subruta pública alfa'),
@@ -260,7 +281,7 @@ test.describe('Navegación del inventario territorial', () => {
   });
 
   test('deduplica UUID público y local y conserva los campos privados solo para la persona propietaria', async ({ page }) => {
-    const remote = publicInventoryFixture(INVENTORY_ID.toUpperCase(), 'Cancha pública sincronizada', 'Subruta pública canónica');
+    const remote = { ...publicInventoryFixture(INVENTORY_ID.toUpperCase(), 'Cancha pública sincronizada', 'Subruta pública canónica'), foto_portada_url: APPROVED_COVER };
     const apiWrites = await stubNetwork(page, [remote]);
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await seedSyntheticInventory(page, OWNER_ID);
@@ -268,6 +289,7 @@ test.describe('Navegación del inventario territorial', () => {
 
     await expect(page.getByRole('button', { name: /Inventario \(1\)/ })).toBeVisible();
     await expect(page.locator(`[data-inventory-marker-id="${INVENTORY_ID}"]`)).toHaveCount(1);
+    await expect(page.locator(`[data-inventory-marker-id="${INVENTORY_ID}"] img`)).toHaveAttribute('src', APPROVED_COVER);
     await page.getByRole('button', { name: /Inventario \(1\)/ }).click();
     const explorer = page.getByRole('region', { name: 'Explorador de inventario territorial' });
     await expect(explorer.getByText('Cancha pública sincronizada')).toBeVisible();
@@ -371,22 +393,22 @@ test.describe('Navegación del inventario territorial', () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
 
     await page.getByRole('button', { name: /Inventario \(0\)/ }).click();
-    await page.getByRole('button', { name: 'Nueva ficha' }).click();
+    await page.getByRole('complementary').getByRole('button', { name: 'Registrar punto' }).click();
     await expect(page.getByRole('heading', { name: 'Nueva ficha de inventario' })).toBeVisible();
 
-    await page.getByLabel('Sector *', { exact: true }).selectOption('SEC-CUL');
-    await page.getByLabel(/^Tipo/).fill('Escenario comunitario sintético');
-    await page.getByLabel(/^Nombre/).fill('Casa cultural sintética de QA');
+    await page.getByLabel(/^Ruta \/ subruta/).selectOption('SEC-CUL');
+    await page.getByLabel(/^Tipo de registro/).selectOption('Escenario');
+    await page.getByRole('textbox', { name: 'Nombre', exact: true }).fill('Casa cultural sintética de QA');
     await page.getByLabel(/^Comuna o corregimiento/).selectOption('90');
     await page.getByLabel('Dirección o referencia de acceso').fill('Referencia sintética de acceso');
     for (const [label, value] of [
-      ['Pertinencia', '0'],
-      ['Accesibilidad', '1,5'],
-      ['Sostenibilidad', '2.5'],
-      ['Calidad y seguridad', '3'],
-      ['Logística', '4'],
-      ['Articulación', '5'],
-      ['Promoción', '0'],
+      ['Pertinencia con el eje de entretenimiento', '0'],
+      ['Accesibilidad física y comunicacional', '1,5'],
+      ['Sostenibilidad y protección del patrimonio', '2.5'],
+      ['Calidad y seguridad del servicio', '3'],
+      ['Conectividad y viabilidad logística', '4'],
+      ['Articulación con actores y comunidad', '5'],
+      ['Potencial de promoción y comercialización', '0'],
     ]) {
       await page.getByLabel(new RegExp(`${label}, de 0 a 5`)).fill(value);
     }
@@ -398,7 +420,7 @@ test.describe('Navegación del inventario territorial', () => {
     await expect(page.getByText('1 de 5')).toBeVisible();
     await page.getByRole('button', { name: 'Leer ubicación GPS' }).click();
     await expect(page.getByText('Ubicación actual leída desde el dispositivo.')).toBeVisible();
-    await page.getByRole('button', { name: 'Guardar ficha de inventario' }).click();
+    await page.getByRole('button', { name: 'Guardar ficha' }).click();
 
     await expect(page.getByRole('heading', { name: 'Ficha de inventario' })).toBeVisible();
     await expect(page.getByText('Casa cultural sintética de QA')).toBeVisible();
@@ -442,7 +464,7 @@ test.describe('Navegación del inventario territorial', () => {
     expect(apiWrites[0]).toMatch(/^PUT \/api\/v1\/sync\/establishments\/[0-9a-f-]+\/staging$/i);
   });
 
-  test('carga la edición sincronizada con GET autenticado y prepara una actualización local', async ({ page }) => {
+  test('una ficha sincronizada deja de ser editable por el recolector y el admin puede editarla', async ({ page }) => {
     const apiWrites: string[] = [];
     const privateReads: Array<{ path: string; authorization: string | undefined; query: string }> = [];
     const photoId = 'b15bd5ee-654c-4cf4-b365-c24c588089e5';
@@ -490,11 +512,12 @@ test.describe('Navegación del inventario territorial', () => {
                 sector_codigo: 'DEP',
                 gps: { latitud: 6.235, longitud: -75.565, precision_gps: 10, metodo: 'web_geolocation', fecha_captura: capturedAt },
                 ficha: {
-                  tipo: 'Equipamiento de prueba',
+                  tipo: 'Escenario',
                   ruta: 'Ruta sintética de QA',
                   descripcion: 'Descripción sincronizada desde el servidor.',
                   direccion: 'Dirección privada cargada por GET',
-                  contacto_privado: 'Contacto privado cargado por GET',
+                  responsable_nombre: 'Contacto privado cargado por GET',
+                  contacto_privado: 'Contacto privado legado GET',
                 },
                 priorizaciones: [{ ...scores, version_formula: 'v1', puntaje_total: 80, clasificacion: 'incluida', creado_en: capturedAt }],
                 fotografias: [{
@@ -535,11 +558,22 @@ test.describe('Navegación del inventario territorial', () => {
     await page.getByRole('button', { name: /Inventario \(1\)/ }).click();
     const explorer = page.getByRole('region', { name: 'Explorador de inventario territorial' });
     await explorer.getByRole('button', { name: /Cancha sintética alfa/ }).click();
+    await expect(page.getByRole('heading', { name: 'Ficha de inventario' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Editar', exact: true })).toHaveCount(0);
+    await page.evaluate(() => {
+      const session = JSON.parse(localStorage.getItem('geo_auth_session')!);
+      session.user.rol = 'administrador';
+      session.user.id = '1302fd6e-504c-4a32-b8ce-c2f012110c7a';
+      localStorage.setItem('geo_auth_session', JSON.stringify(session));
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /Inventario \(2\)/ }).click();
+    await explorer.getByRole('button', { name: /Cancha sintética alfa/ }).click();
     await page.getByRole('button', { name: 'Editar' }).click();
 
     await expect(page.getByRole('heading', { name: 'Editar ficha de inventario' })).toBeVisible();
     await expect(page.getByLabel('Dirección o referencia de acceso')).toHaveValue('Dirección privada cargada por GET');
-    await expect(page.getByLabel('Contacto privado')).toHaveValue('Contacto privado cargado por GET');
+    await expect(page.getByLabel(/Nombre del responsable o contacto/i)).toHaveValue('Contacto privado cargado por GET');
     await expect(page.getByText('1 de 5')).toBeVisible();
     expect(privateReads).toEqual([
       { path: `/api/v1/inventory/${INVENTORY_ID}`, authorization: 'Bearer synthetic-test-token', query: '' },
@@ -600,8 +634,10 @@ test.describe('Navegación del inventario territorial', () => {
     await seedSyntheticPendingLegacyRecord(page);
     await page.reload({ waitUntil: 'domcontentloaded' });
 
-    await page.getByRole('button', { name: 'Demo piloto' }).click();
-    await expect(page.getByRole('heading', { name: 'Evaluación del recorrido piloto' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Demo piloto', exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Registrar punto', exact: true }).first().click();
+      await page.getByText('Probar encuesta', { exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Encuesta del actor del punto' })).toBeVisible();
     await page.evaluate(() => {
       (window as Window & { __syntheticOnline: boolean }).__syntheticOnline = true;
       window.dispatchEvent(new Event('online'));

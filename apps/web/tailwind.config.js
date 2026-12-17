@@ -55,6 +55,8 @@ export default {
       boxShadow: {
         float: 'var(--shadow-float)',
         sheet: 'var(--shadow-sheet)',
+        panel: 'var(--shadow-panel)',
+        'panel-lift': 'var(--shadow-panel-lift)',
       },
     },
   },

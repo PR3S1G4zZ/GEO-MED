@@ -78,9 +78,20 @@ func NewRouter(deps RouterDeps) http.Handler {
 		api.Get("/catalogs/territories", handleGetTerritories(deps.Repo))
 		api.Get("/catalogs/consent-terms/current", handleCurrentTerms)
 
+		api.Group(func(surveyGroup chi.Router) {
+			surveyGroup.Use(actorSurveyNoStore, RequireAuth(deps.Auth), RequireRole(domain.RoleRecolector, domain.RoleAdministrador))
+			surveyGroup.Get("/inventory/{id}/actor-survey", handleReadActorSurvey(deps.Repo, false))
+			surveyGroup.Get("/inventory/{id}/actor-survey/signature", handleReadActorSurvey(deps.Repo, true))
+		})
+		api.Group(func(myInventory chi.Router) {
+			myInventory.Use(actorSurveyNoStore, RequireAuth(deps.Auth), RequireRole(domain.RoleRecolector))
+			myInventory.Get("/inventory/mine", handleCollectorInventory(deps.Repo))
+		})
+
 		// Public exploration endpoints (strictly omit responsable, consent, signature)
 		api.Get("/establishments", handleListPublic(deps.Establishments))
 		api.Get("/establishments/{id}/public", handleGetPublic(deps.Establishments))
+		api.Get("/establishments/{id}/cover/{photoId}", handleGetPublicCover(deps.Repo, deps.Storage))
 		api.Get("/files/public/{archivoId}", handleGetPublicFile(deps.Repo, deps.Storage))
 
 		// Signed or administrator-authenticated private signature download
@@ -103,7 +114,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			// Sync endpoints
 			authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador)).Put(
 				"/sync/establishments/{id}/staging",
-				handleUpsertStaging(deps.Sync),
+				handleUpsertStaging(deps.Sync, deps.Config.ActorSurveyTest),
 			)
 			authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador)).Put(
 				"/sync/establishments/{id}/files/{tipo}",
@@ -118,18 +129,24 @@ func NewRouter(deps RouterDeps) http.Handler {
 				handleCommitStaging(deps.Sync),
 			)
 
-			// Owners and administrators can inspect and maintain committed inventory.
+			// Owners can inspect their committed inventory. Only administrators can change it.
 			inventoryGroup := authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador))
 			inventoryGroup.Get("/inventory/{id}", handleInventoryDetail(deps.Establishments))
-			inventoryGroup.Patch("/inventory/{id}", handleInventoryPatch(deps.Establishments))
-			inventoryGroup.Put("/inventory/{id}/photos/order", handleInventoryPhotoReorder(deps.Establishments))
-			inventoryGroup.Put("/inventory/{id}/photos/{photoId}", handleUploadInventoryPhoto(deps.Sync, deps.Config.MaxUploadBytes))
-			inventoryGroup.Delete("/inventory/{id}/photos/{photoId}", handleDeleteInventoryPhoto(deps.Establishments))
+			adminInventoryGroup := authGroup.With(RequireRole(domain.RoleAdministrador))
+			adminInventoryGroup.Patch("/inventory/{id}", handleInventoryPatch(deps.Establishments))
+			adminInventoryGroup.Put("/inventory/{id}/photos/order", handleInventoryPhotoReorder(deps.Establishments))
+			adminInventoryGroup.Put("/inventory/{id}/photos/{photoId}", handleUploadInventoryPhoto(deps.Sync, deps.Config.MaxUploadBytes))
+			adminInventoryGroup.Delete("/inventory/{id}/photos/{photoId}", handleDeleteInventoryPhoto(deps.Establishments))
 			inventoryGroup.Get("/inventory/{id}/photos/{photoId}", handleGetInventoryPhoto(deps.Repo, deps.Storage))
 
 			// Strict Administrator-only routes
 			authGroup.Route("/admin", func(adminGroup chi.Router) {
 				adminGroup.Use(RequireRole(domain.RoleAdministrador))
+				if accounts, ok := deps.Repo.(domain.CollectorAccountRepository); ok {
+					collectorAccounts := application.NewCollectorAccounts(accounts)
+					registerCollectorAccounts(adminGroup, collectorAccounts)
+					adminGroup.Get("/users/{id}/establishments", handleAdminCollectorInventory(deps.Repo, collectorAccounts))
+				}
 				adminGroup.Get("/metrics", handleAdminMetrics(deps.Admin))
 				adminGroup.Get("/establishments", handleAdminList(deps.Establishments))
 				adminGroup.Get("/establishments/{id}", handleAdminDetail(deps.Establishments))
@@ -139,6 +156,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 				adminGroup.Post("/arcgis/jobs/{jobId}/retry", handleAdminRetryJob(deps.Admin))
 				adminGroup.Get("/export/geojson", handleExportGeoJSON(deps.Admin))
 				adminGroup.Get("/export/esri-json", handleExportEsriJSON(deps.Admin))
+				adminGroup.Get("/export/inventory", handleExportInventoryJSON(deps.Admin))
 			})
 		})
 	})
@@ -234,7 +252,7 @@ func handleGetPublic(svc *application.EstablishmentService) http.HandlerFunc {
 	}
 }
 
-func handleUpsertStaging(syncSvc *application.SyncService) http.HandlerFunc {
+func handleUpsertStaging(syncSvc *application.SyncService, actorSurveyTest bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(chi.URLParam(r, "id"))
 		if err != nil {
@@ -242,8 +260,12 @@ func handleUpsertStaging(syncSvc *application.SyncService) http.HandlerFunc {
 			return
 		}
 		var payload domain.SyncStagingPayload
-		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&payload); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256*1024)).Decode(&payload); err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_JSON", "Payload inválido")
+			return
+		}
+		if payload.EncuestaActor != nil && (!actorSurveyTest || !domain.IsSyntheticActorDocument(payload.EncuestaActor.NumeroDocumento)) {
+			writeError(w, http.StatusForbidden, "ACTOR_SURVEY_TEST_ONLY", "La encuesta solo admite documentos sintéticos QA en el entorno de pruebas")
 			return
 		}
 		payload.EstablecimientoID = id
@@ -404,7 +426,7 @@ func handleInventoryPatch(svc *application.EstablishmentService) http.HandlerFun
 			return
 		}
 		var patch domain.InventoryUpdate
-		decoder := json.NewDecoder(io.LimitReader(r.Body, 64*1024))
+		decoder := json.NewDecoder(io.LimitReader(r.Body, 128*1024))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&patch); err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_JSON", "Payload de edición inválido")
@@ -571,6 +593,34 @@ func handleGetPublicFile(repo domain.GeospatialRepository, store domain.FileStor
 	}
 }
 
+func handleGetPublicCover(repo domain.GeospatialRepository, store domain.FileStorage) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador UUID inválido")
+			return
+		}
+		photoID, err := uuid.Parse(chi.URLParam(r, "photoId"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador de fotografía inválido")
+			return
+		}
+		// Solo los establecimientos activos exponen su portada.
+		if _, err := repo.GetPublicByID(r.Context(), id); err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		photo, err := repo.GetInventoryPhoto(r.Context(), id, photoID)
+		if err == nil && photo.EsPrivado {
+			err = domain.ErrNotFound
+		}
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		streamFile(w, r, store, &domain.Archivo{StorageKey: photo.StorageKey, MimeType: photo.MimeType})
+	}
+}
 func handleGetPrivateFile(auth *application.AuthService, repo domain.GeospatialRepository, store domain.FileStorage) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(chi.URLParam(r, "archivoId"))
@@ -585,7 +635,7 @@ func handleGetPrivateFile(auth *application.AuthService, repo domain.GeospatialR
 		if exp != "" && sig != "" && auth.VerifyPrivateFileSignature(id, exp, sig) {
 			authorized = true
 		} else if header := r.Header.Get("Authorization"); strings.HasPrefix(header, "Bearer ") {
-			claims, err := auth.VerifyToken(strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
+			claims, err := auth.VerifyActiveToken(r.Context(), strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
 			if err != nil {
 				writeError(w, http.StatusUnauthorized, "INVALID_TOKEN", "Autenticación requerida")
 				return
@@ -787,6 +837,25 @@ func handleExportEsriJSON(svc *application.AdminService) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="establecimientos-medellin.esri.json"`)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+	}
+}
+
+func handleExportInventoryJSON(svc *application.AdminService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		filter, err := parseFilter(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_FILTER", err.Error())
+			return
+		}
+		data, err := svc.ExportInventoryJSON(r.Context(), filter)
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/geo+json; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="inventario-autorizado-medellin.geojson"`)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(data)
 	}

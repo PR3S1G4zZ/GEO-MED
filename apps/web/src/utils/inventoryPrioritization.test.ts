@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   calculateInventoryPrioritization,
+  computeCriterionSubtotal,
+  inventoryPrioritizationObservationsMatch,
   inventoryPrioritizationResultsMatch,
 } from './inventoryPrioritization';
 import type { InventoryPrioritizationScores } from '../types/inventory';
@@ -76,6 +78,48 @@ describe('priorización local v1', () => {
         ...local,
         clasificacion: 'complementaria',
       })
+    ).toBe(false);
+  });
+
+  it('calcula subtotales ponderados por criterio y valida límites 49.99, 50, 69.99, 70 y 4.5', () => {
+    expect(computeCriterionSubtotal('pertinencia', 4.5)).toBeCloseTo(18, 10);
+    expect(computeCriterionSubtotal('accesibilidad', 4.5)).toBeCloseTo(13.5, 10);
+    expect(computeCriterionSubtotal('articulacion', 4.5)).toBeCloseTo(9, 10);
+    expect(computeCriterionSubtotal('promocion', 0)).toBe(0);
+    expect(() => computeCriterionSubtotal('pertinencia', 5.01)).toThrow(RangeError);
+
+    const exact45 = calculateInventoryPrioritization(scoresWith(4.5));
+    expect(exact45).toMatchObject({ puntaje_total: 90, clasificacion: 'incluida' });
+
+    const exact4999 = calculateInventoryPrioritization({
+      ...scoresWith(2.5),
+      pertinencia: 2.4975,
+    });
+    expect(exact4999.puntaje_total).toBeCloseTo(49.99, 10);
+    expect(exact4999.clasificacion).toBe('solo_inventario');
+
+    const exact6999 = calculateInventoryPrioritization({
+      ...scoresWith(3.5),
+      pertinencia: 3.4975,
+    });
+    expect(exact6999.puntaje_total).toBeCloseTo(69.99, 10);
+    expect(exact6999.clasificacion).toBe('complementaria');
+  });
+
+  it('compara observaciones por criterio normalizando vacíos y nulos', () => {
+    expect(inventoryPrioritizationObservationsMatch(undefined, null)).toBe(true);
+    expect(inventoryPrioritizationObservationsMatch({}, { pertinencia: '   ', promocion: null })).toBe(true);
+    expect(
+      inventoryPrioritizationObservationsMatch(
+        { pertinencia: ' Acceso vial bueno ' },
+        { pertinencia: 'Acceso vial bueno', promocion: null }
+      )
+    ).toBe(true);
+    expect(
+      inventoryPrioritizationObservationsMatch(
+        { pertinencia: 'Acceso vial bueno' },
+        { pertinencia: 'Otro texto' }
+      )
     ).toBe(false);
   });
 });

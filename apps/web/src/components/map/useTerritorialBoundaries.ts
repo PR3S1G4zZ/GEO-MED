@@ -1,6 +1,7 @@
 import { useEffect, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import L from 'leaflet';
+import { getTerritorioByCodigo } from '../../data/medellinTerritories';
 import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 
 type BoundaryType = 'comunas' | 'barrios-veredas';
@@ -32,7 +33,7 @@ const METADATA = {
   },
 };
 
-function useBoundaryData(type: BoundaryType, enabled: boolean) {
+export function useBoundaryData(type: BoundaryType, enabled: boolean) {
   return useQuery({
     queryKey: ['territorial-boundaries', type],
     enabled,
@@ -85,13 +86,15 @@ export function useTerritorialBoundaries(
   mapRef: RefObject<L.Map>,
   { enabled, zoom, comunaCodigo, barrioCodigo, hasSelectedEstablishment }: BoundaryOptions
 ) {
-  const showDetails = enabled && (zoom >= 15 || Boolean(barrioCodigo));
+  const rural = getTerritorioByCodigo(comunaCodigo)?.tipo === 'corregimiento';
+  const showDetails = enabled && (zoom >= 15 || Boolean(barrioCodigo) || rural);
   const comunas = useBoundaryData('comunas', enabled);
   const barrios = useBoundaryData('barrios-veredas', showDetails);
   const comunaData = comunas.data;
   const barrioData = barrios.data;
   const fitFeature = barrioCodigo
-    ? barrioData?.features.find(({ properties }) => properties.codigo === barrioCodigo)
+    ? barrioData?.features.find(({ properties }) => properties.codigo === barrioCodigo &&
+      (!comunaCodigo || properties.comunaCodigo === comunaCodigo))
     : comunaData?.features.find(({ properties }) => properties.codigo === comunaCodigo);
 
   useEffect(() => {

@@ -29,6 +29,7 @@ interface AppState {
   searchQuery: string;
   comunaFilter: string;
   barrioFilter: string;
+  veredaFilter: string;
   sidebarOpen: boolean;
   mobileSheetSnap: MobileSheetSnap;
   createModalOpen: boolean;
@@ -46,6 +47,7 @@ interface AppState {
   setSearchQuery: (q: string) => void;
   setComunaFilter: (codigo: string) => void;
   setBarrioFilter: (codigo: string) => void;
+  setVeredaFilter: (codigo: string) => void;
   clearFilters: () => void;
   setSidebarOpen: (open: boolean) => void;
   setMobileSheetSnap: (snap: MobileSheetSnap) => void;
@@ -76,6 +78,7 @@ export const useAppStore = create<AppState>((set) => ({
   searchQuery: '',
   comunaFilter: '',
   barrioFilter: '',
+  veredaFilter: '',
   sidebarOpen: true,
   mobileSheetSnap: 'peek',
   createModalOpen: false,
@@ -91,7 +94,7 @@ export const useAppStore = create<AppState>((set) => ({
   selectEstablishment: (selectedId, centerCoords) =>
     set((state) => ({
       selectedId,
-      mobileSheetSnap: selectedId ? 'half' : state.mobileSheetSnap,
+      mobileSheetSnap: selectedId ? 'half' : state.selectedId ? 'peek' : state.mobileSheetSnap,
       mapCenterTarget: centerCoords
         ? {
             lat: centerCoords.lat,
@@ -103,9 +106,10 @@ export const useAppStore = create<AppState>((set) => ({
     })),
   setHoveredId: (hoveredId) => set({ hoveredId }),
   setSearchQuery: (searchQuery) => set({ searchQuery }),
-  setComunaFilter: (comunaFilter) => set({ comunaFilter, barrioFilter: '' }),
-  setBarrioFilter: (barrioFilter) => set({ barrioFilter }),
-  clearFilters: () => set({ searchQuery: '', comunaFilter: '', barrioFilter: '' }),
+  setComunaFilter: (comunaFilter) => set({ comunaFilter, barrioFilter: '', veredaFilter: '', selectedId: null, mapCenterTarget: null }),
+  setBarrioFilter: (barrioFilter) => set({ barrioFilter, veredaFilter: '' }),
+  setVeredaFilter: (veredaFilter) => set({ veredaFilter, barrioFilter: '', selectedId: null, mapCenterTarget: null }),
+  clearFilters: () => set({ searchQuery: '', comunaFilter: '', barrioFilter: '', veredaFilter: '' }),
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
   setMobileSheetSnap: (mobileSheetSnap) => set({ mobileSheetSnap }),
   setCreateModalOpen: (createModalOpen) => set({ createModalOpen }),

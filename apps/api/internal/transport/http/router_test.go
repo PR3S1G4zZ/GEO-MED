@@ -2,6 +2,7 @@ package http_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -18,13 +19,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/medellin-pilot/establecimientos-api/internal/application"
 	"github.com/medellin-pilot/establecimientos-api/internal/config"
+	"github.com/medellin-pilot/establecimientos-api/internal/domain"
 	"github.com/medellin-pilot/establecimientos-api/internal/infrastructure/arcgis"
 	"github.com/medellin-pilot/establecimientos-api/internal/infrastructure/memory"
 	"github.com/medellin-pilot/establecimientos-api/internal/infrastructure/storage"
 	httptransport "github.com/medellin-pilot/establecimientos-api/internal/transport/http"
 )
 
-func setupTestServer(t *testing.T, startCode int) (http.Handler, *memory.Repo) {
+func setupTestServer(t *testing.T, startCode int, actorSurveyTest ...bool) (http.Handler, *memory.Repo) {
 	t.Helper()
 	repo, err := memory.NewRepo(startCode)
 	if err != nil {
@@ -40,6 +42,9 @@ func setupTestServer(t *testing.T, startCode int) (http.Handler, *memory.Repo) {
 		JWTTTLHours:        2,
 		MaxUploadBytes:     5 * 1024 * 1024,
 		CORSAllowedOrigins: []string{"http://localhost:5173"},
+	}
+	if len(actorSurveyTest) > 0 {
+		cfg.ActorSurveyTest = actorSurveyTest[0]
 	}
 	auth := application.NewAuthService(repo, cfg.JWTSecret, cfg.FileSigningSecret, 2)
 	syncSvc := application.NewSyncService(repo, store, cfg.MaxUploadBytes)
@@ -465,8 +470,8 @@ func TestInventorySyncScoringPhotosPrivacyAndAdminPermissions(t *testing.T) {
 	if committed.Establishment.Prioritization.PuntajeTotal != 70 || committed.Establishment.Prioritization.Clasificacion != "incluida" {
 		t.Fatalf("unexpected server prioritization result: %+v", committed.Establishment.Prioritization)
 	}
-	if len(committed.Establishment.Fotografias) != 2 || committed.Establishment.Fotografias[0].ID != photoIDs[0] || !committed.Establishment.Fotografias[0].EsPrivado {
-		t.Fatalf("expected two private committed photos, got %+v", committed.Establishment.Fotografias)
+	if len(committed.Establishment.Fotografias) != 2 || committed.Establishment.Fotografias[0].ID != photoIDs[0] || committed.Establishment.Fotografias[0].EsPrivado || !committed.Establishment.Fotografias[1].EsPrivado {
+		t.Fatalf("expected a public cover and a private second photo, got %+v", committed.Establishment.Fotografias)
 	}
 
 	stored, err := repo.GetByID(t.Context(), id)
@@ -494,6 +499,32 @@ func TestInventorySyncScoringPhotosPrivacyAndAdminPermissions(t *testing.T) {
 		if publicRec.Code != http.StatusOK || strings.Contains(publicRec.Body.String(), "contacto reservado") || strings.Contains(publicRec.Body.String(), "Dirección privada") || strings.Contains(publicRec.Body.String(), "fotografias") {
 			t.Fatalf("public response leaked private inventory fields (%d): %s", publicRec.Code, publicRec.Body.String())
 		}
+	}
+	// Solo la portada se publica, con una URL propia y sin exponer la galería.
+	var publicList struct {
+		Items []struct {
+			ID           uuid.UUID `json:"id"`
+			MiniaturaURL *string   `json:"miniatura_url"`
+		} `json:"items"`
+	}
+	listRec := httptest.NewRecorder()
+	h.ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/v1/establishments", nil))
+	if err := json.Unmarshal(listRec.Body.Bytes(), &publicList); err != nil {
+		t.Fatal(err)
+	}
+	coverPath := "/api/v1/establishments/" + id.String() + "/cover/" + photoIDs[0].String()
+	if len(publicList.Items) != 1 || publicList.Items[0].MiniaturaURL == nil || *publicList.Items[0].MiniaturaURL != coverPath {
+		t.Fatalf("public list should expose only the cover URL, got %s", listRec.Body.String())
+	}
+	coverRec := httptest.NewRecorder()
+	h.ServeHTTP(coverRec, httptest.NewRequest(http.MethodGet, coverPath, nil))
+	if coverRec.Code != http.StatusOK || coverRec.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatalf("anonymous visitors should read the cover, got %d %v", coverRec.Code, coverRec.Header())
+	}
+	secondRec := httptest.NewRecorder()
+	h.ServeHTTP(secondRec, httptest.NewRequest(http.MethodGet, "/api/v1/establishments/"+id.String()+"/cover/"+photoIDs[1].String(), nil))
+	if secondRec.Code != http.StatusNotFound {
+		t.Fatalf("a non-cover photo must stay private, got %d", secondRec.Code)
 	}
 	publicPhotoReq := httptest.NewRequest(http.MethodGet, "/api/v1/files/public/"+photoIDs[0].String(), nil)
 	publicPhotoRec := httptest.NewRecorder()
@@ -616,7 +647,15 @@ func TestInventoryOwnerAdminEditsAndPhotoTransactions(t *testing.T) {
 	h, repo := setupTestServer(t, 1001)
 	ownerToken := loginAs(t, h, "recolector.demo@medellin.local", "Recolector2026!")
 	adminToken := loginAs(t, h, "admin.demo@medellin.local", "AdminGeo2026!")
-	otherCollector := signedTestToken(t, uuid.New(), "recolector")
+	adminAccount, err := repo.FindByEmail(context.Background(), "admin.demo@medellin.local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherAccount, err := repo.CreateCollector(context.Background(), adminAccount.ID, domain.User{Email: "other@example.invalid", Nombre: "Otra cuenta"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherCollector := signedTestToken(t, otherAccount.ID, "recolector")
 	id := uuid.New()
 	committed, raw, photoIDs := syncInventoryFull(t, h, ownerToken, id, "SEC-CUL", 3.5, 5)
 	if committed.StatusCode != http.StatusCreated {
@@ -644,12 +683,26 @@ func TestInventoryOwnerAdminEditsAndPhotoTransactions(t *testing.T) {
 		t.Fatalf("unrelated collector should be denied inventory detail, got %d: %s", forbidden.Code, forbidden.Body.String())
 	}
 
+	// A collector can read committed inventory but cannot mutate it even as the creator.
+	if rec := request(http.MethodPatch, base, ownerToken, []byte(`{"nombre":"No autorizado"}`)); rec.Code != http.StatusForbidden {
+		t.Fatalf("collector must not edit committed inventory, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := request(http.MethodPut, base+"/photos/order", ownerToken, []byte(`{"photo_ids":[]}`)); rec.Code != http.StatusForbidden {
+		t.Fatalf("collector must not reorder committed photos, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := request(http.MethodDelete, base+"/photos/"+photoIDs[0].String(), ownerToken, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("collector must not delete a committed photo, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec, _ := putInventoryPhoto(t, h, ownerToken, id, uuid.New(), &photoIDs[0], []byte{0xFF, 0xD8, 0xFF}); rec.Code != http.StatusForbidden {
+		t.Fatalf("collector must not upload or replace committed photos, got %d: %s", rec.Code, rec.Body.String())
+	}
+
 	// Route and subroute define the assigned classification and stay immutable after numbering.
 	routePatch, _ := json.Marshal(map[string]string{"ruta": "ruta diferente"})
-	if rec := request(http.MethodPatch, base, ownerToken, routePatch); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "CLASSIFICATION_IMMUTABLE") {
+	if rec := request(http.MethodPatch, base, adminToken, routePatch); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "CLASSIFICATION_IMMUTABLE") {
 		t.Fatalf("numbered inventory route should be immutable, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if rec := request(http.MethodPatch, base, ownerToken, []byte(`{"sector_codigo":"DEP"}`)); rec.Code != http.StatusBadRequest {
+	if rec := request(http.MethodPatch, base, adminToken, []byte(`{"sector_codigo":"DEP"}`)); rec.Code != http.StatusBadRequest {
 		t.Fatalf("PATCH must reject attempts to change sector, got %d: %s", rec.Code, rec.Body.String())
 	}
 
@@ -694,6 +747,10 @@ func TestInventoryOwnerAdminEditsAndPhotoTransactions(t *testing.T) {
 			len(adminDetail.Priorizaciones), len(adminDetailAfterRetry.Priorizaciones), len(auditBeforeRetry), len(auditAfterRetry), err)
 	}
 
+	// The fixture is intentionally inactive: editing its gallery must not publish it.
+	if rec := request(http.MethodPatch, "/api/v1/admin/establishments/"+id.String(), adminToken, []byte(`{"estado":"inactivo"}`)); rec.Code != http.StatusOK {
+		t.Fatalf("failed to set the disposable fixture inactive, got %d: %s", rec.Code, rec.Body.String())
+	}
 	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10}
 	upload := func(photoID uuid.UUID, replaceID *uuid.UUID, data []byte) *httptest.ResponseRecorder {
 		var body bytes.Buffer
@@ -709,7 +766,7 @@ func TestInventoryOwnerAdminEditsAndPhotoTransactions(t *testing.T) {
 			t.Fatal(err)
 		}
 		req := httptest.NewRequest(http.MethodPut, base+"/photos/"+photoID.String(), &body)
-		req.Header.Set("Authorization", "Bearer "+ownerToken)
+		req.Header.Set("Authorization", "Bearer "+adminToken)
 		req.Header.Set("Content-Type", writer.FormDataContentType())
 		req.Header.Set("X-File-SHA256", shaHex(data))
 		if replaceID != nil {
@@ -723,7 +780,7 @@ func TestInventoryOwnerAdminEditsAndPhotoTransactions(t *testing.T) {
 	newPhotoID := uuid.New()
 	replacement := upload(newPhotoID, &photoIDs[0], jpeg)
 	if replacement.Code != http.StatusOK {
-		t.Fatalf("owner replacement upload failed (%d): %s", replacement.Code, replacement.Body.String())
+		t.Fatalf("admin replacement upload failed (%d): %s", replacement.Code, replacement.Body.String())
 	}
 	var newPhoto struct {
 		ID    uuid.UUID `json:"id"`
@@ -762,7 +819,7 @@ func TestInventoryOwnerAdminEditsAndPhotoTransactions(t *testing.T) {
 	order := append([]uuid.UUID(nil), photoIDs[1:]...)
 	order = append(order, newPhotoID)
 	orderBody, _ := json.Marshal(map[string]any{"photo_ids": order})
-	reordered := request(http.MethodPut, base+"/photos/order", ownerToken, orderBody)
+	reordered := request(http.MethodPut, base+"/photos/order", adminToken, orderBody)
 	if reordered.Code != http.StatusOK {
 		t.Fatalf("photo reorder failed (%d): %s", reordered.Code, reordered.Body.String())
 	}
@@ -779,7 +836,7 @@ func TestInventoryOwnerAdminEditsAndPhotoTransactions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	retryOrder := request(http.MethodPut, base+"/photos/order", ownerToken, orderBody)
+	retryOrder := request(http.MethodPut, base+"/photos/order", adminToken, orderBody)
 	if retryOrder.Code != http.StatusOK {
 		t.Fatalf("repeated photo order should be idempotent, got %d: %s", retryOrder.Code, retryOrder.Body.String())
 	}
@@ -792,15 +849,15 @@ func TestInventoryOwnerAdminEditsAndPhotoTransactions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deleteReq := request(http.MethodDelete, base+"/photos/"+order[0].String(), ownerToken, nil)
+	deleteReq := request(http.MethodDelete, base+"/photos/"+order[0].String(), adminToken, nil)
 	if deleteReq.Code != http.StatusNoContent {
-		t.Fatalf("owner should delete a photo while others remain, got %d: %s", deleteReq.Code, deleteReq.Body.String())
+		t.Fatalf("admin should delete a photo while others remain, got %d: %s", deleteReq.Code, deleteReq.Body.String())
 	}
 	_, photoAuditAfterDelete, err := repo.GetAdminByID(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	deletedRetry := request(http.MethodDelete, base+"/photos/"+order[0].String(), ownerToken, nil)
+	deletedRetry := request(http.MethodDelete, base+"/photos/"+order[0].String(), adminToken, nil)
 	if deletedRetry.Code != http.StatusNoContent {
 		t.Fatalf("repeated photo deletion should be idempotent, got %d: %s", deletedRetry.Code, deletedRetry.Body.String())
 	}
@@ -819,7 +876,7 @@ func TestInventoryOwnerAdminEditsAndPhotoTransactions(t *testing.T) {
 		}
 	}
 	for len(active) > 1 {
-		if err := repo.DeleteInventoryPhoto(t.Context(), id, active[0].ID, ownerID, false); err != nil {
+		if err := repo.DeleteInventoryPhoto(t.Context(), id, active[0].ID, adminID, true); err != nil {
 			t.Fatal(err)
 		}
 		active, err = repo.ListInventoryPhotos(t.Context(), id)
@@ -827,13 +884,18 @@ func TestInventoryOwnerAdminEditsAndPhotoTransactions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	lastDelete := request(http.MethodDelete, base+"/photos/"+active[0].ID.String(), ownerToken, nil)
+	lastDelete := request(http.MethodDelete, base+"/photos/"+active[0].ID.String(), adminToken, nil)
 	if lastDelete.Code != http.StatusConflict || !strings.Contains(lastDelete.Body.String(), "LAST_PHOTO") {
 		t.Fatalf("deleting the last photo should be rejected, got %d: %s", lastDelete.Code, lastDelete.Body.String())
 	}
+	final, err := repo.GetByID(t.Context(), id)
+	if err != nil || final.Estado != "inactivo" {
+		t.Fatalf("gallery changes must preserve inactive status: record=%+v err=%v", final, err)
+	}
+
 }
 
-func TestInventoryOwnerCanEditAndMaintainPrivatePhotoHistory(t *testing.T) {
+func TestInventoryAdminCanEditAndMaintainPrivatePhotoHistory(t *testing.T) {
 	h, repo := setupTestServer(t, 1001)
 	recToken := loginAs(t, h, "recolector.demo@medellin.local", "Recolector2026!")
 	adminToken := loginAs(t, h, "admin.demo@medellin.local", "AdminGeo2026!")
@@ -863,11 +925,11 @@ func TestInventoryOwnerCanEditAndMaintainPrivatePhotoHistory(t *testing.T) {
 		},
 	})
 	patchReq := httptest.NewRequest(http.MethodPatch, "/api/v1/inventory/"+id.String(), bytes.NewReader(patchBody))
-	patchReq.Header.Set("Authorization", "Bearer "+recToken)
+	patchReq.Header.Set("Authorization", "Bearer "+adminToken)
 	patchRec := httptest.NewRecorder()
 	h.ServeHTTP(patchRec, patchReq)
 	if patchRec.Code != http.StatusOK || !strings.Contains(patchRec.Body.String(), "Ficha actualizada") {
-		t.Fatalf("owner metadata/scoring update failed (%d): %s", patchRec.Code, patchRec.Body.String())
+		t.Fatalf("admin metadata/scoring update failed (%d): %s", patchRec.Code, patchRec.Body.String())
 	}
 	updated, err := repo.GetByID(t.Context(), id)
 	if err != nil {
@@ -879,7 +941,7 @@ func TestInventoryOwnerCanEditAndMaintainPrivatePhotoHistory(t *testing.T) {
 
 	immutableBody := []byte(`{"ruta":"Otra ruta"}`)
 	immutableReq := httptest.NewRequest(http.MethodPatch, "/api/v1/inventory/"+id.String(), bytes.NewReader(immutableBody))
-	immutableReq.Header.Set("Authorization", "Bearer "+recToken)
+	immutableReq.Header.Set("Authorization", "Bearer "+adminToken)
 	immutableRec := httptest.NewRecorder()
 	h.ServeHTTP(immutableRec, immutableReq)
 	if immutableRec.Code != http.StatusConflict || !strings.Contains(immutableRec.Body.String(), "CLASSIFICATION_IMMUTABLE") {
@@ -888,18 +950,18 @@ func TestInventoryOwnerCanEditAndMaintainPrivatePhotoHistory(t *testing.T) {
 
 	photoBytes := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10}
 	replacementID := uuid.New()
-	replaceRec, replaceBody := putInventoryPhoto(t, h, recToken, id, replacementID, &photoIDs[1], photoBytes)
+	replaceRec, replaceBody := putInventoryPhoto(t, h, adminToken, id, replacementID, &photoIDs[1], photoBytes)
 	if replaceRec.Code != http.StatusOK || len(replaceBody) == 0 || string(replaceBody["id"]) == "" {
 		t.Fatalf("photo replacement failed (%d): %s", replaceRec.Code, replaceRec.Body.String())
 	}
 	// Replaying the same photo UUID/checksum is idempotent and keeps one active item.
-	retryRec, _ := putInventoryPhoto(t, h, recToken, id, replacementID, nil, photoBytes)
+	retryRec, _ := putInventoryPhoto(t, h, adminToken, id, replacementID, nil, photoBytes)
 	if retryRec.Code != http.StatusOK {
 		t.Fatalf("same photo UUID retry failed (%d): %s", retryRec.Code, retryRec.Body.String())
 	}
 
 	thirdID := uuid.New()
-	addRec, _ := putInventoryPhoto(t, h, recToken, id, thirdID, nil, photoBytes)
+	addRec, _ := putInventoryPhoto(t, h, adminToken, id, thirdID, nil, photoBytes)
 	if addRec.Code != http.StatusOK {
 		t.Fatalf("adding photo failed (%d): %s", addRec.Code, addRec.Body.String())
 	}
@@ -921,7 +983,7 @@ func TestInventoryOwnerCanEditAndMaintainPrivatePhotoHistory(t *testing.T) {
 
 	orderBody, _ := json.Marshal(map[string]any{"photo_ids": []uuid.UUID{thirdID, replacementID, photoIDs[0]}})
 	orderReq := httptest.NewRequest(http.MethodPut, "/api/v1/inventory/"+id.String()+"/photos/order", bytes.NewReader(orderBody))
-	orderReq.Header.Set("Authorization", "Bearer "+recToken)
+	orderReq.Header.Set("Authorization", "Bearer "+adminToken)
 	orderRec := httptest.NewRecorder()
 	h.ServeHTTP(orderRec, orderReq)
 	if orderRec.Code != http.StatusOK || !strings.Contains(orderRec.Body.String(), thirdID.String()) {
@@ -929,24 +991,472 @@ func TestInventoryOwnerCanEditAndMaintainPrivatePhotoHistory(t *testing.T) {
 	}
 
 	deleteReq := httptest.NewRequest(http.MethodDelete, "/api/v1/inventory/"+id.String()+"/photos/"+photoIDs[0].String(), nil)
-	deleteReq.Header.Set("Authorization", "Bearer "+recToken)
+	deleteReq.Header.Set("Authorization", "Bearer "+adminToken)
 	deleteRec := httptest.NewRecorder()
 	h.ServeHTTP(deleteRec, deleteReq)
 	if deleteRec.Code != http.StatusNoContent {
 		t.Fatalf("photo soft-delete failed (%d): %s", deleteRec.Code, deleteRec.Body.String())
 	}
 	deleteSecondReq := httptest.NewRequest(http.MethodDelete, "/api/v1/inventory/"+id.String()+"/photos/"+thirdID.String(), nil)
-	deleteSecondReq.Header.Set("Authorization", "Bearer "+recToken)
+	deleteSecondReq.Header.Set("Authorization", "Bearer "+adminToken)
 	deleteSecondRec := httptest.NewRecorder()
 	h.ServeHTTP(deleteSecondRec, deleteSecondReq)
 	if deleteSecondRec.Code != http.StatusNoContent {
 		t.Fatalf("second photo soft-delete failed (%d): %s", deleteSecondRec.Code, deleteSecondRec.Body.String())
 	}
 	deleteLastReq := httptest.NewRequest(http.MethodDelete, "/api/v1/inventory/"+id.String()+"/photos/"+replacementID.String(), nil)
-	deleteLastReq.Header.Set("Authorization", "Bearer "+recToken)
+	deleteLastReq.Header.Set("Authorization", "Bearer "+adminToken)
 	deleteLastRec := httptest.NewRecorder()
 	h.ServeHTTP(deleteLastRec, deleteLastReq)
 	if deleteLastRec.Code != http.StatusConflict || !strings.Contains(deleteLastRec.Body.String(), "LAST_PHOTO") {
 		t.Fatalf("the last active photo must be retained, got %d: %s", deleteLastRec.Code, deleteLastRec.Body.String())
+	}
+}
+
+func TestInventoryFichaACRoundTripPrivacyValidationAndAuthorizedExport(t *testing.T) {
+	h, repo := setupTestServer(t, 1001)
+	recToken := loginAs(t, h, "recolector.demo@medellin.local", "Recolector2026!")
+	adminToken := loginAs(t, h, "admin.demo@medellin.local", "AdminGeo2026!")
+
+	// Legacy record without structured A/C fields must keep NULL / omitted values.
+	legacyID := uuid.New()
+	legRes, legRaw := syncOneFull(t, h, recToken, legacyID, "Comercio Legado")
+	if legRes.StatusCode != http.StatusCreated {
+		t.Fatalf("legacy sync failed (%d): %s", legRes.StatusCode, string(legRaw))
+	}
+
+	// Structured inventory ficha with tampered client score/classification (must be ignored!).
+	id := uuid.New()
+	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10}
+	photoID := uuid.New()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	stagingBody, _ := json.Marshal(map[string]any{
+		"nombre":               "Finca Agroecológica Santa Elena",
+		"sector_codigo":        "SEC-CUL",
+		"ruta":                 "Santa Elena",
+		"subruta":              "Cultura",
+		"tipo":                 "Atractivo",
+		"comuna_codigo":        "90",
+		"barrio_codigo":        nil,
+		"barrio_vereda_texto":  "Vereda El Plan",
+		"direccion":            "Camino real km 4",
+		"responsable_nombre":   "Encargada Externa Privada",
+		"responsable_cargo":    "Directora Operativa",
+		"responsable_telefono": "3000000000",
+		"responsable_correo":   "encargada@ejemplo.invalid",
+		"formalidad_estado":    "organizacion_comunitaria",
+		"rnt_estado":           "no_aplica",
+		"rnt":                  "",
+		"puntaje_total":        99.9,
+		"clasificacion":        "incluida",
+		"gps": map[string]any{
+			"latitud": 6.2089, "longitud": -75.4995, "precision_gps": 6.5,
+			"metodo": "web_geolocation", "fecha_captura": now,
+		},
+		"operacion_detalle": map[string]any{
+			"modalidad_atencion": "horario_fijo",
+			"dias": []map[string]any{
+				{"dia": "sabado", "activo": true, "turnos": []map[string]string{{"inicio": "08:00", "fin": "12:00"}, {"inicio": "13:00", "fin": "17:00"}}},
+			},
+			"reserva_previa": "si",
+			"reserva_canal":  "WhatsApp institucional",
+			"tarifa_tipo":    "con_costo",
+			"tarifa_detalle": "Incluye recorrido guiado",
+		},
+		"servicios_detalle": map[string]any{
+			"alimentacion": "ofrece", "banos": "ofrece", "parqueadero": "sin_verificar",
+			"guianza": "ofrece", "transporte": "no_ofrece", "otros": "sin_verificar",
+		},
+		"accesibilidad_detalle": map[string]any{
+			"movilidad_reducida":   map[string]string{"estado": "parcial", "observacion": "Sendero en placa huella"},
+			"senalizacion":         map[string]string{"estado": "si"},
+			"material_ingles":      map[string]string{"estado": "si"},
+			"atencion_oral_ingles": map[string]string{"estado": "bajo_reserva"},
+			"guianza_ingles":       map[string]string{"estado": "no", "observacion": "Solo español por ahora"},
+		},
+		"seguridad_detalle": map[string]any{
+			"medidas_seguridad": "Botiquín y punto de encuentro",
+		},
+		"sostenibilidad_detalle": map[string]any{
+			"manejo_ambiental_residuos": "Compostaje y separación en fuente",
+			"restricciones_aplica":      "aplica",
+			"restricciones_detalle":     "Zona de reserva forestal",
+		},
+		"acuerdos_autorizacion_detalle": map[string]any{
+			"disposicion_participar": "si",
+			"acuerdos_notas":         "Solicita confirmación con 48h",
+			"autorizacion_datos":     map[string]string{"estado": "aceptada", "alcance": "inventario", "version": "v1.0-provisional", "fecha": "2026-12-15T10:00:00Z"},
+			"autorizacion_imagen":    map[string]string{"estado": "pendiente"},
+		},
+		"priorizacion": map[string]any{
+			// 2.4975*20 + 2.5*80 = 249.95 / 5 = 49.99 -> solo_inventario
+			"pertinencia": 2.4975, "accesibilidad": 2.5, "sostenibilidad": 2.5,
+			"calidad_seguridad": 2.5, "logistica": 2.5, "articulacion": 2.5, "promocion": 2.5,
+			"puntaje_total": 99.9,
+		},
+		"priorizacion_observaciones": map[string]any{
+			"pertinencia":   "Alto valor cultural",
+			"accesibilidad": "Acceso veredal empinado",
+		},
+		"version_formula": "v1",
+		"fotografias": []map[string]any{
+			{"id": photoID, "orden": 1, "sha256": shaHex(jpeg), "mime_type": "image/jpeg", "size": len(jpeg)},
+		},
+	})
+
+	stageReq := httptest.NewRequest(http.MethodPut, "/api/v1/sync/establishments/"+id.String()+"/staging", bytes.NewReader(stagingBody))
+	stageReq.Header.Set("Authorization", "Bearer "+recToken)
+	stageRec := httptest.NewRecorder()
+	h.ServeHTTP(stageRec, stageReq)
+	if stageRec.Code != http.StatusOK {
+		t.Fatalf("AC staging failed (%d): %s", stageRec.Code, stageRec.Body.String())
+	}
+	var stageResp struct {
+		Priorizacion struct {
+			PuntajeTotal  float64 `json:"puntaje_total"`
+			Clasificacion string  `json:"clasificacion"`
+		} `json:"priorizacion_resultado"`
+	}
+	if err := json.Unmarshal(stageRec.Body.Bytes(), &stageResp); err != nil {
+		t.Fatal(err)
+	}
+	if stageResp.Priorizacion.PuntajeTotal < 49.989 || stageResp.Priorizacion.PuntajeTotal > 49.991 || stageResp.Priorizacion.Clasificacion != "solo_inventario" {
+		t.Fatalf("expected authoritative 49.99 solo_inventario ignoring tampered client score, got %+v", stageResp.Priorizacion)
+	}
+
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, _ := mw.CreateFormFile("file", "photo.jpg")
+	_, _ = fw.Write(jpeg)
+	_ = mw.Close()
+	upReq := httptest.NewRequest(http.MethodPut, "/api/v1/sync/establishments/"+id.String()+"/files/fotografias/"+photoID.String(), &buf)
+	upReq.Header.Set("Authorization", "Bearer "+recToken)
+	upReq.Header.Set("Content-Type", mw.FormDataContentType())
+	upReq.Header.Set("X-File-SHA256", shaHex(jpeg))
+	upRec := httptest.NewRecorder()
+	h.ServeHTTP(upRec, upReq)
+	if upRec.Code != http.StatusOK {
+		t.Fatalf("photo upload failed (%d): %s", upRec.Code, upRec.Body.String())
+	}
+
+	comReq := httptest.NewRequest(http.MethodPost, "/api/v1/sync/establishments/"+id.String()+"/commit", nil)
+	comReq.Header.Set("Authorization", "Bearer "+recToken)
+	comRec := httptest.NewRecorder()
+	h.ServeHTTP(comRec, comReq)
+	if comRec.Code != http.StatusCreated {
+		t.Fatalf("commit failed (%d): %s", comRec.Code, comRec.Body.String())
+	}
+
+	// Verify public endpoints never leak private contact, structured A/C, or observations.
+	for _, path := range []string{"/api/v1/establishments", "/api/v1/establishments/" + id.String() + "/public"} {
+		pubReq := httptest.NewRequest(http.MethodGet, path, nil)
+		pubRec := httptest.NewRecorder()
+		h.ServeHTTP(pubRec, pubReq)
+		body := pubRec.Body.String()
+		for _, secret := range []string{
+			"Encargada Externa Privada", "Directora Operativa", "3000000000", "encargada@ejemplo.invalid",
+			"Camino real km 4", "Alto valor cultural", "operacion_detalle", "priorizacion", "creado_por",
+		} {
+			if strings.Contains(body, secret) {
+				t.Fatalf("public endpoint %s leaked %q: %s", path, secret, body)
+			}
+		}
+	}
+
+	// Verify author is preserved as recolector even though responsable_nombre was set.
+	stored, err := repo.GetByID(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recUserID := uuid.MustParse("00000000-0000-4000-8000-000000000001")
+	if stored.CreadoPor == nil || *stored.CreadoPor != recUserID {
+		t.Fatalf("expected CreadoPor=%v even with responsable_nombre set, got %v", recUserID, stored.CreadoPor)
+	}
+
+	// Verify GET /inventory/{id} round-trips structured fields & observations.
+	invReq := httptest.NewRequest(http.MethodGet, "/api/v1/inventory/"+id.String(), nil)
+	invReq.Header.Set("Authorization", "Bearer "+recToken)
+	invRec := httptest.NewRecorder()
+	h.ServeHTTP(invRec, invReq)
+	if invRec.Code != http.StatusOK {
+		t.Fatalf("GET /inventory/{id} failed (%d): %s", invRec.Code, invRec.Body.String())
+	}
+	for _, needle := range []string{
+		"Encargada Externa Privada", "Directora Operativa", "encargada@ejemplo.invalid",
+		"organizacion_comunitaria", "no_aplica", "horario_fijo", "bajo_reserva",
+		"Alto valor cultural", "Acceso veredal empinado",
+	} {
+		if !strings.Contains(invRec.Body.String(), needle) {
+			t.Fatalf("GET /inventory/{id} missing %q: %s", needle, invRec.Body.String())
+		}
+	}
+
+	// Verify observation-only PATCH appends prioritization history without changing scores!
+	obsOnlyBody, _ := json.Marshal(map[string]any{
+		"priorizacion_observaciones": map[string]string{
+			"pertinencia": "Alto valor cultural actualizado",
+			"promocion":   "Requiere señalética digital",
+		},
+	})
+	obsPatchReq := httptest.NewRequest(http.MethodPatch, "/api/v1/inventory/"+id.String(), bytes.NewReader(obsOnlyBody))
+	obsPatchReq.Header.Set("Authorization", "Bearer "+adminToken)
+	obsPatchRec := httptest.NewRecorder()
+	h.ServeHTTP(obsPatchRec, obsPatchReq)
+	if obsPatchRec.Code != http.StatusOK {
+		t.Fatalf("observation-only PATCH failed (%d): %s", obsPatchRec.Code, obsPatchRec.Body.String())
+	}
+	admDetReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/establishments/"+id.String(), nil)
+	admDetReq.Header.Set("Authorization", "Bearer "+adminToken)
+	admDetRec := httptest.NewRecorder()
+	h.ServeHTTP(admDetRec, admDetReq)
+	if admDetRec.Code != http.StatusOK {
+		t.Fatalf("GET /admin/establishments/{id} failed: %d", admDetRec.Code)
+	}
+	var admDet struct {
+		Establishment struct {
+			Priorizaciones []struct {
+				PuntajeTotal  float64           `json:"puntaje_total"`
+				Observaciones map[string]string `json:"observaciones"`
+			} `json:"priorizaciones"`
+		} `json:"establishment"`
+	}
+	if err := json.Unmarshal(admDetRec.Body.Bytes(), &admDet); err != nil {
+		t.Fatal(err)
+	}
+	if len(admDet.Establishment.Priorizaciones) != 2 || admDet.Establishment.Priorizaciones[1].Observaciones["promocion"] != "Requiere señalética digital" {
+		t.Fatalf("expected observation-only PATCH to append 2nd prioritization row, got %+v", admDet.Establishment.Priorizaciones)
+	}
+
+	// A score-only PATCH must keep the previous observations, through both routes.
+	for idx, route := range []struct{ path, token string }{
+		{"/api/v1/inventory/", adminToken},
+		{"/api/v1/admin/establishments/", adminToken},
+	} {
+		scoresBody, _ := json.Marshal(map[string]any{"priorizacion": map[string]int{
+			"pertinencia": idx + 1, "accesibilidad": 4, "sostenibilidad": 4, "calidad_seguridad": 4,
+			"logistica": 4, "articulacion": 4, "promocion": 4,
+		}})
+		req := httptest.NewRequest(http.MethodPatch, route.path+id.String(), bytes.NewReader(scoresBody))
+		req.Header.Set("Authorization", "Bearer "+route.token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("score-only PATCH %s failed (%d): %s", route.path, rec.Code, rec.Body.String())
+		}
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, admDetReq)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET after score-only PATCH %s failed (%d)", route.path, rec.Code)
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &admDet); err != nil {
+			t.Fatal(err)
+		}
+		history := admDet.Establishment.Priorizaciones
+		if len(history) != idx+3 || history[len(history)-1].Observaciones["promocion"] != "Requiere señalética digital" {
+			t.Fatalf("score-only PATCH %s lost observations: %+v", route.path, history)
+		}
+	}
+
+	// Verify invalid PATCH (e.g., overlapping shifts or RNT with no_aplica) is rejected with 422.
+	badPatch, _ := json.Marshal(map[string]any{
+		"rnt_estado": "no_aplica",
+		"rnt":        "99999",
+	})
+	badPatchReq := httptest.NewRequest(http.MethodPatch, "/api/v1/inventory/"+id.String(), bytes.NewReader(badPatch))
+	badPatchReq.Header.Set("Authorization", "Bearer "+adminToken)
+	badPatchRec := httptest.NewRecorder()
+	h.ServeHTTP(badPatchRec, badPatchReq)
+	if badPatchRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 on invalid RNT PATCH, got %d: %s", badPatchRec.Code, badPatchRec.Body.String())
+	}
+
+	// Verify authorized export RBAC & payload contents, while legacy ArcGIS exports stay unchanged.
+	anonExp := httptest.NewRequest(http.MethodGet, "/api/v1/admin/export/inventory", nil)
+	anonExpRec := httptest.NewRecorder()
+	h.ServeHTTP(anonExpRec, anonExp)
+	if anonExpRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for anonymous /admin/export/inventory, got %d", anonExpRec.Code)
+	}
+	recExp := httptest.NewRequest(http.MethodGet, "/api/v1/admin/export/inventory", nil)
+	recExp.Header.Set("Authorization", "Bearer "+recToken)
+	recExpRec := httptest.NewRecorder()
+	h.ServeHTTP(recExpRec, recExp)
+	if recExpRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for recolector /admin/export/inventory, got %d", recExpRec.Code)
+	}
+	admExp := httptest.NewRequest(http.MethodGet, "/api/v1/admin/export/inventory", nil)
+	admExp.Header.Set("Authorization", "Bearer "+adminToken)
+	admExpRec := httptest.NewRecorder()
+	h.ServeHTTP(admExpRec, admExp)
+	if admExpRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for admin /admin/export/inventory, got %d: %s", admExpRec.Code, admExpRec.Body.String())
+	}
+	expBody := admExpRec.Body.String()
+	for _, want := range []string{
+		"FeatureCollection", "Encargada Externa Privada", "Recolector Piloto",
+		"Alto valor cultural actualizado", "Requiere señalética digital", "subtotales",
+		"operacion_detalle", "servicios_detalle", "accesibilidad_detalle", "acuerdos_autorizacion_detalle",
+	} {
+		if !strings.Contains(expBody, want) {
+			t.Fatalf("authorized inventory export missing %q: %s", want, expBody)
+		}
+	}
+
+	// Verify /admin/export/geojson stays public-safe for ArcGIS!
+	arcExp := httptest.NewRequest(http.MethodGet, "/api/v1/admin/export/geojson", nil)
+	arcExp.Header.Set("Authorization", "Bearer "+adminToken)
+	arcExpRec := httptest.NewRecorder()
+	h.ServeHTTP(arcExpRec, arcExp)
+	if arcExpRec.Code != http.StatusOK || strings.Contains(arcExpRec.Body.String(), "Encargada Externa Privada") || strings.Contains(arcExpRec.Body.String(), "Requiere señalética digital") {
+		t.Fatalf("ArcGIS /admin/export/geojson should stay unchanged and public-safe, got %d: %s", arcExpRec.Code, arcExpRec.Body.String())
+	}
+
+	// Historical/minimal records lacking structured fields keep null/omitted values (never coerced to "no" or false)
+	// and legacy records stay excluded from /admin/export/inventory.
+	minimalID := uuid.New()
+	minRes, minRaw, _ := syncInventoryFull(t, h, recToken, minimalID, "DEP", 3.5, 1)
+	if minRes.StatusCode != http.StatusCreated {
+		t.Fatalf("minimal inventory sync failed (%d): %s", minRes.StatusCode, string(minRaw))
+	}
+	minAdminReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/establishments/"+minimalID.String(), nil)
+	minAdminReq.Header.Set("Authorization", "Bearer "+adminToken)
+	minAdminRec := httptest.NewRecorder()
+	h.ServeHTTP(minAdminRec, minAdminReq)
+	if minAdminRec.Code != http.StatusOK {
+		t.Fatalf("GET /admin/establishments minimal failed: %d", minAdminRec.Code)
+	}
+	for _, unexpected := range []string{"operacion_detalle", "servicios_detalle", "accesibilidad_detalle", "formalidad_estado", "rnt_estado", `"observaciones"`} {
+		if strings.Contains(minAdminRec.Body.String(), unexpected) {
+			t.Fatalf("minimal record without structured fields unexpectedly populated %s: %s", unexpected, minAdminRec.Body.String())
+		}
+	}
+	if strings.Contains(expBody, legacyID.String()) {
+		t.Fatalf("legacy record %s should not appear in /admin/export/inventory", legacyID)
+	}
+
+	// Verify PATCH can clear nullable fields (urban barrio -> 90/null, tiene_rnt -> no_aplica/null,
+	// descripcion: null, seguridad_detalle: null, and priorizacion_observaciones: {}).
+	setClearTarget, _ := json.Marshal(map[string]any{
+		"comuna_codigo": "14",
+		"barrio_codigo": "1414",
+		"descripcion":   "Descripción temporal previa",
+		"rnt_estado":    "tiene_rnt",
+		"rnt":           "RNT-9988",
+	})
+	setReq := httptest.NewRequest(http.MethodPatch, "/api/v1/inventory/"+id.String(), bytes.NewReader(setClearTarget))
+	setReq.Header.Set("Authorization", "Bearer "+adminToken)
+	setRec := httptest.NewRecorder()
+	h.ServeHTTP(setRec, setReq)
+	if setRec.Code != http.StatusOK {
+		t.Fatalf("pre-clear setup PATCH failed (%d): %s", setRec.Code, setRec.Body.String())
+	}
+
+	clearPatch, _ := json.Marshal(map[string]any{
+		"comuna_codigo":              "90",
+		"barrio_codigo":              nil,
+		"descripcion":                nil,
+		"rnt_estado":                 "no_aplica",
+		"rnt":                        nil,
+		"seguridad_detalle":          nil,
+		"priorizacion_observaciones": map[string]any{},
+	})
+	clearReq := httptest.NewRequest(http.MethodPatch, "/api/v1/inventory/"+id.String(), bytes.NewReader(clearPatch))
+	clearReq.Header.Set("Authorization", "Bearer "+adminToken)
+	clearRec := httptest.NewRecorder()
+	h.ServeHTTP(clearRec, clearReq)
+	if clearRec.Code != http.StatusOK {
+		t.Fatalf("clearing nullable fields PATCH failed (%d): %s", clearRec.Code, clearRec.Body.String())
+	}
+	afterClearReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/establishments/"+id.String(), nil)
+	afterClearReq.Header.Set("Authorization", "Bearer "+adminToken)
+	afterClearRec := httptest.NewRecorder()
+	h.ServeHTTP(afterClearRec, afterClearReq)
+	if afterClearRec.Code != http.StatusOK {
+		t.Fatalf("GET after clear failed (%d)", afterClearRec.Code)
+	}
+	var afterClear struct {
+		Establishment struct {
+			ComunaCodigo string  `json:"comuna_codigo"`
+			BarrioCodigo *string `json:"barrio_codigo"`
+			Ficha        struct {
+				Descripcion      string `json:"descripcion"`
+				RNTEstado        string `json:"rnt_estado"`
+				RNT              string `json:"rnt"`
+				SeguridadDetalle any    `json:"seguridad_detalle"`
+			} `json:"ficha"`
+			Priorizaciones []struct {
+				Observaciones map[string]string `json:"observaciones"`
+			} `json:"priorizaciones"`
+		} `json:"establishment"`
+	}
+	if err := json.Unmarshal(afterClearRec.Body.Bytes(), &afterClear); err != nil {
+		t.Fatal(err)
+	}
+	if afterClear.Establishment.ComunaCodigo != "90" || afterClear.Establishment.BarrioCodigo != nil ||
+		afterClear.Establishment.Ficha.RNT != "" || afterClear.Establishment.Ficha.Descripcion != "" ||
+		afterClear.Establishment.Ficha.SeguridadDetalle != nil {
+		t.Fatalf("expected cleared fields on GET, got %+v", afterClear.Establishment)
+	}
+	if len(afterClear.Establishment.Priorizaciones) != 5 || len(afterClear.Establishment.Priorizaciones[4].Observaciones) != 0 {
+		t.Fatalf("expected 5th prioritization row with cleared observations, got %+v", afterClear.Establishment.Priorizaciones)
+	}
+
+	// Verify admin PATCH can clear observations with explicit JSON null.
+	setAdmObsBody, _ := json.Marshal(map[string]any{
+		"priorizacion_observaciones": map[string]string{"pertinencia": "Nota admin temporal"},
+	})
+	setAdmReq := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/establishments/"+id.String(), bytes.NewReader(setAdmObsBody))
+	setAdmReq.Header.Set("Authorization", "Bearer "+adminToken)
+	setAdmRec := httptest.NewRecorder()
+	h.ServeHTTP(setAdmRec, setAdmReq)
+	if setAdmRec.Code != http.StatusOK {
+		t.Fatalf("admin set observation failed (%d): %s", setAdmRec.Code, setAdmRec.Body.String())
+	}
+	clrAdmBody, _ := json.Marshal(map[string]any{
+		"priorizacion_observaciones": nil,
+	})
+	clrAdmReq := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/establishments/"+id.String(), bytes.NewReader(clrAdmBody))
+	clrAdmReq.Header.Set("Authorization", "Bearer "+adminToken)
+	clrAdmRec := httptest.NewRecorder()
+	h.ServeHTTP(clrAdmRec, clrAdmReq)
+	if clrAdmRec.Code != http.StatusOK {
+		t.Fatalf("admin clear observation failed (%d): %s", clrAdmRec.Code, clrAdmRec.Body.String())
+	}
+	afterAdmClearReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/establishments/"+id.String(), nil)
+	afterAdmClearReq.Header.Set("Authorization", "Bearer "+adminToken)
+	afterAdmClearRec := httptest.NewRecorder()
+	h.ServeHTTP(afterAdmClearRec, afterAdmClearReq)
+	if err := json.Unmarshal(afterAdmClearRec.Body.Bytes(), &afterClear); err != nil {
+		t.Fatal(err)
+	}
+	lastObs := afterClear.Establishment.Priorizaciones[len(afterClear.Establishment.Priorizaciones)-1].Observaciones
+	if len(afterClear.Establishment.Priorizaciones) != 7 || len(lastObs) != 0 {
+		t.Fatalf("expected admin PATCH null to append 7th row clearing observations, got %+v", afterClear.Establishment.Priorizaciones)
+	}
+}
+
+func TestActorSurveyTestGate(t *testing.T) {
+	for _, tc := range []struct {
+		label    string
+		enabled  bool
+		document string
+		status   int
+	}{
+		{"default off", false, "QA-000999", http.StatusForbidden},
+		{"real document denied", true, "123456789", http.StatusForbidden},
+		{"only synthetic reaches validation", true, "QA-000999", http.StatusUnprocessableEntity},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			h, _ := setupTestServer(t, 1001, tc.enabled)
+			tok := loginAs(t, h, "recolector.demo@medellin.local", "Recolector2026!")
+			payload, _ := json.Marshal(map[string]any{"encuesta_actor": map[string]any{"numero_documento": tc.document}})
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/sync/establishments/"+uuid.NewString()+"/staging", bytes.NewReader(payload))
+			req.Header.Set("Authorization", "Bearer "+tok)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.status || strings.Contains(rec.Body.String(), tc.document) {
+				t.Fatalf("gate status=%d, expected=%d", rec.Code, tc.status)
+			}
+		})
 	}
 }

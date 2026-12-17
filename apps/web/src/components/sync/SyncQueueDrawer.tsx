@@ -1,3 +1,4 @@
+import { CollectorRecords } from './CollectorRecords';
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
@@ -17,12 +18,14 @@ interface SyncQueueDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   records: LocalEstablishmentRecord[];
+  collectorAccess?: { userId: string; token: string };
   isOnline: boolean;
   isSyncing: boolean;
   isAuthenticated: boolean;
   onSyncAll: () => Promise<void>;
   onRetryOne: (id: string) => Promise<void>;
   onDeleteDraft: (id: string) => Promise<void>;
+  onResumeDraft?: (id: string) => void;
   onPromoteDraft?: (id: string) => Promise<void>;
   onOpenLogin: () => void;
 }
@@ -31,12 +34,14 @@ export function SyncQueueDrawer({
   open,
   onOpenChange,
   records,
+  collectorAccess,
   isOnline,
   isSyncing,
   isAuthenticated,
   onSyncAll,
   onRetryOne,
   onDeleteDraft,
+  onResumeDraft,
   onOpenLogin,
 }: SyncQueueDrawerProps) {
   const { canPromptInstall, isInstalled, isIOS, promptInstall } = usePwaInstall();
@@ -48,12 +53,22 @@ export function SyncQueueDrawer({
   } | null>(null);
 
   useEffect(() => {
-    if (!open) return;
-    void requestPersistentStorageInfo().then(setStorageInfo);
+    if (!open) return undefined;
+    let cancelled = false;
+    void requestPersistentStorageInfo().then((info) => {
+      if (!cancelled) setStorageInfo(info);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [open]);
 
   const [recordFilter, setRecordFilter] = useState<'all' | 'draft' | 'pending'>('all');
-  const visibleRecords = records.filter((record) =>
+  const [remoteIds, setRemoteIds] = useState<Set<string>>(() => new Set());
+  const deviceRecords = collectorAccess && isOnline && recordFilter === 'all'
+    ? records.filter((row) => row.sync_state !== 'synced' || !remoteIds.has(row.id.toLowerCase()))
+    : records;
+  const visibleRecords = deviceRecords.filter((record) =>
     recordFilter === 'all' ||
     (recordFilter === 'draft' ? record.sync_state === 'draft' : ['pending', 'failed', 'syncing'].includes(record.sync_state))
   );
@@ -75,7 +90,7 @@ export function SyncQueueDrawer({
                 Mis registros
               </Dialog.Title>
               <Dialog.Description className="mt-1 text-[13px] text-ink-secondary">
-                Registros guardados en este dispositivo.
+                {collectorAccess ? 'Fichas sincronizadas y registros de este dispositivo.' : 'Registros guardados en este dispositivo.'}
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
@@ -143,8 +158,13 @@ export function SyncQueueDrawer({
                   onClick={() => setRecordFilter(value)}>{label}</button>
               ))}
             </div>
+            {open && collectorAccess && recordFilter === 'all' && (
+              isOnline
+                ? <CollectorRecords key={collectorAccess.userId} token={collectorAccess.token} onRowsChange={setRemoteIds} />
+                : <p className="text-xs text-ink-secondary">Conéctate para consultar tus fichas sincronizadas en otros dispositivos.</p>
+            )}
             {/* Records List */}
-            {records.length === 0 ? (
+            {deviceRecords.length === 0 ? (
               <div className="py-3">
                 <p className="text-sm font-semibold text-ink-primary">
                   No hay registros en este dispositivo
@@ -181,7 +201,7 @@ export function SyncQueueDrawer({
                       </p>
                     )}
 
-                    <div className="flex items-center justify-end gap-2 pt-1">
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                       {rec.sync_state === 'failed' && isAuthenticated && (
                         <button
                           type="button"
@@ -191,6 +211,15 @@ export function SyncQueueDrawer({
                         >
                           <RefreshCw className="h-3.5 w-3.5 text-brand-blue" />
                           <span>Reintentar</span>
+                        </button>
+                      )}
+                      {rec.sync_state === 'draft' && onResumeDraft && (
+                        <button
+                          type="button"
+                          onClick={() => onResumeDraft(rec.id)}
+                          className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-accent hover:bg-accent-soft sm:min-h-[36px]"
+                        >
+                          <span>Retomar borrador</span>
                         </button>
                       )}
                       {rec.sync_state === 'draft' && (

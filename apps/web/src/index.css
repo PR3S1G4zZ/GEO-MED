@@ -49,6 +49,47 @@
   .geo-press:active:not(:disabled) {
     transform: scale(0.98);
   }
+
+  /* Entrada suave al cambiar de sección o pestaña; reinicia al volver a mostrarse. */
+  .geo-section-enter {
+    animation: geo-section-enter 220ms var(--ease-ui-out) both;
+  }
+
+  .geo-overlay-enter {
+    animation: geo-fade-in 180ms ease-out both;
+  }
+
+  .geo-dialog-enter {
+    animation: geo-dialog-enter 240ms var(--ease-ui-out) both;
+  }
+}
+
+@keyframes geo-section-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes geo-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes geo-dialog-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+
+.geo-panel-hover {
+  transition: box-shadow 180ms var(--ease-ui-out), border-color 180ms ease;
+}
+
+.geo-panel-hover:hover {
+  box-shadow: var(--shadow-panel-lift);
 }
 
 /* Custom Leaflet overrides for clean cartographic controls and custom markers */

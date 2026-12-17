@@ -161,13 +161,125 @@ describe('InventoryExplorer', () => {
     expect(item).not.toHaveProperty('direccion');
     expect(item).not.toHaveProperty('contacto_privado');
     expect(item).not.toHaveProperty('creado_por_nombre');
-    expect(toPublicInventoryViewerItem({ ...remote, sector_codigo: 'UNKNOWN' } as PublicEstablishment)).toBeNull();
+
+    const unknownSectorItem = toPublicInventoryViewerItem({ ...remote, sector_codigo: 'UNKNOWN' } as PublicEstablishment);
+    expect(unknownSectorItem).not.toBeNull();
+    expect(unknownSectorItem?.sector_codigo).toBeNull();
+    expect(unknownSectorItem?.codigo).toBe('INV-001');
 
     render(<InventoryExplorer records={[item!]} />);
     expect(screen.getByRole('img', { name: 'Foto de portada de Cancha pública sintética' })).toHaveAttribute(
       'src',
       '/api/v1/files/public/photo-public-test'
     );
+    expect(screen.queryByText('INV-001')).not.toBeInTheDocument();
+  });
+
+  it('conserva registros históricos sin sector_codigo en toPublicInventoryViewerItem sin inventar sector ni exponer privados', () => {
+    const historical = {
+      id: 'B4CB2990-B337-47D2-9F45-4539D6BCC999',
+      codigo: '1005',
+      nombre: 'Café Histórico Laureles',
+      comuna_codigo: '11',
+      comuna_nombre: 'Laureles Estadio',
+      barrio_codigo: '1108',
+      barrio_nombre: 'Laureles',
+      latitud: 6.2458,
+      longitud: -75.5956,
+      precision_gps: 8.2,
+      fecha_captura: '2026-12-10T16:05:00Z',
+      estado: 'activo',
+      fotografia_url: '/api/v1/files/public/hist-photo',
+      miniatura_url: null,
+      sync_state: 'synced',
+      responsable: 'Privado Histórico',
+      contacto_privado: '3000000000',
+      creado_por_nombre: 'Autor Privado',
+      firma_url: '/api/v1/files/private/hist-firma',
+    } as PublicEstablishment;
+
+    const item = toPublicInventoryViewerItem(historical);
+    expect(item).toMatchObject({
+      id: historical.id.toLowerCase(),
+      codigo: '1005',
+      sector_codigo: null,
+      nombre: 'Café Histórico Laureles',
+      comuna_nombre: 'Laureles Estadio',
+      barrio_nombre: 'Laureles',
+      foto_portada_url: '/api/v1/files/public/hist-photo',
+      gps: {
+        latitud: 6.2458,
+        longitud: -75.5956,
+        precision_gps: 8.2,
+        metodo: 'web_geolocation',
+        fecha_captura: '2026-12-10T16:05:00Z',
+      },
+    });
+    expect(item).not.toHaveProperty('responsable');
+    expect(item).not.toHaveProperty('contacto_privado');
+    expect(item).not.toHaveProperty('creado_por_nombre');
+    expect(item).not.toHaveProperty('firma_url');
+
+    const withPreferredPhoto = toPublicInventoryViewerItem({
+      ...historical,
+      foto_portada_url: '/api/v1/files/public/cover-override',
+      thumbnail_url: '/api/v1/files/public/thumb-override',
+    } as PublicEstablishment);
+    expect(withPreferredPhoto?.foto_portada_url).toBe('/api/v1/files/public/cover-override');
+
+    const withThumbnailUrl = toPublicInventoryViewerItem({
+      ...historical,
+      thumbnail_url: '/api/v1/files/public/thumb-override',
+    } as PublicEstablishment);
+    expect(withThumbnailUrl?.foto_portada_url).toBe('/api/v1/files/public/thumb-override');
+  });
+
+  it('muestra puntos históricos con badge Sin ruta asignada cuando no hay filtro y los excluye al filtrar por sector, ruta, comuna o puntaje', async () => {
+    const user = userEvent.setup();
+    const onFilteredRecordsChange = vi.fn();
+    const historicalItem: InventoryViewerItem = {
+      id: 'hist-1005',
+      codigo: '1005',
+      sector_codigo: null,
+      tipo: 'Establecimiento',
+      nombre: 'Tienda Histórica Sin Sector',
+      comuna_nombre: 'Belén',
+      barrio_nombre: 'Rosales',
+      priorizacion_resultado: null,
+    };
+    const combined = [...records, historicalItem];
+    render(<InventoryExplorer records={combined} onFilteredRecordsChange={onFilteredRecordsChange} />);
+
+    expect(screen.getByText('Tienda Histórica Sin Sector')).toBeInTheDocument();
+    expect(screen.getByText('Sin ruta asignada')).toBeInTheDocument();
+    expect(screen.getByText('1005')).toBeInTheDocument();
+    await waitFor(() => expect(onFilteredRecordsChange).toHaveBeenLastCalledWith(combined));
+
+    await user.selectOptions(screen.getByLabelText('Sector'), 'DEP');
+    expect(screen.getByText('Equipamiento ficticio beta')).toBeInTheDocument();
+    expect(screen.queryByText('Tienda Histórica Sin Sector')).not.toBeInTheDocument();
+    await waitFor(() => expect(onFilteredRecordsChange).toHaveBeenLastCalledWith([records[1]]));
+
+    await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
+    expect(screen.getByText('Tienda Histórica Sin Sector')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Buscar fichas por nombre, ruta o dirección'), '1005');
+    expect(screen.getByText('Tienda Histórica Sin Sector')).toBeInTheDocument();
+    expect(screen.queryByText('Equipamiento ficticio alfa')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
+    await user.selectOptions(screen.getByLabelText('Comuna'), 'Belén');
+    expect(screen.getByText('Tienda Histórica Sin Sector')).toBeInTheDocument();
+    expect(screen.queryByText('Equipamiento ficticio alfa')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
+    await user.type(screen.getByLabelText('Puntaje mínimo de priorización'), '0');
+    expect(screen.getByText('Equipamiento ficticio alfa')).toBeInTheDocument();
+    expect(screen.queryByText('Tienda Histórica Sin Sector')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
+    await user.selectOptions(screen.getByLabelText('Ordenar por'), 'score_desc');
+    expect(screen.getByText('Tienda Histórica Sin Sector')).toBeInTheDocument();
   });
 
   it('muestra detalle seguro con dirección autorizada y sin evidencia de captura privada', async () => {

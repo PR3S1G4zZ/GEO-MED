@@ -1,10 +1,20 @@
 import Dexie, { type Table } from 'dexie';
 import type { ConsentRecord, SyncState, UserRole } from '../types/establishment';
 import type {
-  InventoryPrioritizationDraftScores,
-  InventoryPrioritizationResult,
-  InventorySectorCode,
+  InventoryAccesibilidadDetalle,
+  InventoryAcuerdosAutorizacionDetalle,
+  InventoryActorSurvey,
+  InventoryFormalidadEstado,
   InventoryGpsCapture,
+  InventoryOperacionDetalle,
+  InventoryPrioritizationDraftScores,
+  InventoryPrioritizationObservations,
+  InventoryPrioritizationResult,
+  InventoryRntEstado,
+  InventorySectorCode,
+  InventorySeguridadDetalle,
+  InventoryServiciosDetalle,
+  InventorySostenibilidadDetalle,
 } from '../types/inventory';
 
 export interface LocalEstablishmentRecord {
@@ -29,8 +39,11 @@ export interface LocalEstablishmentRecord {
   next_retry_at: number | null;
   created_at: string;
   updated_at: string;
+  /** Marks inventory records & drafts before a route/sector is selected. */
+  es_inventario?: boolean;
   sector_codigo?: InventorySectorCode | null;
   priorizacion?: InventoryPrioritizationDraftScores | null;
+  priorizacion_observaciones?: InventoryPrioritizationObservations | null;
   version_formula?: 'v1' | null;
   priorizacion_resultado?: InventoryPrioritizationResult | null;
   tipo?: string | null;
@@ -42,13 +55,27 @@ export interface LocalEstablishmentRecord {
   direccion?: string | null;
   barrio_vereda_texto?: string | null;
   contacto_privado?: string | null;
+  responsable_nombre?: string | null;
+  responsable_cargo?: string | null;
+  responsable_telefono?: string | null;
+  responsable_correo?: string | null;
+  formalidad_estado?: InventoryFormalidadEstado | null;
+  rnt_estado?: InventoryRntEstado | null;
   rnt?: string | null;
   operacion?: string | null;
+  operacion_detalle?: InventoryOperacionDetalle | null;
   servicios?: string | null;
+  servicios_detalle?: InventoryServiciosDetalle | null;
   accesibilidad?: string | null;
+  accesibilidad_detalle?: InventoryAccesibilidadDetalle | null;
   seguridad?: string | null;
+  seguridad_detalle?: InventorySeguridadDetalle | null;
   sostenibilidad?: string | null;
+  sostenibilidad_detalle?: InventorySostenibilidadDetalle | null;
   acuerdos?: string | null;
+  /** Pending synthetic survey; removed from the device after acknowledged synchronization. */
+  encuesta_actor?: InventoryActorSurvey | null;
+  acuerdos_autorizacion_detalle?: InventoryAcuerdosAutorizacionDetalle | null;
   /** Local-only capture owner. Never included in API staging payloads. */
   capturado_por_id?: string;
   capturado_por_nombre?: string;

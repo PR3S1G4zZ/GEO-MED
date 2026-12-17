@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   CharacterizationFormDialog,
@@ -7,10 +7,15 @@ import {
 } from './CharacterizationFormDialog';
 import { CURRENT_CONSENT_TERMS, sha256Hex } from '../../data/consentTerms';
 import { characterizationSchema } from '../../schemas/characterizationSchema';
+import { localDb } from '../../db/localDb';
 
 describe('Validaciones de Caracterización (F3)', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    cleanup();
     vi.restoreAllMocks();
+    await localDb.establishments.clear();
+    await localDb.fileBlobs.clear();
+    await localDb.syncQueue.clear();
     // Mock canvas 2d context for SignaturePad in jsdom
     HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
       setTransform: vi.fn(),
@@ -211,5 +216,53 @@ describe('Validaciones de Caracterización (F3)', () => {
     expect(submitted?.consentimiento.hash_contenido).toBe(await sha256Hex(CURRENT_CONSENT_TERMS.text));
     expect(submitted?.latitud).toBe(6.2089);
     expect(submitted?.longitud).toBe(-75.4995);
+  });
+
+  it('precarga un borrador heredado al recibir initialDraftId y conserva su ID al guardar borrador', async () => {
+    const legacyDraftId = '90000000-0000-4000-8000-000000000001';
+    await localDb.establishments.put({
+      id: legacyDraftId,
+      codigo: 'BORR',
+      nombre: 'Café Heredado Borrador',
+      responsable: 'Ana Pérez',
+      comuna_codigo: '14',
+      comuna_nombre: 'El Poblado',
+      barrio_codigo: '1418',
+      barrio_nombre: 'El Poblado',
+      latitud: 6.21,
+      longitud: -75.57,
+      precision_gps: 12,
+      fecha_captura: '2026-12-15T10:00:00.000Z',
+      fecha_sincronizacion: null,
+      estado: 'activo',
+      sync_state: 'draft',
+      consentimiento: null,
+      sync_error: null,
+      retry_count: 0,
+      next_retry_at: null,
+      created_at: '2026-12-15T10:00:00.000Z',
+      updated_at: '2026-12-15T10:00:00.000Z',
+    });
+
+    const onSaveDraft = vi.fn<(draft: Partial<CharacterizationSubmission> & { id: string; nombre: string }) => Promise<void>>(async () => {});
+    const user = userEvent.setup();
+    render(
+      <CharacterizationFormDialog
+        open
+        isOnline={false}
+        initialDraftId={legacyDraftId}
+        onOpenChange={() => {}}
+        onSubmitRecord={async () => {}}
+        onSaveDraft={onSaveDraft}
+      />
+    );
+
+    expect(await screen.findByDisplayValue('Café Heredado Borrador')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Ana Pérez')).toBeInTheDocument();
+    expect(await screen.findByText('6.210000°')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    await waitFor(() => expect(onSaveDraft).toHaveBeenCalledTimes(1));
+    expect(onSaveDraft.mock.calls[0]?.[0]?.id).toBe(legacyDraftId);
   });
 });

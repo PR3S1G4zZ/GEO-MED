@@ -39,7 +39,7 @@ func RequireAuth(auth *application.AuthService) func(http.Handler) http.Handler 
 				return
 			}
 			tokenStr := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
-			claims, err := auth.VerifyToken(tokenStr)
+			claims, err := auth.VerifyActiveToken(r.Context(), tokenStr)
 			if err != nil {
 				writeError(w, http.StatusUnauthorized, "INVALID_TOKEN", "Sesión inválida o expirada")
 				return

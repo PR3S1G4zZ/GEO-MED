@@ -1,6 +1,8 @@
 import {
   INVENTORY_FORMULA_VERSION,
   INVENTORY_PRIORITIZATION_WEIGHTS,
+  type InventoryPrioritizationCriterion,
+  type InventoryPrioritizationObservations,
   type InventoryPrioritizationResult,
   type InventoryPrioritizationScores,
 } from '../types/inventory';
@@ -24,6 +26,17 @@ export function selectLatestInventoryPrioritizationEvaluation(
     return leftTime - rightTime;
   });
   return ordered[ordered.length - 1]!;
+}
+
+export function computeCriterionSubtotal(
+  criterion: InventoryPrioritizationCriterion,
+  score: number
+): number {
+  const weight = INVENTORY_PRIORITIZATION_WEIGHTS[criterion];
+  if (!Number.isFinite(score) || score < 0 || score > 5) {
+    throw new RangeError(`El criterio "${criterion}" debe estar entre 0 y 5.`);
+  }
+  return (score * weight) / 5;
 }
 
 export function calculateInventoryPrioritization(
@@ -64,5 +77,21 @@ export function inventoryPrioritizationResultsMatch(
     local.clasificacion === server.clasificacion &&
     Number.isFinite(server.puntaje_total) &&
     Math.abs(local.puntaje_total - server.puntaje_total) <= tolerance
+  );
+}
+
+export function inventoryPrioritizationObservationsMatch(
+  local?: InventoryPrioritizationObservations | null,
+  server?: InventoryPrioritizationObservations | null
+): boolean {
+  const criteria = Object.keys(
+    INVENTORY_PRIORITIZATION_WEIGHTS
+  ) as InventoryPrioritizationCriterion[];
+  const normalize = (value: string | null | undefined) => {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : null;
+  };
+  return criteria.every(
+    (criterion) => normalize(local?.[criterion]) === normalize(server?.[criterion])
   );
 }

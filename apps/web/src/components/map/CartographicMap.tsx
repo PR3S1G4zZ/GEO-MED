@@ -194,7 +194,7 @@ function createClusterNode(count: number): HTMLElement {
 const INVENTORY_MARKER_ICON_SIZE: [number, number] = [180, 64];
 const INVENTORY_MARKER_ICON_ANCHOR: [number, number] = [90, 64];
 
-function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: boolean): HTMLElement {
+function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: boolean, localCoverUrl?: string): HTMLElement {
   const root = document.createElement('div');
   root.setAttribute('data-inventory-marker-id', record.id);
   root.style.cssText = `
@@ -207,9 +207,40 @@ function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: bool
   pin.style.cssText = `
     display: flex; width: 34px; height: 34px; align-items: center; justify-content: center;
     border: 3px solid #FFFFFF; border-radius: 9999px; background: ${isSelected ? '#004884' : '#6B3FA0'};
-    box-shadow: 0 3px 10px rgba(30, 20, 50, 0.30); color: #FFFFFF; font-size: 12px; font-weight: 700;
+    box-shadow: 0 3px 10px rgba(30, 20, 50, 0.30); color: #FFFFFF; overflow: hidden;
   `;
-  pin.textContent = 'F';
+  const showFallback = () => {
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('width', '16');
+    icon.setAttribute('height', '16');
+    icon.setAttribute('fill', 'none');
+    icon.setAttribute('stroke', 'currentColor');
+    icon.setAttribute('stroke-width', '2');
+    icon.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z');
+    const center = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    center.setAttribute('cx', '12');
+    center.setAttribute('cy', '10');
+    center.setAttribute('r', '2.5');
+    icon.append(path, center);
+    pin.replaceChildren(icon);
+  };
+  // A private gallery URL must never be written into a marker intended for the map.
+  // A local blob is provided separately by the already-authorized inventory viewer.
+  const coverUrl = localCoverUrl ?? record.foto_portada_url;
+  if (isSafeImageUrl(coverUrl) && !/\/files\/private\//i.test(coverUrl)) {
+    const image = document.createElement('img');
+    image.alt = '';
+    image.decoding = 'async';
+    image.style.cssText = 'width:100%;height:100%;object-fit:cover;';
+    image.onerror = showFallback;
+    image.src = coverUrl;
+    pin.appendChild(image);
+  } else {
+    showFallback();
+  }
   const label = document.createElement('span');
   label.style.cssText = `
     box-sizing: border-box; max-width: min(172px, 38vw); padding: 4px 8px; border-radius: 9999px;
@@ -225,9 +256,9 @@ function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: bool
   return root;
 }
 
-export function createInventoryMarkerIcon(record: InventoryViewerItem, isSelected: boolean) {
+export function createInventoryMarkerIcon(record: InventoryViewerItem, isSelected: boolean, localCoverUrl?: string) {
   return L.divIcon({
-    html: createInventoryMarkerNode(record, isSelected),
+    html: createInventoryMarkerNode(record, isSelected, localCoverUrl),
     className: 'geo-inventory-divicon',
     iconSize: INVENTORY_MARKER_ICON_SIZE,
     iconAnchor: INVENTORY_MARKER_ICON_ANCHOR,
@@ -238,9 +269,10 @@ export function createInventoryMarker(
   record: InventoryViewerItem,
   coordinates: [number, number],
   isSelected: boolean,
+  localCoverUrl?: string,
 ) {
   return L.marker(coordinates, {
-    icon: createInventoryMarkerIcon(record, isSelected),
+    icon: createInventoryMarkerIcon(record, isSelected, localCoverUrl),
     keyboard: true,
     title: `Ficha de inventario · ${record.nombre}`,
     alt: `Ficha de inventario: ${record.nombre}`,
@@ -521,11 +553,19 @@ export function CartographicMap({
     if (!layer) return;
     layer.clearLayers();
 
+    const localCoverUrls: string[] = [];
     for (const record of inventoryRecords) {
       const coordinates = getInventoryMapCoordinates(record);
       if (!coordinates) continue;
       const isSelected = record.id === selectedId;
-      const marker = createInventoryMarker(record, coordinates, isSelected);
+      const localCover = record.foto_portada_blob;
+      const coverUrl = localCover && localCover.size > 0 &&
+        ['image/jpeg', 'image/png', 'image/webp'].includes(localCover.type) &&
+        typeof URL.createObjectURL === 'function'
+        ? URL.createObjectURL(localCover)
+        : undefined;
+      if (coverUrl) localCoverUrls.push(coverUrl);
+      const marker = createInventoryMarker(record, coordinates, isSelected, coverUrl);
       marker.on('click', () => {
         selectEstablishment(record.id, {
           lat: coordinates[0],
@@ -538,6 +578,10 @@ export function CartographicMap({
       marker.on('mouseout', () => setHoveredId(null));
       marker.addTo(layer);
     }
+    return () => {
+      layer.clearLayers();
+      localCoverUrls.forEach((url) => URL.revokeObjectURL(url));
+    };
   }, [inventoryRecords, selectedId, selectEstablishment, setHoveredId, onSelectInventory]);
 
   const handleLocateMe = () => {
@@ -621,11 +665,11 @@ export function CartographicMap({
           <button
             type="button"
             onClick={() => setCreateModalOpen(true)}
+            aria-label="Registrar punto"
             className="geo-press inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg bg-accent px-4 text-sm font-semibold text-white hover:opacity-95"
           >
-            <Plus className="h-4 w-4 shrink-0" />
-            <span className="hidden lg:inline">Registrar establecimiento</span>
-            <span className="lg:hidden">Registrar</span>
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Registrar punto</span>
           </button>
         </div>
       </div>
@@ -672,16 +716,6 @@ export function CartographicMap({
             <Layers aria-hidden="true" className="h-4 w-4 text-brand-cyan" />
             <span>Capas</span>
           </button>
-          <details className="relative border-l border-border-subtle">
-            <summary className="flex min-h-11 cursor-pointer items-center px-2 text-xs font-semibold text-ink-secondary">
-              Leyenda
-            </summary>
-            <div className="absolute bottom-full right-0 mb-2 w-44 space-y-2 rounded-md border border-border-subtle bg-surface p-3 text-xs text-ink-primary shadow-float">
-              <p><span aria-hidden="true" className="mr-2 inline-block h-2.5 w-2.5 rounded-full bg-accent" />Establecimiento</p>
-              {inventoryRecords.length > 0 && <p><span aria-hidden="true" className="mr-2 inline-flex h-3 w-3 items-center justify-center rounded-full bg-[#6B3FA0] text-[8px] font-bold text-white">F</span>Ficha de inventario</p>}
-              {territoryVisible && <p><span aria-hidden="true" className="mr-2 inline-block w-3 border-t border-brand-blue align-middle" />Límites territoriales</p>}
-            </div>
-          </details>
         </div>
 
         {territory.isLoading && (
@@ -732,11 +766,11 @@ export function CartographicMap({
         <button
           type="button"
           onClick={() => setCreateModalOpen(true)}
-          aria-label="Registrar establecimiento"
+          aria-label="Registrar punto"
           className="geo-map-controls-fab pointer-events-auto flex h-12 items-center gap-1.5 geo-press rounded-lg bg-accent px-4 text-sm font-semibold text-white shadow-float hover:opacity-95 md:hidden"
         >
-          <Plus className="h-4 w-4" />
-          <span>Registrar</span>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          <span>Registrar punto</span>
         </button>
 
         <div className="hidden rounded-full border border-border-subtle/80 bg-surface px-3 py-1 text-xs font-semibold text-ink-secondary shadow-float tabular-nums md:block">

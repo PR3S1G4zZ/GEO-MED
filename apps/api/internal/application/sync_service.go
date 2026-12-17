@@ -44,34 +44,20 @@ func (s *SyncService) UpsertStaging(
 	actorRole string,
 ) (*StagingResponse, error) {
 	isAdmin := actorRole == domain.RoleAdministrador
-	inventory := hasInventoryFields(payload)
+	inventory := domain.HasInventoryFields(payload)
 	payload.Nombre = domain.NormalizeText(payload.Nombre)
 	payload.Responsable = domain.NormalizeText(payload.Responsable)
-	if len([]rune(payload.Nombre)) < 2 || len([]rune(payload.Nombre)) > 255 {
-		return nil, fmt.Errorf("%w: nombre del establecimiento inválido", domain.ErrValidation)
-	}
 	var prioritization *domain.PrioritizationResult
 	if inventory {
-		normalizeInventoryFields(&payload)
-		if err := validateInventoryPayload(payload); err != nil {
-			return nil, err
-		}
-		if !payload.FechaCaptura.IsZero() && !payload.FechaCaptura.Equal(payload.GPS.FechaCaptura) {
-			return nil, fmt.Errorf("%w: fecha_captura debe coincidir con la captura GPS", domain.ErrValidation)
-		}
-		result, err := domain.ComputePrioritization(*payload.Priorizacion, payload.VersionFormula)
+		result, err := domain.NormalizeAndValidateInventoryStagingPayload(&payload)
 		if err != nil {
 			return nil, err
 		}
 		prioritization = &result
-		payload.Latitud = *payload.GPS.Latitud
-		payload.Longitud = *payload.GPS.Longitud
-		payload.PrecisionGPS = *payload.GPS.PrecisionGPS
-		payload.FechaCaptura = payload.GPS.FechaCaptura
-		if payload.Responsable != "" && (len([]rune(payload.Responsable)) < 2 || len([]rune(payload.Responsable)) > 255) {
-			return nil, fmt.Errorf("%w: nombre de responsable privado inválido", domain.ErrValidation)
-		}
 	} else {
+		if len([]rune(payload.Nombre)) < 2 || len([]rune(payload.Nombre)) > 255 {
+			return nil, fmt.Errorf("%w: nombre del establecimiento inválido", domain.ErrValidation)
+		}
 		if len([]rune(payload.Responsable)) < 2 || len([]rune(payload.Responsable)) > 255 {
 			return nil, fmt.Errorf("%w: nombre del responsable inválido", domain.ErrValidation)
 		}
@@ -97,8 +83,27 @@ func (s *SyncService) UpsertStaging(
 
 	existing, err := s.repo.GetByID(ctx, payload.EstablecimientoID)
 	if err == nil && existing != nil {
-		if err := s.repo.CanManageEstablishment(ctx, payload.EstablecimientoID, actorID, isAdmin); err != nil {
-			return nil, err
+		if existing.SectorCodigo != "" {
+			if err := s.repo.CanManageEstablishment(ctx, payload.EstablecimientoID, actorID, isAdmin); err != nil {
+				return nil, err
+			}
+		} else if !isAdmin && (existing.CreadoPor == nil || actorID == nil || *existing.CreadoPor != *actorID) {
+			return nil, domain.ErrForbidden
+		}
+		if payload.EncuestaActor != nil {
+			checker, ok := s.repo.(interface {
+				MatchesCommittedActorSurvey(context.Context, uuid.UUID, *domain.ActorSurvey) (bool, error)
+			})
+			if !ok {
+				return nil, domain.ErrConflict
+			}
+			match, checkErr := checker.MatchesCommittedActorSurvey(ctx, payload.EstablecimientoID, payload.EncuestaActor)
+			if checkErr != nil {
+				return nil, checkErr
+			}
+			if !match {
+				return nil, domain.ErrConflict
+			}
 		}
 		return &StagingResponse{
 			AlreadySynced: true,
@@ -217,7 +222,7 @@ func (s *SyncService) UploadStagedInventoryPhoto(
 	if err := authorizeStagingActor(rec, actorID, isAdmin); err != nil {
 		return nil, err
 	}
-	if !hasInventoryFields(rec.Payload) {
+	if !domain.HasInventoryFields(rec.Payload) {
 		return nil, fmt.Errorf("%w: el staging no contiene una ficha de inventario", domain.ErrValidation)
 	}
 	var photo *domain.InventoryPhotoManifest
@@ -310,8 +315,10 @@ func (s *SyncService) UploadInventoryPhoto(
 	if actorID == nil {
 		return nil, domain.ErrUnauthorized
 	}
-	isAdmin := actorRole == domain.RoleAdministrador
-	if err := s.repo.CanManageEstablishment(ctx, establecimientoID, actorID, isAdmin); err != nil {
+	if actorRole != domain.RoleAdministrador {
+		return nil, domain.ErrForbidden
+	}
+	if err := s.repo.CanManageEstablishment(ctx, establecimientoID, actorID, true); err != nil {
 		return nil, err
 	}
 	if photoID == uuid.Nil || expectedSHA256 == "" {
@@ -332,7 +339,7 @@ func (s *SyncService) UploadInventoryPhoto(
 		ID: photoID, EstablecimientoID: establecimientoID, MimeType: mime,
 		Size: int64(len(data)), SHA256: actualSHA, EsPrivado: true,
 		StorageKey: key, CreadoPor: actorID, FechaCreacion: time.Now().UTC(),
-	}, replacePhotoID, *actorID, isAdmin)
+	}, replacePhotoID, *actorID, true)
 	if err != nil {
 		// Keep the new object for recovery; the existing database photo remains
 		// active because photo replacement and soft deletion share one DB transaction.
@@ -364,7 +371,7 @@ type CommitProjection struct {
 }
 
 func computeMissingFiles(rec *domain.SyncStagingRecord) []string {
-	if hasInventoryFields(rec.Payload) {
+	if domain.HasInventoryFields(rec.Payload) {
 		return nil
 	}
 	expected := map[string]string{
@@ -383,7 +390,7 @@ func computeMissingFiles(rec *domain.SyncStagingRecord) []string {
 }
 
 func computeMissingPhotos(rec *domain.SyncStagingRecord) []string {
-	if !hasInventoryFields(rec.Payload) {
+	if !domain.HasInventoryFields(rec.Payload) {
 		return nil
 	}
 	photos := append([]domain.InventoryPhotoManifest(nil), rec.Payload.Fotografias...)
@@ -397,126 +404,6 @@ func computeMissingPhotos(rec *domain.SyncStagingRecord) []string {
 		}
 	}
 	return missing
-}
-
-func hasInventoryFields(payload domain.SyncStagingPayload) bool {
-	return payload.SectorCodigo != "" || payload.Priorizacion != nil || payload.VersionFormula != "" ||
-		len(payload.Fotografias) > 0 || payload.GPS != nil || payload.Tipo != "" || payload.Ruta != "" ||
-		payload.Subruta != "" || payload.Descripcion != "" || payload.Categoria != "" || payload.Direccion != "" ||
-		payload.BarrioVeredaTexto != "" || payload.ContactoPrivado != "" || payload.RNT != "" ||
-		payload.Operacion != "" || payload.Servicios != "" || payload.Accesibilidad != "" ||
-		payload.Seguridad != "" || payload.Sostenibilidad != "" || payload.Acuerdos != ""
-}
-
-func validateInventoryPayload(payload domain.SyncStagingPayload) error {
-	if payload.SectorCodigo == "" || payload.Priorizacion == nil || payload.VersionFormula == "" || payload.Tipo == "" {
-		return fmt.Errorf("%w: la ficha requiere sector_codigo, tipo, priorizacion y version_formula", domain.ErrValidation)
-	}
-	if err := domain.ValidateSectorCode(payload.SectorCodigo); err != nil {
-		return err
-	}
-	if _, err := domain.ComputePrioritization(*payload.Priorizacion, payload.VersionFormula); err != nil {
-		return err
-	}
-	if payload.GPS == nil || payload.GPS.Latitud == nil || payload.GPS.Longitud == nil || payload.GPS.PrecisionGPS == nil || payload.GPS.FechaCaptura.IsZero() {
-		return fmt.Errorf("%w: la ficha final requiere una lectura GPS real completa", domain.ErrValidation)
-	}
-	if payload.GPS.Metodo != "web_geolocation" {
-		return fmt.Errorf("%w: método GPS inválido", domain.ErrValidation)
-	}
-	if err := domain.ValidateCoordinates(*payload.GPS.Latitud, *payload.GPS.Longitud, *payload.GPS.PrecisionGPS); err != nil {
-		return err
-	}
-	if len([]rune(payload.Tipo)) < 2 || len([]rune(payload.Tipo)) > 120 {
-		return fmt.Errorf("%w: tipo de ficha inválido", domain.ErrValidation)
-	}
-	textFields := []struct {
-		name  string
-		value string
-		limit int
-	}{
-		{"ruta", payload.Ruta, 255}, {"subruta", payload.Subruta, 255},
-		{"descripcion", payload.Descripcion, 4000}, {"categoria", payload.Categoria, 255},
-		{"direccion", payload.Direccion, 512}, {"barrio_vereda_texto", payload.BarrioVeredaTexto, 255},
-		{"contacto_privado", payload.ContactoPrivado, 255}, {"rnt", payload.RNT, 64},
-		{"operacion", payload.Operacion, 4000}, {"servicios", payload.Servicios, 4000},
-		{"accesibilidad", payload.Accesibilidad, 4000}, {"seguridad", payload.Seguridad, 4000},
-		{"sostenibilidad", payload.Sostenibilidad, 4000}, {"acuerdos", payload.Acuerdos, 4000},
-	}
-	for _, field := range textFields {
-		if len([]rune(field.value)) > field.limit {
-			return fmt.Errorf("%w: %s supera el máximo de %d caracteres", domain.ErrValidation, field.name, field.limit)
-		}
-	}
-	if len(payload.Fotografias) < 1 || len(payload.Fotografias) > 5 {
-		return fmt.Errorf("%w: la galería debe incluir entre 1 y 5 fotografías", domain.ErrValidation)
-	}
-	seenIDs := make(map[uuid.UUID]struct{}, len(payload.Fotografias))
-	seenOrders := make(map[int]struct{}, len(payload.Fotografias))
-	for _, photo := range payload.Fotografias {
-		if photo.ID == uuid.Nil || photo.Orden < 1 || photo.Orden > len(payload.Fotografias) {
-			return fmt.Errorf("%w: manifest de fotografías inválido", domain.ErrValidation)
-		}
-		if _, exists := seenIDs[photo.ID]; exists {
-			return fmt.Errorf("%w: UUID de fotografía duplicado", domain.ErrValidation)
-		}
-		seenIDs[photo.ID] = struct{}{}
-		if _, exists := seenOrders[photo.Orden]; exists {
-			return fmt.Errorf("%w: orden de fotografía duplicado", domain.ErrValidation)
-		}
-		seenOrders[photo.Orden] = struct{}{}
-		if len(photo.SHA256) != 64 {
-			return fmt.Errorf("%w: checksum de fotografía inválido", domain.ErrValidation)
-		}
-		for _, r := range photo.SHA256 {
-			if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')) {
-				return fmt.Errorf("%w: checksum de fotografía inválido", domain.ErrValidation)
-			}
-		}
-		if photo.Size < 0 {
-			return fmt.Errorf("%w: tamaño de fotografía inválido", domain.ErrValidation)
-		}
-		if photo.MimeType != "" && photo.MimeType != "image/jpeg" && photo.MimeType != "image/png" && photo.MimeType != "image/webp" {
-			return fmt.Errorf("%w: MIME de fotografía inválido", domain.ErrValidation)
-		}
-	}
-	for order := 1; order <= len(payload.Fotografias); order++ {
-		if _, exists := seenOrders[order]; !exists {
-			return fmt.Errorf("%w: el orden de fotografías debe ser consecutivo desde 1", domain.ErrValidation)
-		}
-	}
-	var cover *domain.InventoryPhotoManifest
-	for i := range payload.Fotografias {
-		if payload.Fotografias[i].Orden == 1 {
-			cover = &payload.Fotografias[i]
-			break
-		}
-	}
-	if cover == nil {
-		return fmt.Errorf("%w: falta la foto de portada (orden 1)", domain.ErrValidation)
-	}
-	return nil
-}
-
-func normalizeInventoryFields(payload *domain.SyncStagingPayload) {
-	fields := []*string{
-		&payload.Nombre, &payload.Responsable, &payload.ComunaCodigo,
-		&payload.Ruta, &payload.Subruta, &payload.Tipo, &payload.Descripcion,
-		&payload.Categoria, &payload.Direccion, &payload.BarrioVeredaTexto,
-		&payload.ContactoPrivado, &payload.RNT, &payload.Operacion, &payload.Servicios,
-		&payload.Accesibilidad, &payload.Seguridad, &payload.Sostenibilidad, &payload.Acuerdos,
-	}
-	for _, value := range fields {
-		*value = strings.TrimSpace(*value)
-	}
-	if payload.BarrioCodigo != nil {
-		trimmed := strings.TrimSpace(*payload.BarrioCodigo)
-		if trimmed == "" {
-			payload.BarrioCodigo = nil
-		} else {
-			payload.BarrioCodigo = &trimmed
-		}
-	}
 }
 
 func stagedPhotoKey(id uuid.UUID) string {

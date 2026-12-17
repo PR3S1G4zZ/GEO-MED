@@ -61,13 +61,14 @@ type Role string
 
 // User represents an authenticated system account.
 type User struct {
-	ID           uuid.UUID `json:"id"`
-	Email        string    `json:"email"`
-	Nombre       string    `json:"nombre"`
-	PasswordHash string    `json:"-"`
-	Rol          string    `json:"rol"`
-	Activo       bool      `json:"activo"`
-	CreadoEn     time.Time `json:"creado_en"`
+	ID             uuid.UUID `json:"id"`
+	Email          string    `json:"email"`
+	Nombre         string    `json:"nombre"`
+	PasswordHash   string    `json:"-"`
+	SessionVersion int64     `json:"-"`
+	Rol            string    `json:"rol"`
+	Activo         bool      `json:"activo"`
+	CreadoEn       time.Time `json:"creado_en"`
 }
 
 // ComunaCorregimiento represents an official urban comuna or rural corregimiento in Medellín.
@@ -141,6 +142,7 @@ type Establecimiento struct {
 	Prioritization      *PrioritizationResult `json:"-"`
 	FotografiaArchivoID *uuid.UUID            `json:"-"`
 	MiniaturaArchivoID  *uuid.UUID            `json:"-"`
+	PortadaFotoID       *uuid.UUID            `json:"-"`
 	FirmaArchivoID      *uuid.UUID            `json:"-"`
 }
 
@@ -196,23 +198,35 @@ type GPSCapture struct {
 }
 
 // FichaInventario contains private and operational fields visible only in
-// administrator projections. Names remain strings until official catalogs exist.
+// administrator and owner projections. Names remain strings until official catalogs exist.
 type FichaInventario struct {
-	Ruta              string `json:"ruta,omitempty"`
-	Subruta           string `json:"subruta,omitempty"`
-	Tipo              string `json:"tipo"`
-	Descripcion       string `json:"descripcion,omitempty"`
-	Categoria         string `json:"categoria,omitempty"`
-	Direccion         string `json:"direccion,omitempty"`
-	BarrioVeredaTexto string `json:"barrio_vereda_texto,omitempty"`
-	ContactoPrivado   string `json:"contacto_privado,omitempty"`
-	RNT               string `json:"rnt,omitempty"`
-	Operacion         string `json:"operacion,omitempty"`
-	Servicios         string `json:"servicios,omitempty"`
-	Accesibilidad     string `json:"accesibilidad,omitempty"`
-	Seguridad         string `json:"seguridad,omitempty"`
-	Sostenibilidad    string `json:"sostenibilidad,omitempty"`
-	Acuerdos          string `json:"acuerdos,omitempty"`
+	Ruta                        string                       `json:"ruta,omitempty"`
+	Subruta                     string                       `json:"subruta,omitempty"`
+	Tipo                        string                       `json:"tipo"`
+	Descripcion                 string                       `json:"descripcion,omitempty"`
+	Categoria                   string                       `json:"categoria,omitempty"`
+	Direccion                   string                       `json:"direccion,omitempty"`
+	BarrioVeredaTexto           string                       `json:"barrio_vereda_texto,omitempty"`
+	ContactoPrivado             string                       `json:"contacto_privado,omitempty"`
+	ResponsableNombre           string                       `json:"responsable_nombre,omitempty"`
+	ResponsableCargo            string                       `json:"responsable_cargo,omitempty"`
+	ResponsableTelefono         string                       `json:"responsable_telefono,omitempty"`
+	ResponsableCorreo           string                       `json:"responsable_correo,omitempty"`
+	FormalidadEstado            string                       `json:"formalidad_estado,omitempty"`
+	RNTEstado                   string                       `json:"rnt_estado,omitempty"`
+	RNT                         string                       `json:"rnt,omitempty"`
+	Operacion                   string                       `json:"operacion,omitempty"`
+	OperacionDetalle            *OperacionDetalle            `json:"operacion_detalle,omitempty"`
+	Servicios                   string                       `json:"servicios,omitempty"`
+	ServiciosDetalle            *ServiciosDetalle            `json:"servicios_detalle,omitempty"`
+	Accesibilidad               string                       `json:"accesibilidad,omitempty"`
+	AccesibilidadDetalle        *AccesibilidadDetalle        `json:"accesibilidad_detalle,omitempty"`
+	Seguridad                   string                       `json:"seguridad,omitempty"`
+	SeguridadDetalle            *SeguridadDetalle            `json:"seguridad_detalle,omitempty"`
+	Sostenibilidad              string                       `json:"sostenibilidad,omitempty"`
+	SostenibilidadDetalle       *SostenibilidadDetalle       `json:"sostenibilidad_detalle,omitempty"`
+	Acuerdos                    string                       `json:"acuerdos,omitempty"`
+	AcuerdosAutorizacionDetalle *AcuerdosAutorizacionDetalle `json:"acuerdos_autorizacion_detalle,omitempty"`
 }
 
 // PrioritizationScores is an input rubric. Pointer fields distinguish an
@@ -240,8 +254,9 @@ type PrioritizationEvaluation struct {
 	EstablecimientoID uuid.UUID `json:"establecimiento_id"`
 	PrioritizationScores
 	PrioritizationResult
-	UsuarioID *uuid.UUID `json:"usuario_id,omitempty"`
-	CreadoEn  time.Time  `json:"creado_en"`
+	Observaciones *PrioritizationObservations `json:"observaciones,omitempty"`
+	UsuarioID     *uuid.UUID                  `json:"usuario_id,omitempty"`
+	CreadoEn      time.Time                   `json:"creado_en"`
 }
 
 // InventoryPhotoManifest describes a client-generated, stable photo identity

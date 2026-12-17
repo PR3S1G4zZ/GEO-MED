@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -11,15 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/medellin-pilot/establecimientos-api/internal/domain"
 )
-
-func hasInventoryFields(payload domain.SyncStagingPayload) bool {
-	return payload.SectorCodigo != "" || payload.Priorizacion != nil || payload.VersionFormula != "" ||
-		len(payload.Fotografias) > 0 || payload.GPS != nil || payload.Tipo != "" || payload.Ruta != "" ||
-		payload.Subruta != "" || payload.Descripcion != "" || payload.Categoria != "" || payload.Direccion != "" ||
-		payload.BarrioVeredaTexto != "" || payload.ContactoPrivado != "" || payload.RNT != "" ||
-		payload.Operacion != "" || payload.Servicios != "" || payload.Accesibilidad != "" ||
-		payload.Seguridad != "" || payload.Sostenibilidad != "" || payload.Acuerdos != ""
-}
 
 func stagedFileKey(info domain.StagedFileInfo) string {
 	if info.Tipo == domain.TipoFotoInventario && info.ID != nil {
@@ -102,6 +94,9 @@ func (r *Repository) CanManageEstablishment(ctx context.Context, establecimiento
 }
 
 func (r *Repository) UpdateInventoryEstablishment(ctx context.Context, id uuid.UUID, patch domain.InventoryUpdate, actorID uuid.UUID, isAdmin bool) (*domain.AdminEstablecimiento, error) {
+	if err := domain.NormalizeAndValidateInventoryUpdate(&patch); err != nil {
+		return nil, err
+	}
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return nil, err
@@ -109,29 +104,38 @@ func (r *Repository) UpdateInventoryEstablishment(ctx context.Context, id uuid.U
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var owner *uuid.UUID
-	var sector, nombre, comuna, ruta, subruta string
+	var sector, nombre, resp, comuna, ruta, subruta string
 	var barrio *string
 	var longitud, latitud, precision float64
 	var fechaCaptura time.Time
 	var ficha domain.FichaInventario
+	var rawJSON rawFichaJSON
 	var gpsMetodo string
 	var gpsFecha *time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT COALESCE(sector_codigo, ''), creado_por, nombre, comuna_codigo, barrio_codigo,
+		SELECT COALESCE(sector_codigo, ''), creado_por, nombre, COALESCE(responsable, ''), comuna_codigo, barrio_codigo,
 			ST_X(ubicacion), ST_Y(ubicacion), precision_gps, fecha_captura,
 			COALESCE(ruta, ''), COALESCE(subruta, ''), COALESCE(tipo, ''),
 			COALESCE(descripcion, ''), COALESCE(categoria, ''), COALESCE(direccion, ''),
-			COALESCE(barrio_vereda_texto, ''), COALESCE(contacto_privado, ''), COALESCE(rnt, ''),
+			COALESCE(barrio_vereda_texto, ''), COALESCE(contacto_privado, ''),
+			COALESCE(responsable_cargo, ''), COALESCE(responsable_telefono, ''), COALESCE(responsable_correo, ''),
+			COALESCE(formalidad_estado, ''), COALESCE(rnt_estado, ''), COALESCE(rnt, ''),
 			COALESCE(operacion, ''), COALESCE(servicios, ''), COALESCE(accesibilidad, ''),
 			COALESCE(seguridad, ''), COALESCE(sostenibilidad, ''), COALESCE(acuerdos, ''),
+			operacion_detalle, servicios_detalle, accesibilidad_detalle,
+			seguridad_detalle, sostenibilidad_detalle, acuerdos_autorizacion_detalle,
 			COALESCE(gps_metodo, ''), gps_fecha_captura
 		FROM establecimientos WHERE id = $1 FOR UPDATE
 	`, id).Scan(
-		&sector, &owner, &nombre, &comuna, &barrio, &longitud, &latitud, &precision, &fechaCaptura,
+		&sector, &owner, &nombre, &resp, &comuna, &barrio, &longitud, &latitud, &precision, &fechaCaptura,
 		&ruta, &subruta, &ficha.Tipo, &ficha.Descripcion, &ficha.Categoria, &ficha.Direccion,
-		&ficha.BarrioVeredaTexto, &ficha.ContactoPrivado, &ficha.RNT, &ficha.Operacion,
-		&ficha.Servicios, &ficha.Accesibilidad, &ficha.Seguridad, &ficha.Sostenibilidad,
-		&ficha.Acuerdos, &gpsMetodo, &gpsFecha,
+		&ficha.BarrioVeredaTexto, &ficha.ContactoPrivado,
+		&ficha.ResponsableCargo, &ficha.ResponsableTelefono, &ficha.ResponsableCorreo,
+		&ficha.FormalidadEstado, &ficha.RNTEstado, &ficha.RNT,
+		&ficha.Operacion, &ficha.Servicios, &ficha.Accesibilidad, &ficha.Seguridad, &ficha.Sostenibilidad, &ficha.Acuerdos,
+		&rawJSON.operacionDetalle, &rawJSON.serviciosDetalle, &rawJSON.accesibilidadDetalle,
+		&rawJSON.seguridadDetalle, &rawJSON.sostenibilidadDetalle, &rawJSON.acuerdosAutorizacionDetalle,
+		&gpsMetodo, &gpsFecha,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -148,9 +152,15 @@ func (r *Repository) UpdateInventoryEstablishment(ctx context.Context, id uuid.U
 	if (patch.Ruta != nil && *patch.Ruta != ruta) || (patch.Subruta != nil && *patch.Subruta != subruta) {
 		return nil, domain.ErrImmutableClass
 	}
-	previousNombre, previousComuna := nombre, comuna
+	if err := hydrateFichaStructuredJSON(&ficha, rawJSON); err != nil {
+		return nil, err
+	}
+	ficha.Ruta, ficha.Subruta = ruta, subruta
+	ficha.ResponsableNombre = resp
+
+	previousNombre, previousResp, previousComuna := nombre, resp, comuna
 	previousBarrio := cloneString(barrio)
-	previousFicha := ficha
+	previousFicha := *domain.CloneFichaInventario(&ficha)
 	previousLatitud, previousLongitud, previousPrecision, previousFecha := latitud, longitud, precision, fechaCaptura
 	previousGPSMetodo := gpsMetodo
 	previousGPSFecha := cloneTime(gpsFecha)
@@ -187,6 +197,15 @@ func (r *Repository) UpdateInventoryEstablishment(ctx context.Context, id uuid.U
 	apply(&ficha.Direccion, patch.Direccion)
 	apply(&ficha.BarrioVeredaTexto, patch.BarrioVeredaTexto)
 	apply(&ficha.ContactoPrivado, patch.ContactoPrivado)
+	if patch.ResponsableNombre != nil {
+		resp = *patch.ResponsableNombre
+		ficha.ResponsableNombre = *patch.ResponsableNombre
+	}
+	apply(&ficha.ResponsableCargo, patch.ResponsableCargo)
+	apply(&ficha.ResponsableTelefono, patch.ResponsableTelefono)
+	apply(&ficha.ResponsableCorreo, patch.ResponsableCorreo)
+	apply(&ficha.FormalidadEstado, patch.FormalidadEstado)
+	apply(&ficha.RNTEstado, patch.RNTEstado)
 	apply(&ficha.RNT, patch.RNT)
 	apply(&ficha.Operacion, patch.Operacion)
 	apply(&ficha.Servicios, patch.Servicios)
@@ -194,43 +213,80 @@ func (r *Repository) UpdateInventoryEstablishment(ctx context.Context, id uuid.U
 	apply(&ficha.Seguridad, patch.Seguridad)
 	apply(&ficha.Sostenibilidad, patch.Sostenibilidad)
 	apply(&ficha.Acuerdos, patch.Acuerdos)
+	if patch.OperacionDetalle != nil {
+		ficha.OperacionDetalle = patch.OperacionDetalle
+	}
+	if patch.ServiciosDetalle != nil {
+		ficha.ServiciosDetalle = patch.ServiciosDetalle
+	}
+	if patch.AccesibilidadDetalle != nil {
+		ficha.AccesibilidadDetalle = patch.AccesibilidadDetalle
+	}
+	if patch.SeguridadDetalle != nil {
+		if patch.SeguridadDetalle.MedidasSeguridad == "" {
+			ficha.SeguridadDetalle = nil
+		} else {
+			ficha.SeguridadDetalle = patch.SeguridadDetalle
+		}
+	}
+	if patch.SostenibilidadDetalle != nil {
+		ficha.SostenibilidadDetalle = patch.SostenibilidadDetalle
+	}
+	if patch.AcuerdosAutorizacionDetalle != nil {
+		ficha.AcuerdosAutorizacionDetalle = patch.AcuerdosAutorizacionDetalle
+	}
+	if err := domain.ValidateFormalidadYRNT(ficha.FormalidadEstado, ficha.RNTEstado, ficha.RNT); err != nil {
+		return nil, err
+	}
 	if patch.GPS != nil {
 		latitud, longitud, precision = *patch.GPS.Latitud, *patch.GPS.Longitud, *patch.GPS.PrecisionGPS
 		fechaCaptura = patch.GPS.FechaCaptura
 		gpsMetodo = patch.GPS.Metodo
 		gpsFecha = &fechaCaptura
 	}
-	fieldsChanged := previousNombre != nombre || previousComuna != comuna || !sameStringPointer(previousBarrio, barrio) ||
-		previousFicha != ficha || previousLatitud != latitud || previousLongitud != longitud ||
+	fieldsChanged := previousNombre != nombre || previousResp != resp || previousComuna != comuna || !sameStringPointer(previousBarrio, barrio) ||
+		!domain.SameFichaInventario(previousFicha, ficha) || previousLatitud != latitud || previousLongitud != longitud ||
 		previousPrecision != precision || !previousFecha.Equal(fechaCaptura) || previousGPSMetodo != gpsMetodo ||
 		!sameTimePointer(previousGPSFecha, gpsFecha)
 	var result *domain.PrioritizationResult
 	var computed *domain.PrioritizationResult
+	var effectiveScores domain.PrioritizationScores
+	var effectiveObs *domain.PrioritizationObservations
 	priorityChanged := false
-	if patch.Prioritization != nil {
-		formulaVersion := patch.VersionFormula
-		if formulaVersion == "" {
-			formulaVersion = domain.PrioritizationFormulaV1
-		}
-		computedResult, computeErr := domain.ComputePrioritization(*patch.Prioritization, formulaVersion)
-		if computeErr != nil {
-			return nil, computeErr
-		}
-		computed = &computedResult
-		result = computed
+	if patch.Prioritization != nil || patch.PriorizacionObservaciones != nil {
 		var p, a, s, q, l, ar, pr float64
 		var version, classification string
 		var total float64
+		var obsP, obsA, obsS, obsQ, obsL, obsAr, obsPr *string
 		readErr := tx.QueryRow(ctx, `
 			SELECT version_formula, pertinencia::double precision, accesibilidad::double precision,
 				sostenibilidad::double precision, calidad_seguridad::double precision,
 				logistica::double precision, articulacion::double precision, promocion::double precision,
-				puntaje_total::double precision, clasificacion
+				puntaje_total::double precision, clasificacion,
+				obs_pertinencia, obs_accesibilidad, obs_sostenibilidad, obs_calidad_seguridad,
+				obs_logistica, obs_articulacion, obs_promocion
 			FROM priorizaciones_establecimiento
 			WHERE establecimiento_id = $1
 			ORDER BY creado_en DESC, id DESC LIMIT 1 FOR UPDATE
-		`, id).Scan(&version, &p, &a, &s, &q, &l, &ar, &pr, &total, &classification)
+		`, id).Scan(&version, &p, &a, &s, &q, &l, &ar, &pr, &total, &classification,
+			&obsP, &obsA, &obsS, &obsQ, &obsL, &obsAr, &obsPr)
+
+		formulaVersion := patch.VersionFormula
+		if formulaVersion == "" {
+			formulaVersion = domain.PrioritizationFormulaV1
+		}
 		if errors.Is(readErr, pgx.ErrNoRows) {
+			if patch.Prioritization == nil {
+				return nil, fmt.Errorf("%w: no existe evaluación previa para adjuntar observaciones", domain.ErrValidation)
+			}
+			effectiveScores = *patch.Prioritization
+			effectiveObs = domain.NormalizePrioritizationObservations(patch.PriorizacionObservaciones)
+			computedResult, computeErr := domain.ComputePrioritization(effectiveScores, formulaVersion)
+			if computeErr != nil {
+				return nil, computeErr
+			}
+			computed = &computedResult
+			result = computed
 			priorityChanged = true
 		} else if readErr != nil {
 			return nil, readErr
@@ -239,7 +295,31 @@ func (r *Repository) UpdateInventoryEstablishment(ctx context.Context, id uuid.U
 				Pertinencia: &p, Accesibilidad: &a, Sostenibilidad: &s, CalidadSeguridad: &q,
 				Logistica: &l, Articulacion: &ar, Promocion: &pr,
 			}
-			priorityChanged = version != computed.VersionFormula || !samePrioritizationScores(latest, *patch.Prioritization)
+			latestObs := domain.NormalizePrioritizationObservations(&domain.PrioritizationObservations{
+				Pertinencia: obsP, Accesibilidad: obsA, Sostenibilidad: obsS, CalidadSeguridad: obsQ,
+				Logistica: obsL, Articulacion: obsAr, Promocion: obsPr,
+			})
+			if patch.Prioritization != nil {
+				effectiveScores = *patch.Prioritization
+			} else {
+				effectiveScores = latest
+				if patch.VersionFormula == "" {
+					formulaVersion = version
+				}
+			}
+			effectiveObs = latestObs
+			if patch.PriorizacionObservaciones != nil {
+				effectiveObs = domain.NormalizePrioritizationObservations(patch.PriorizacionObservaciones)
+			}
+			computedResult, computeErr := domain.ComputePrioritization(effectiveScores, formulaVersion)
+			if computeErr != nil {
+				return nil, computeErr
+			}
+			computed = &computedResult
+			result = computed
+			scoresChanged := version != computed.VersionFormula || !samePrioritizationScores(latest, effectiveScores)
+			obsChanged := patch.PriorizacionObservaciones != nil && !domain.SamePrioritizationObservations(latestObs, effectiveObs)
+			priorityChanged = scoresChanged || obsChanged
 			previous["priorizacion"] = domain.PrioritizationResult{
 				VersionFormula: version, PuntajeTotal: total, Clasificacion: classification,
 			}
@@ -253,35 +333,72 @@ func (r *Repository) UpdateInventoryEstablishment(ctx context.Context, id uuid.U
 		updated, _, err := r.GetAdminByID(ctx, id)
 		return updated, err
 	}
-	_, err = tx.Exec(ctx, `
-		UPDATE establecimientos SET
-			nombre = $2, comuna_codigo = $3, barrio_codigo = $4,
-			ubicacion = ST_SetSRID(ST_MakePoint($5, $6), 4326), precision_gps = $7,
-			fecha_captura = $8, tipo = $9, descripcion = $10, categoria = $11,
-			direccion = $12, barrio_vereda_texto = $13, contacto_privado = NULLIF($14, ''),
-			rnt = NULLIF($15, ''), operacion = $16, servicios = $17,
-			accesibilidad = $18, seguridad = $19, sostenibilidad = $20, acuerdos = $21,
-			gps_metodo = NULLIF($22, ''), gps_fecha_captura = $23, actualizado_en = NOW()
-		WHERE id = $1
-	`, id, nombre, comuna, barrio, longitud, latitud, precision, fechaCaptura,
-		ficha.Tipo, ficha.Descripcion, ficha.Categoria, ficha.Direccion, ficha.BarrioVeredaTexto,
-		ficha.ContactoPrivado, ficha.RNT, ficha.Operacion, ficha.Servicios, ficha.Accesibilidad,
-		ficha.Seguridad, ficha.Sostenibilidad, ficha.Acuerdos, gpsMetodo, gpsFecha)
+	opJSON, err := marshalNullableJSON(ficha.OperacionDetalle)
 	if err != nil {
 		return nil, err
 	}
-	if priorityChanged && patch.Prioritization != nil && result != nil {
-		scores := patch.Prioritization
+	servJSON, err := marshalNullableJSON(ficha.ServiciosDetalle)
+	if err != nil {
+		return nil, err
+	}
+	accJSON, err := marshalNullableJSON(ficha.AccesibilidadDetalle)
+	if err != nil {
+		return nil, err
+	}
+	segJSON, err := marshalNullableJSON(ficha.SeguridadDetalle)
+	if err != nil {
+		return nil, err
+	}
+	sostJSON, err := marshalNullableJSON(ficha.SostenibilidadDetalle)
+	if err != nil {
+		return nil, err
+	}
+	acJSON, err := marshalNullableJSON(ficha.AcuerdosAutorizacionDetalle)
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.Exec(ctx, `
+		UPDATE establecimientos SET
+			nombre = $2, responsable = NULLIF($3, ''), comuna_codigo = $4, barrio_codigo = $5,
+			ubicacion = ST_SetSRID(ST_MakePoint($6, $7), 4326), precision_gps = $8,
+			fecha_captura = $9, tipo = $10, descripcion = $11, categoria = $12,
+			direccion = $13, barrio_vereda_texto = $14, contacto_privado = NULLIF($15, ''),
+			responsable_cargo = NULLIF($16, ''), responsable_telefono = NULLIF($17, ''),
+			responsable_correo = NULLIF($18, ''), formalidad_estado = NULLIF($19, ''),
+			rnt_estado = NULLIF($20, ''), rnt = NULLIF($21, ''),
+			operacion = $22, servicios = $23, accesibilidad = $24, seguridad = $25,
+			sostenibilidad = $26, acuerdos = $27,
+			operacion_detalle = $28::jsonb, servicios_detalle = $29::jsonb,
+			accesibilidad_detalle = $30::jsonb, seguridad_detalle = $31::jsonb,
+			sostenibilidad_detalle = $32::jsonb, acuerdos_autorizacion_detalle = $33::jsonb,
+			gps_metodo = NULLIF($34, ''), gps_fecha_captura = $35, actualizado_en = NOW()
+		WHERE id = $1
+	`, id, nombre, resp, comuna, barrio, longitud, latitud, precision, fechaCaptura,
+		ficha.Tipo, ficha.Descripcion, ficha.Categoria, ficha.Direccion, ficha.BarrioVeredaTexto,
+		ficha.ContactoPrivado, ficha.ResponsableCargo, ficha.ResponsableTelefono,
+		ficha.ResponsableCorreo, ficha.FormalidadEstado, ficha.RNTEstado, ficha.RNT,
+		ficha.Operacion, ficha.Servicios, ficha.Accesibilidad, ficha.Seguridad,
+		ficha.Sostenibilidad, ficha.Acuerdos,
+		opJSON, servJSON, accJSON, segJSON, sostJSON, acJSON,
+		gpsMetodo, gpsFecha)
+	if err != nil {
+		return nil, err
+	}
+	if priorityChanged && result != nil {
+		oP, oA, oS, oQ, oL, oAr, oPr := obsColumnsFromPtr(effectiveObs)
 		_, err = tx.Exec(ctx, `
 			INSERT INTO priorizaciones_establecimiento (
 				establecimiento_id, version_formula, pertinencia, accesibilidad,
 				sostenibilidad, calidad_seguridad, logistica, articulacion, promocion,
-				puntaje_total, clasificacion, creado_por
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-		`, id, computed.VersionFormula, *scores.Pertinencia, *scores.Accesibilidad,
-			*scores.Sostenibilidad, *scores.CalidadSeguridad, *scores.Logistica,
-			*scores.Articulacion, *scores.Promocion, computed.PuntajeTotal,
-			computed.Clasificacion, actorID)
+				puntaje_total, clasificacion, creado_por,
+				obs_pertinencia, obs_accesibilidad, obs_sostenibilidad,
+				obs_calidad_seguridad, obs_logistica, obs_articulacion, obs_promocion
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+		`, id, computed.VersionFormula, *effectiveScores.Pertinencia, *effectiveScores.Accesibilidad,
+			*effectiveScores.Sostenibilidad, *effectiveScores.CalidadSeguridad, *effectiveScores.Logistica,
+			*effectiveScores.Articulacion, *effectiveScores.Promocion, computed.PuntajeTotal,
+			computed.Clasificacion, actorID,
+			oP, oA, oS, oQ, oL, oAr, oPr)
 		if err != nil {
 			return nil, err
 		}
@@ -313,13 +430,21 @@ func (r *Repository) UpdateInventoryEstablishment(ctx context.Context, id uuid.U
 }
 
 func (r *Repository) ListPrioritizations(ctx context.Context, establecimientoID uuid.UUID) ([]domain.PrioritizationEvaluation, error) {
-	rows, err := r.pool.Query(ctx, `
+	return listPrioritizations(ctx, r.pool, establecimientoID)
+}
+
+func listPrioritizations(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, establecimientoID uuid.UUID) ([]domain.PrioritizationEvaluation, error) {
+	rows, err := q.Query(ctx, `
 		SELECT id, establecimiento_id, version_formula,
 			pertinencia::double precision, accesibilidad::double precision,
 			sostenibilidad::double precision, calidad_seguridad::double precision,
 			logistica::double precision, articulacion::double precision,
 			promocion::double precision, puntaje_total::double precision,
-			clasificacion, creado_por, creado_en
+			clasificacion, creado_por, creado_en,
+			obs_pertinencia, obs_accesibilidad, obs_sostenibilidad,
+			obs_calidad_seguridad, obs_logistica, obs_articulacion, obs_promocion
 		FROM priorizaciones_establecimiento
 		WHERE establecimiento_id = $1
 		ORDER BY creado_en ASC, id ASC
@@ -333,11 +458,13 @@ func (r *Repository) ListPrioritizations(ctx context.Context, establecimientoID 
 	for rows.Next() {
 		var evaluation domain.PrioritizationEvaluation
 		var pertinencia, accesibilidad, sostenibilidad, calidadSeguridad, logistica, articulacion, promocion float64
+		var obsP, obsA, obsS, obsQ, obsL, obsAr, obsPr *string
 		if err := rows.Scan(
 			&evaluation.ID, &evaluation.EstablecimientoID, &evaluation.VersionFormula,
 			&pertinencia, &accesibilidad, &sostenibilidad, &calidadSeguridad,
 			&logistica, &articulacion, &promocion, &evaluation.PuntajeTotal,
 			&evaluation.Clasificacion, &evaluation.UsuarioID, &evaluation.CreadoEn,
+			&obsP, &obsA, &obsS, &obsQ, &obsL, &obsAr, &obsPr,
 		); err != nil {
 			return nil, err
 		}
@@ -350,6 +477,15 @@ func (r *Repository) ListPrioritizations(ctx context.Context, establecimientoID 
 			Articulacion:     &articulacion,
 			Promocion:        &promocion,
 		}
+		evaluation.Observaciones = domain.NormalizePrioritizationObservations(&domain.PrioritizationObservations{
+			Pertinencia:      obsP,
+			Accesibilidad:    obsA,
+			Sostenibilidad:   obsS,
+			CalidadSeguridad: obsQ,
+			Logistica:        obsL,
+			Articulacion:     obsAr,
+			Promocion:        obsPr,
+		})
 		evaluations = append(evaluations, evaluation)
 	}
 	if err := rows.Err(); err != nil {
