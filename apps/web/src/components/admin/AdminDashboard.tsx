@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Download,
   Eye,
+  KeyRound,
   LogOut,
   Map as MapIcon,
   RefreshCw,
@@ -97,7 +98,8 @@ export function AdminDashboard() {
   const isMobile = useIsMobile();
   const queryClient = useQueryClient();
   const authSession = useAppStore((s) => s.authSession);
-  const setAuthSession = useAppStore((s) => s.setAuthSession);
+  const logout = useAppStore((s) => s.logout);
+  const setPasswordModalOpen = useAppStore((s) => s.setPasswordModalOpen);
   const setViewMode = useAppStore((s) => s.setViewMode);
   const setLoginModalOpen = useAppStore((s) => s.setLoginModalOpen);
 
@@ -270,10 +272,15 @@ export function AdminDashboard() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                setAuthSession(null);
-                setViewMode('explore');
-              }}
+              onClick={() => setPasswordModalOpen(true)}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-subtle px-3.5 text-xs font-semibold text-ink-secondary hover:bg-muted hover:text-ink-primary"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>Cambiar contraseña</span>
+            </button>
+            <button
+              type="button"
+              onClick={logout}
               className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-subtle bg-muted px-3.5 text-xs font-semibold text-ink-secondary hover:text-ink-primary"
             >
               <LogOut className="h-3.5 w-3.5" />

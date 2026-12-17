@@ -72,7 +72,10 @@ export function AuthLoginDialog({ open, onOpenChange }: AuthLoginDialogProps) {
                 id="login-email"
                 type="email"
                 required
+                maxLength={254}
                 autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="usuario@entidad.local"
@@ -88,6 +91,7 @@ export function AuthLoginDialog({ open, onOpenChange }: AuthLoginDialogProps) {
                 id="login-password"
                 type="password"
                 required
+                maxLength={128}
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
