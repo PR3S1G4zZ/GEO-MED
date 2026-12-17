@@ -145,6 +145,12 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     expect(screen.getByLabelText('Sugerencias')).toBeInTheDocument();
   });
 
+  it('no muestra referencias al anexo en los títulos ni en las instrucciones de la encuesta', () => {
+    renderSurvey({ capture: true });
+    expect(screen.getByRole('heading', { name: /^Ocho dimensiones de evaluación$/ })).toBeVisible();
+    expect(screen.queryByText(/Anexo B/i)).not.toBeInTheDocument();
+  });
+
   it('conserva las preguntas abiertas sin el rótulo Anexo B ni ejemplos ficticios dentro de los campos', () => {
     renderSurvey({ capture: true });
     expect(screen.getByRole('heading', { name: /^Preguntas abiertas$/ })).toBeVisible();

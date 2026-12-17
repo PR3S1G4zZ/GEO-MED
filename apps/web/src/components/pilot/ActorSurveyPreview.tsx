@@ -143,7 +143,7 @@ function ScaleRadioGroup({
           className="grid grid-cols-5 items-center gap-1 sm:w-64 sm:gap-1.5"
         >
           {SCALE.map((point) => (
-            <label key={point} className="group flex min-h-11 min-w-0 cursor-pointer items-center">
+            <label key={point} className="group relative flex min-h-11 min-w-0 cursor-pointer items-center">
               <input
                 type="radio"
                 name={name}
@@ -151,7 +151,7 @@ function ScaleRadioGroup({
                 aria-label={`${optionLabelPrefix}: ${point} de 5`}
                 checked={value === point}
                 onChange={() => onChange(point)}
-                className="peer sr-only"
+                className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0"
               />
               <span
                 aria-hidden="true"
@@ -506,7 +506,7 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
               <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
                 <div>
                   <h2 id="pilot-dimensions-heading" className="font-display text-lg font-semibold">
-                    Ocho dimensiones de evaluación (Anexo B)
+                    Ocho dimensiones de evaluación
                   </h2>
                   <p className="mt-1 text-sm text-ink-secondary">
                     1 = bajo, 5 = alto. El promedio no incluye la valoración global.
@@ -549,7 +549,7 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                   Valoración global y recomendación
                 </h2>
                 <p className="mt-1 text-sm text-ink-secondary">
-                  Escalas independientes del Anexo B. No se mezclan con el promedio de las ocho dimensiones.
+                  Estas calificaciones no cuentan para el promedio de las ocho dimensiones.
                 </p>
               </div>
               <div className="space-y-3">
