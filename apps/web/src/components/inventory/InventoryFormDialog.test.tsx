@@ -341,7 +341,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(screen.queryByLabelText('Especifica la categoría')).not.toBeInTheDocument();
     await user.selectOptions(category, screen.getByRole('option', { name: 'Otra' }));
     await user.type(screen.getByLabelText('Especifica la categoría'), 'Oficios tradicionales');
-    await user.type(screen.getByRole('textbox', { name: 'Nombre', exact: true }), 'Taller de prueba');
+    await user.type(screen.getByRole('textbox', { name: /^Nombre$/ }), 'Taller de prueba');
     await user.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     await waitFor(() => expect(onSaveDraft.mock.calls[0]?.[0].categoria).toBe('Oficios tradicionales'));
   });
