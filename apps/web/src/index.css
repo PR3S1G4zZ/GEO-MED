@@ -52,22 +52,33 @@
 
   /* Entrada suave al cambiar de sección o pestaña; reinicia al volver a mostrarse. */
   .geo-section-enter {
-    animation: geo-section-enter 220ms var(--ease-ui-out) both;
+    animation: geo-section-enter 380ms var(--ease-ui-out) both;
   }
 
   .geo-overlay-enter {
-    animation: geo-fade-in 180ms ease-out both;
+    animation: geo-fade-in 280ms ease-out both;
+  }
+
+  .geo-bar-grow {
+    transform-origin: left;
+    animation: geo-bar-grow 700ms var(--ease-ui-out) both;
   }
 
   .geo-dialog-enter {
-    animation: geo-dialog-enter 240ms var(--ease-ui-out) both;
+    animation: geo-dialog-enter 380ms var(--ease-ui-out) both;
   }
 }
 
 @keyframes geo-section-enter {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(14px);
+  }
+}
+
+@keyframes geo-bar-grow {
+  from {
+    transform: scaleX(0);
   }
 }
 
@@ -80,16 +91,17 @@
 @keyframes geo-dialog-enter {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.985);
+    transform: translateY(18px) scale(0.97);
   }
 }
 
 .geo-panel-hover {
-  transition: box-shadow 180ms var(--ease-ui-out), border-color 180ms ease;
+  transition: box-shadow 280ms var(--ease-ui-out), border-color 280ms ease, transform 280ms var(--ease-ui-out);
 }
 
 .geo-panel-hover:hover {
   box-shadow: var(--shadow-panel-lift);
+  transform: translateY(-2px);
 }
 
 /* Custom Leaflet overrides for clean cartographic controls and custom markers */

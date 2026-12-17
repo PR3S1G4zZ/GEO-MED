@@ -346,18 +346,22 @@ export function AdminDashboard() {
                 <h2 className="section-underline mb-3 font-display text-sm font-semibold text-ink-primary">
                   Distribución por comuna o corregimiento
                 </h2>
-                <div className="flex flex-wrap gap-2">
-                  {metricsQuery.data?.por_territorio.map((t) => (
-                    <span
-                      key={t.comuna_codigo}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3 py-1 text-xs"
-                    >
-                      <span className="font-mono font-semibold text-accent">{t.comuna_codigo}</span>
-                      <span className="text-ink-primary">{t.comuna_nombre}</span>
-                      <strong className="font-mono text-ink-primary">{t.cantidad}</strong>
-                    </span>
-                  ))}
-                </div>
+                <ul className="space-y-2.5">
+                  {metricsQuery.data?.por_territorio.map((t) => {
+                    const max = Math.max(...(metricsQuery.data?.por_territorio.map((x) => x.cantidad) ?? [1]), 1);
+                    return (
+                      <li key={t.comuna_codigo} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 text-xs sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto]">
+                        <span className="min-w-0 truncate text-ink-primary">
+                          <span className="mr-1.5 font-mono font-semibold text-accent">{t.comuna_codigo}</span>{t.comuna_nombre}
+                        </span>
+                        <span aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-muted">
+                          <span className="geo-bar-grow block h-full rounded-full bg-brand-cta" style={{ width: `${Math.max((t.cantidad / max) * 100, 6)}%` }} />
+                        </span>
+                        <strong className="font-mono tabular-nums text-ink-primary">{t.cantidad}</strong>
+                      </li>
+                    );
+                  })}
+                </ul>
               </section>
             )}
             {exporting && (
@@ -619,6 +623,8 @@ export function AdminDashboard() {
               </span>
             </div>
 
+            <JobsSummary jobs={jobsQuery.data?.items ?? []} />
+
             {isMobile ? (
               <div className="space-y-2.5">
                 {(jobsQuery.data?.items ?? []).length === 0 ? (
@@ -635,9 +641,7 @@ export function AdminDashboard() {
                         <span className="font-mono text-xs font-semibold text-accent">
                           {job.establecimiento_codigo}
                         </span>
-                        <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-ink-primary">
-                          {job.estado}
-                        </span>
+                        <JobStatus estado={job.estado} />
                       </div>
                       <h3 className="font-display text-sm font-semibold text-ink-primary">
                         {job.establecimiento_nombre}
@@ -687,7 +691,7 @@ export function AdminDashboard() {
                         </td>
                         <td className="px-4 py-3">{job.establecimiento_nombre}</td>
                         <td className="px-4 py-3 font-mono text-xs">{job.destino}</td>
-                        <td className="px-4 py-3 text-xs font-semibold">{job.estado}</td>
+                        <td className="px-4 py-3"><JobStatus estado={job.estado} /></td>
                         <td className="px-4 py-3 font-mono text-xs">{job.intentos}</td>
                         <td className="px-4 py-3 text-xs text-status-error">
                           {job.ultimo_error ?? '—'}
@@ -726,6 +730,44 @@ export function AdminDashboard() {
   );
 }
 
+const JOB_TONES: Record<string, string> = {
+  pendiente: 'bg-status-pending-bg text-status-pending',
+  procesando: 'bg-status-syncing-bg text-status-syncing',
+  completado: 'bg-status-synced-bg text-status-synced',
+  fallido: 'bg-status-error-bg text-status-error',
+};
+
+function JobStatus({ estado }: { estado: string }) {
+  return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${JOB_TONES[estado] ?? 'bg-muted text-ink-primary'}`}>{estado}</span>;
+}
+
+function JobsSummary({ jobs }: { jobs: { estado: string }[] }) {
+  const count = (estado: string) => jobs.filter((job) => job.estado === estado).length;
+  const steps = [['pendiente', 'En espera', 'bg-status-pending'], ['procesando', 'Procesando', 'bg-status-syncing'], ['completado', 'Migrados', 'bg-status-synced'], ['fallido', 'Con error', 'bg-status-error']] as const;
+  return (
+    <section aria-label="Estado de la migración" className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-panel">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="section-underline font-display text-sm font-semibold">Estado de la migración</h2>
+        <span className="text-xs text-ink-secondary">{count('completado')} de {jobs.length} migrados</span>
+      </div>
+      <div aria-hidden="true" className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-muted">
+        {steps.map(([estado, , tone]) => count(estado) > 0 && (
+          <span key={estado} className={`geo-bar-grow h-full ${tone}`} style={{ width: `${(count(estado) / jobs.length) * 100}%` }} />
+        ))}
+      </div>
+      <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {steps.map(([estado, label, tone]) => (
+          <div key={estado} className="flex items-center gap-2">
+            <span aria-hidden="true" className={`size-2.5 rounded-full ${tone}`} />
+            <dt className="text-xs text-ink-secondary">{label}</dt>
+            <dd className="ml-auto font-mono text-sm font-semibold tabular-nums sm:ml-1">{count(estado)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 function MetricCard({
   label,
   value,
@@ -738,7 +780,7 @@ function MetricCard({
   highlightError?: boolean;
 }) {
   return (
-    <div className="min-w-0 bg-surface px-3 py-3 sm:px-4 sm:py-4">
+    <div className="geo-panel-hover min-w-0 border-t-2 border-transparent bg-surface px-3 py-3 transition-colors hover:border-brand-blue sm:px-4 sm:py-4">
       <span className="block text-xs font-semibold text-ink-secondary">{label}</span>
       <span
         className={`mt-1 block font-display text-2xl font-bold tabular-nums ${
