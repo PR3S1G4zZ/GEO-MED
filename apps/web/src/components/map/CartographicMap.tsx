@@ -5,7 +5,6 @@ import {
   Layers,
   Minus,
   Plus,
-  ShieldCheck,
   WifiOff,
   Clock,
 } from 'lucide-react';
@@ -14,6 +13,7 @@ import type { InventoryViewerItem } from '../inventory/InventoryExplorer';
 import { buildClusterIndex, computeVisibleLabelIds } from './markerCollision';
 import { useTerritorialBoundaries } from './useTerritorialBoundaries';
 import { useAppStore } from '../../store/useAppStore';
+import { AccountMenu } from '../auth/AccountMenu';
 
 const MEDELLIN_CENTER: [number, number] = [6.235, -75.565];
 
@@ -325,9 +325,6 @@ export function CartographicMap({
   const setUserLocation = useAppStore((s) => s.setUserLocation);
   const setCreateModalOpen = useAppStore((s) => s.setCreateModalOpen);
   const setSyncDrawerOpen = useAppStore((s) => s.setSyncDrawerOpen);
-  const setViewMode = useAppStore((s) => s.setViewMode);
-  const setLoginModalOpen = useAppStore((s) => s.setLoginModalOpen);
-  const authSession = useAppStore((s) => s.authSession);
 
   const [zoom, setZoom] = useState(12);
   const [boundsNonce, setBoundsNonce] = useState(0);
@@ -643,24 +640,7 @@ export function CartographicMap({
             </button>
           )}
 
-          {authSession?.user.rol === 'administrador' ? (
-            <button
-              type="button"
-              onClick={() => setViewMode('admin')}
-              className="geo-press inline-flex min-h-[40px] min-w-0 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-ink-primary hover:bg-muted"
-            >
-              <ShieldCheck className="h-4 w-4 text-accent" />
-              <span>Administración</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setLoginModalOpen(true)}
-              className="geo-press inline-flex min-h-11 min-w-0 items-center rounded-lg px-3 text-sm font-medium text-ink-secondary hover:bg-muted hover:text-ink-primary"
-            >
-              <span className="max-w-24 truncate lg:max-w-44">{authSession ? authSession.user.nombre : 'Acceso'}</span>
-            </button>
-          )}
+          <AccountMenu />
 
           <button
             type="button"

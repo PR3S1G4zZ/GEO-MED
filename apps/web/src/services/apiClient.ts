@@ -132,6 +132,18 @@ export const apiClient = {
     });
   },
 
+  async changePassword(
+    token: string,
+    actual: string,
+    nueva: string
+  ): Promise<{ token: string; user: UserProfile }> {
+    return requestJSON('/auth/password', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ actual, nueva }),
+    });
+  },
+
   async fetchPublicEstablishments(params?: {
     q?: string;
     comuna?: string;

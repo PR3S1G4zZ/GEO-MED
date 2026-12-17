@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Download,
   Eye,
+  KeyRound,
   LogOut,
   Map as MapIcon,
   RefreshCw,
@@ -97,7 +98,8 @@ export function AdminDashboard() {
   const isMobile = useIsMobile();
   const queryClient = useQueryClient();
   const authSession = useAppStore((s) => s.authSession);
-  const setAuthSession = useAppStore((s) => s.setAuthSession);
+  const logout = useAppStore((s) => s.logout);
+  const setPasswordModalOpen = useAppStore((s) => s.setPasswordModalOpen);
   const setViewMode = useAppStore((s) => s.setViewMode);
   const setLoginModalOpen = useAppStore((s) => s.setLoginModalOpen);
 
@@ -270,10 +272,15 @@ export function AdminDashboard() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                setAuthSession(null);
-                setViewMode('explore');
-              }}
+              onClick={() => setPasswordModalOpen(true)}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-subtle px-3.5 text-xs font-semibold text-ink-secondary hover:bg-muted hover:text-ink-primary"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>Cambiar contraseña</span>
+            </button>
+            <button
+              type="button"
+              onClick={logout}
               className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-subtle bg-muted px-3.5 text-xs font-semibold text-ink-secondary hover:text-ink-primary"
             >
               <LogOut className="h-3.5 w-3.5" />
@@ -320,7 +327,11 @@ export function AdminDashboard() {
               <MetricCard
                 label="Establecimientos activos"
                 value={metricsQuery.data?.total_activos ?? 0}
-                sub={`${metricsQuery.data?.total_inactivos ?? 0} inactivos`}
+                sub={
+                  (metricsQuery.data?.total_activos ?? 0) === 0 && (metricsQuery.data?.total_inactivos ?? 0) > 0
+                    ? `${metricsQuery.data?.total_inactivos} inactivos: no se ven en el mapa público`
+                    : `${metricsQuery.data?.total_inactivos ?? 0} inactivos`
+                }
               />
               <MetricCard
                 label="Registros recientes (7 días)"
@@ -502,15 +513,7 @@ export function AdminDashboard() {
                             {resolveRowSector(row)}
                           </span>
                         </div>
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${
-                            row.estado === 'activo'
-                              ? 'bg-status-synced-bg text-status-synced'
-                              : 'bg-status-offline-bg text-status-offline'
-                          }`}
-                        >
-                          {row.estado}
-                        </span>
+                        <EstadoBadge estado={row.estado} />
                       </div>
                       <h3 className="font-display text-sm font-semibold text-ink-primary">{row.nombre}</h3>
                       <PrioritizationSummary row={row} />
@@ -583,15 +586,7 @@ export function AdminDashboard() {
                             {row.barrio_nombre ? ` / ${row.barrio_nombre}` : ''}
                           </td>
                           <td className="px-3 py-3 lg:px-4">
-                            <span
-                              className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
-                                row.estado === 'activo'
-                                  ? 'text-ink-secondary'
-                                  : 'text-status-offline'
-                              }`}
-                            >
-                              {row.estado}
-                            </span>
+                            <EstadoBadge estado={row.estado} />
                           </td>
                           <td className="hidden px-4 py-3 font-mono text-xs text-ink-secondary lg:table-cell">
                             {formatCaptureDate(row.fecha_captura)}
@@ -654,17 +649,19 @@ export function AdminDashboard() {
                           {job.ultimo_error}
                         </p>
                       )}
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await apiClient.retrySyncJob(job.id, token);
-                          await refreshAll();
-                        }}
-                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5 text-brand-blue" />
-                        <span>Reencolar</span>
-                      </button>
+                      {canRetryJob(job) && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await apiClient.retrySyncJob(job.id, token);
+                            await refreshAll();
+                          }}
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5 text-brand-blue" />
+                          <span>Reencolar</span>
+                        </button>
+                      )}
                     </div>
                   ))
                 )}
@@ -697,17 +694,21 @@ export function AdminDashboard() {
                           {job.ultimo_error ?? '—'}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await apiClient.retrySyncJob(job.id, token);
-                              await refreshAll();
-                            }}
-                            className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-border-strong px-3 text-xs font-semibold hover:border-brand-blue hover:bg-accent-soft/40"
-                          >
-                            <RefreshCw className="h-3.5 w-3.5 text-brand-blue" />
-                            <span>Reencolar</span>
-                          </button>
+                          {canRetryJob(job) ? (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await apiClient.retrySyncJob(job.id, token);
+                                await refreshAll();
+                              }}
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-border-strong px-3 text-xs font-semibold hover:border-brand-blue hover:bg-accent-soft/40"
+                            >
+                              <RefreshCw className="h-3.5 w-3.5 text-brand-blue" />
+                              <span>Reencolar</span>
+                            </button>
+                          ) : (
+                            <span className="text-xs text-ink-muted">—</span>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -736,6 +737,23 @@ const JOB_TONES: Record<string, string> = {
   completado: 'bg-status-synced-bg text-status-synced',
   fallido: 'bg-status-error-bg text-status-error',
 };
+
+// Reencolar solo tiene sentido si el trabajo falló o ya se intentó sin éxito.
+function canRetryJob(job: { estado: string; intentos: number }): boolean {
+  return job.estado === 'fallido' || (job.estado === 'pendiente' && job.intentos > 0);
+}
+
+function EstadoBadge({ estado }: { estado: string }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${
+        estado === 'activo' ? 'bg-status-synced-bg text-status-synced' : 'bg-status-offline-bg text-status-offline'
+      }`}
+    >
+      {estado}
+    </span>
+  );
+}
 
 function JobStatus({ estado }: { estado: string }) {
   return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${JOB_TONES[estado] ?? 'bg-muted text-ink-primary'}`}>{estado}</span>;

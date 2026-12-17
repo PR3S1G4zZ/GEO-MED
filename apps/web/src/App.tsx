@@ -37,6 +37,7 @@ import {
 } from './components/form/CharacterizationFormDialog';
 import { SyncQueueDrawer } from './components/sync/SyncQueueDrawer';
 import { AuthLoginDialog } from './components/auth/AuthLoginDialog';
+import { ChangePasswordDialog } from './components/auth/ChangePasswordDialog';
 import type { InventoryCaptureDraft, InventoryCaptureSubmission, InventoryExplorerRecord } from './types/inventory';
 import type { PublicEstablishment } from './types/establishment';
 
@@ -556,6 +557,7 @@ export function App() {
           <AdminDashboard />
         </Suspense>
         <AuthLoginDialog open={loginModalOpen} onOpenChange={setLoginModalOpen} />
+        <ChangePasswordDialog />
       </>
     );
   }
@@ -753,6 +755,7 @@ export function App() {
       />
 
       <AuthLoginDialog open={loginModalOpen} onOpenChange={setLoginModalOpen} />
+      <ChangePasswordDialog />
     </div>
   );
 }

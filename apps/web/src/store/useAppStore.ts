@@ -35,6 +35,7 @@ interface AppState {
   createModalOpen: boolean;
   syncDrawerOpen: boolean;
   loginModalOpen: boolean;
+  passwordModalOpen: boolean;
   isOnline: boolean;
   mapCenterTarget: MapCenterTarget | null;
   userLocation: UserLocation | null;
@@ -54,6 +55,8 @@ interface AppState {
   setCreateModalOpen: (open: boolean) => void;
   setSyncDrawerOpen: (open: boolean) => void;
   setLoginModalOpen: (open: boolean) => void;
+  setPasswordModalOpen: (open: boolean) => void;
+  logout: () => void;
   setIsOnline: (online: boolean) => void;
   centerMap: (lat: number, lng: number, zoom?: number) => void;
   setUserLocation: (loc: UserLocation | null) => void;
@@ -84,6 +87,7 @@ export const useAppStore = create<AppState>((set) => ({
   createModalOpen: false,
   syncDrawerOpen: false,
   loginModalOpen: false,
+  passwordModalOpen: false,
   isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
   mapCenterTarget: null,
   userLocation: null,
@@ -115,6 +119,15 @@ export const useAppStore = create<AppState>((set) => ({
   setCreateModalOpen: (createModalOpen) => set({ createModalOpen }),
   setSyncDrawerOpen: (syncDrawerOpen) => set({ syncDrawerOpen }),
   setLoginModalOpen: (loginModalOpen) => set({ loginModalOpen }),
+  setPasswordModalOpen: (passwordModalOpen) => set({ passwordModalOpen }),
+  logout: () => {
+    try {
+      window.localStorage.removeItem('geo_auth_session');
+    } catch {
+      // ignore storage errors
+    }
+    set({ authSession: null, viewMode: 'explore', passwordModalOpen: false });
+  },
   setIsOnline: (isOnline) => set({ isOnline }),
   centerMap: (lat, lng, zoom = 16) =>
     set({

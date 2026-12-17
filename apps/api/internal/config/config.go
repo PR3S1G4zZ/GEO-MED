@@ -74,12 +74,12 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
-// Railway's environment takes precedence over API_ENV: Develop may use
+// Railway's environment takes precedence over API_ENV: Develop and staging may use
 // production-strength secrets, while a misplaced test flag must not enable
 // acceptance of synthetic surveys in Railway Production.
 func allowsActorSurveyTest(apiEnv string) bool {
 	if railway := strings.ToLower(strings.TrimSpace(os.Getenv("RAILWAY_ENVIRONMENT_NAME"))); railway != "" {
-		return railway == "develop" || railway == "development" || railway == "test"
+		return railway == "develop" || railway == "development" || railway == "test" || railway == "staging"
 	}
 	switch strings.ToLower(strings.TrimSpace(apiEnv)) {
 	case "develop", "development", "test":
