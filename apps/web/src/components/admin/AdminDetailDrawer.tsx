@@ -1,18 +1,19 @@
 import { CommittedActorSurveyDisclosure } from '../inventory/CommittedActorSurveyDisclosure';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Select from '@radix-ui/react-select';
+import * as Tabs from '@radix-ui/react-tabs';
 import {
+  ArrowLeft,
   Check,
   ChevronDown,
   FileCheck2,
   History,
-  PowerOff,
+  ImageIcon,
   Save,
   Shield,
-  X,
 } from 'lucide-react';
-import { AdminEvidenceGallery } from './AdminEvidenceGallery';
+import { AdminEvidenceGallery, usePrivateInventoryPhoto } from './AdminEvidenceGallery';
 import { apiClient, resolveApiAssetUrl } from '../../services/apiClient';
 import {
   COMUNAS_CORREGIMIENTOS,
@@ -44,7 +45,7 @@ import {
   type InventoryServiciosDetalle,
   type InventoryTarifaTipo,
 } from '../../types/inventory';
-import type { AdminEstablishment, AuditEntry } from '../../types/establishment';
+import type { AdminEstablishment, AuditEntry, EstablishmentEstado } from '../../types/establishment';
 import type {
   InventoryPrioritizationHistory,
   InventoryPrivateFicha,
@@ -128,7 +129,12 @@ export function AdminDetailDrawer({
   onUpdated,
 }: AdminDetailDrawerProps) {
   const [loading, setLoading] = useState(false);
-  const [detail, setDetail] = useState<AdminEstablishmentDetail | null>(null);
+  const [loadedDetail, setDetail] = useState<{ token: string; record: AdminEstablishmentDetail } | null>(null);
+  const detail = loadedDetail?.record.id === establishmentId && loadedDetail.token === token ? loadedDetail.record : null;
+  const [activeTab, setActiveTab] = useState('datos');
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const subjectRef = useRef({ establishmentId, token });
+  subjectRef.current = { establishmentId, token };
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -137,15 +143,18 @@ export function AdminDetailDrawer({
   const [editComuna, setEditComuna] = useState('');
   const [editBarrio, setEditBarrio] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [confirmDeactivate, setConfirmDeactivate] = useState(false);
+  const [confirmState, setConfirmState] = useState<EstablishmentEstado | null>(null);
   const [visibleSignature, setVisibleSignature] = useState<string | null>(null);
 
   useEffect(() => {
     setVisibleSignature(null);
+    setActiveTab('datos');
+    setAudit([]);
+    setDetail(null);
+    setSaving(false);
+    setConfirmState(null);
     if (!establishmentId) {
-      setDetail(null);
-      setAudit([]);
-      setConfirmDeactivate(false);
+      setLoading(false);
       return;
     }
 
@@ -157,7 +166,7 @@ export function AdminDetailDrawer({
       .then((res) => {
         if (cancelled) return;
         const est: AdminEstablishmentDetail = res.establishment;
-        setDetail(est);
+        setDetail({ token, record: est });
         setAudit(res.audit ?? []);
         setEditNombre(est.nombre);
         setEditResponsable(est.ficha?.responsable_nombre || est.responsable || '');
@@ -210,176 +219,125 @@ export function AdminDetailDrawer({
         token
       );
       const updatedDetail: AdminEstablishmentDetail = updated;
-      setDetail(updatedDetail);
+      if (subjectRef.current.establishmentId !== detail.id || subjectRef.current.token !== token) return;
+      setDetail({ token, record: updatedDetail });
       setEditResponsable(updatedDetail.ficha?.responsable_nombre || updatedDetail.responsable || '');
       const refreshed = await apiClient.fetchAdminDetail(detail.id, token);
-      setAudit(refreshed.audit ?? []);
+      if (subjectRef.current.establishmentId === detail.id && subjectRef.current.token === token) setAudit(refreshed.audit ?? []);
       await onUpdated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error guardando cambios');
+      if (subjectRef.current.establishmentId === detail.id && subjectRef.current.token === token) setError(err instanceof Error ? err.message : 'Error guardando cambios');
     } finally {
-      setSaving(false);
+      if (subjectRef.current.establishmentId === detail.id && subjectRef.current.token === token) setSaving(false);
     }
   };
 
-  const handleToggleEstado = async () => {
-    if (!detail) return;
+  const handleVisibilityChange = async () => {
+    if (!detail || !confirmState || saving) return;
+    const id = detail.id;
     setSaving(true);
     setError(null);
     try {
-      const nextEstado = detail.estado === 'activo' ? 'inactivo' : 'activo';
-      const updated = await apiClient.updateAdminEstablishment(
-        detail.id,
-        { estado: nextEstado },
-        token
-      );
-      setDetail(updated);
-      setConfirmDeactivate(false);
-      const refreshed = await apiClient.fetchAdminDetail(detail.id, token);
-      setAudit(refreshed.audit ?? []);
+      const updated = await apiClient.updateAdminEstablishment(id, { estado: confirmState }, token);
+      if (subjectRef.current.establishmentId !== id || subjectRef.current.token !== token) return;
+      setDetail({ token, record: { ...detail, ...updated } });
+      setConfirmState(null);
+      const refreshed = await apiClient.fetchAdminDetail(id, token);
+      if (subjectRef.current.establishmentId === id && subjectRef.current.token === token) setAudit(refreshed.audit ?? []);
       await onUpdated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error actualizando estado');
+      if (subjectRef.current.establishmentId === id && subjectRef.current.token === token) setError(err instanceof Error ? err.message : 'No se pudo actualizar la visibilidad.');
     } finally {
-      setSaving(false);
+      if (subjectRef.current.establishmentId === id && subjectRef.current.token === token) setSaving(false);
     }
   };
 
   const fotoSrc = resolveApiAssetUrl(detail?.fotografia_url);
   const firmaSrc = resolveApiAssetUrl(detail?.firma_url);
+  const coverId = detail?.fotografias?.reduce<InventoryPrivatePhoto | undefined>(
+    (first, photo) => !first || photo.orden < first.orden ? photo : first, undefined,
+  )?.id;
+  const coverState = usePrivateInventoryPhoto(detail?.id, coverId, token);
+  const coverSrc = coverId ? (coverState.status === 'ready' ? coverState.src : null) : fotoSrc;
+  const panelClass = "min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-4 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:px-6";
+  const tabClass = "min-h-11 rounded-t-md border-b-2 border-transparent px-2 text-center text-sm font-semibold text-ink-secondary transition-colors data-[state=active]:border-accent data-[state=active]:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:px-4";
+  const bottomPadding = { paddingBottom: 'max(16px, var(--safe-bottom))' };
 
   return (
-    <Dialog.Root open={Boolean(establishmentId)} onOpenChange={(o) => !o && onClose()}>
+    <Dialog.Root open={Boolean(establishmentId)} onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[1550] bg-ink-primary/40" />
-        <Dialog.Content className="fixed inset-y-0 right-0 z-[1570] flex w-full max-w-2xl flex-col border-l border-border-subtle bg-surface shadow-float">
-          <div className="h-1 w-full shrink-0 bg-brand-accent" aria-hidden="true" />
-          <div
-            className="flex items-center justify-between gap-2 border-b border-border-subtle bg-hero-soft px-5 py-4"
-            style={{ paddingTop: 'max(16px, var(--safe-top))' }}
-          >
-            <div>
-              <Dialog.Title className="font-display text-xl font-bold tracking-tight text-ink-primary">
-                {detail ? `${detail.codigo} · ${detail.nombre}` : 'Detalle administrativo'}
-              </Dialog.Title>
-              <p className="text-xs text-ink-secondary">
-                Evidencias privadas, Ficha A+C, consentimiento histórico, edición y trazabilidad
-              </p>
-            </div>
+        <Dialog.Overlay className="fixed inset-0 z-[1550] bg-ink-primary/45" />
+        <Dialog.Content
+          onOpenAutoFocus={() => {
+            if (document.activeElement instanceof HTMLElement) returnFocusRef.current = document.activeElement;
+          }}
+          onCloseAutoFocus={(event) => {
+            const trigger = returnFocusRef.current;
+            if (trigger?.isConnected) {
+              event.preventDefault();
+              trigger.focus({ preventScroll: true });
+            }
+          }}
+          className="fixed inset-0 z-[1570] flex h-[100dvh] w-full flex-col overflow-hidden bg-surface shadow-float md:m-auto md:h-[min(90dvh,900px)] md:w-[calc(100%_-_3rem)] md:max-w-6xl md:rounded-2xl"
+        >
+          <header className="shrink-0 border-b border-border-subtle bg-surface px-4 pb-3 sm:px-6"
+            style={{ paddingTop: 'max(8px, var(--safe-top))' }}>
             <Dialog.Close asChild>
-              <button
-                type="button"
-                aria-label="Cerrar panel administrativo"
-                className="flex h-10 w-10 items-center justify-center rounded-full text-ink-secondary hover:bg-surface/80 hover:text-accent"
-              >
-                <X className="h-5 w-5" />
+              <button type="button" className="mb-1 inline-flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm font-semibold text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+                <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+                Volver al listado
               </button>
             </Dialog.Close>
-          </div>
-
-          <div
-            className="flex-1 space-y-5 overflow-y-auto p-5"
-            style={{ paddingBottom: 'max(20px, var(--safe-bottom))' }}
-          >
-            {loading && <p className="text-sm text-ink-secondary">Cargando evidencias e historial...</p>}
-            {error && (
-              <p role="alert" className="rounded-xl bg-status-error-bg p-3 text-xs font-semibold text-status-error">
-                {error}
-              </p>
-            )}
-
-            {detail && (
-              <>
-                {/* Photos & Restricted Signature */}
-                <div className="grid gap-3 md:grid-cols-2">
-                  <div className="rounded-xl border border-border-subtle bg-canvas p-2.5">
-                    <span className="mb-1.5 block text-xs font-semibold text-ink-secondary">
-                      Fotografía del establecimiento
-                    </span>
-                    {detail.fotografias?.length ? (
-                      <AdminEvidenceGallery
-                        key={detail.id}
-                        establishmentId={detail.id}
-                        token={token}
-                        photos={detail.fotografias}
-                        onPhotosUpdated={isInventorySectorCode(detail.sector_codigo) ? async () => {
-                          const changedId = detail.id;
-                          const refreshed = await apiClient.fetchAdminDetail(changedId, token);
-                          const next: AdminEstablishmentDetail = refreshed.establishment;
-                          setDetail((current) => current?.id === changedId ? { ...current, fotografias: next.fotografias } : current);
-                          await onUpdated();
-                        } : undefined}
-                      />
-                    ) : null}
-                    {fotoSrc ? (
-                      <img
-                        src={fotoSrc}
-                        alt={`Fotografía ${detail.nombre}`}
-                        className="mt-2 h-36 w-full rounded-lg object-cover"
-                      />
-                    ) : !detail.fotografias?.length ? (
-                      <div className="flex h-36 items-center justify-center rounded-lg bg-muted text-xs text-ink-muted">
-                        Sin fotografía
-                      </div>
-                    ) : null}
+            <div className="flex min-w-0 items-center gap-3">
+              {detail && (
+                coverSrc ? (
+                  <img src={coverSrc} alt={coverId ? 'Portada privada del establecimiento' : `Fotografía ${detail.nombre}`}
+                    className="h-14 w-14 shrink-0 rounded-lg bg-muted object-cover sm:h-16 sm:w-16" />
+                ) : (
+                  <div className="grid h-14 w-14 shrink-0 place-items-center rounded-lg bg-muted text-ink-muted sm:h-16 sm:w-16">
+                    <ImageIcon aria-hidden="true" className="h-6 w-6" />
                   </div>
-
-                  <div className="rounded-xl border border-border-subtle bg-canvas p-2.5">
-                    <span className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-ink-secondary">
-                      <Shield className="h-3.5 w-3.5 text-accent" />
-                      Firma histórica (restringida)
+                )
+              )}
+              <div className="min-w-0">
+                <Dialog.Title className="break-words font-display text-lg font-bold leading-tight tracking-tight text-ink-primary sm:text-2xl">
+                  {detail?.nombre ?? 'Detalle administrativo'}
+                </Dialog.Title>
+                {detail && (
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
+                    <span className="font-mono">{detail.codigo}</span>
+                    <span className={`rounded-full px-2 py-0.5 font-semibold ${detail.estado === 'activo' ? 'bg-status-synced-bg text-status-synced' : 'bg-muted text-ink-secondary'}`}>
+                      {detail.estado === 'activo' ? 'Activo' : 'Inactivo'}
                     </span>
-                    {firmaSrc && visibleSignature === firmaSrc ? (
-                      <img
-                        src={firmaSrc}
-                        alt={`Firma de ${detail.consentimiento?.nombre_firmante || detail.responsable || detail.nombre}`}
-                        className="h-36 w-full rounded-lg border border-border-subtle bg-surface object-contain p-1"
-                      />
-                    ) : firmaSrc ? (
-                      <button type="button" onClick={() => setVisibleSignature(firmaSrc)}
-                        className="min-h-11 rounded-lg border border-border-strong bg-surface px-3 text-xs font-semibold text-ink-primary">
-                        Ver firma histórica
-                      </button>
-                    ) : (
-                      <div className="flex h-36 items-center justify-center rounded-lg bg-muted text-xs text-ink-muted">
-                        Sin firma histórica disponible
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {detail.id === establishmentId && detail.sector_codigo && (
-                  <CommittedActorSurveyDisclosure recordId={detail.id} token={token} />
-                )}
-
-                {/* Historical Consent Metadata (preserved verbatim) */}
-                {detail.consentimiento && (
-                  <div className="space-y-1 rounded-xl border border-border-subtle bg-canvas p-3.5 text-xs">
-                    <div className="flex items-center gap-1.5 font-semibold text-ink-primary">
-                      <FileCheck2 className="h-4 w-4 text-status-synced" />
-                      <span>Consentimiento histórico registrado</span>
-                    </div>
-                    <p className="text-ink-secondary">
-                      Firmante: <strong className="text-ink-primary">{detail.consentimiento.nombre_firmante}</strong> · Versión:{' '}
-                      <span className="font-mono text-ink-primary">{detail.consentimiento.version_terminos}</span>
-                    </p>
-                    <p className="text-ink-secondary">
-                      <span className="font-semibold text-ink-primary">
-                        Aceptado: {detail.consentimiento.aceptado ? 'Sí' : 'No'}
-                      </span>{' '}
-                      · Fecha: {formatDateTime(detail.consentimiento.fecha_aceptacion)}
-                    </p>
                   </div>
                 )}
+              </div>
+            </div>
+            <Dialog.Description className="sr-only">Consulta los datos, las evidencias y el historial de la ficha.</Dialog.Description>
+          </header>
 
-                {/* Authorized Ficha A+C Inspection */}
+          {loading && <p role="status" className="px-4 py-3 text-sm text-ink-secondary sm:px-6">Cargando ficha…</p>}
+          {error && (
+            <p role="alert" className="mx-4 mt-2 rounded-xl bg-status-error-bg p-3 text-xs font-semibold text-status-error sm:mx-6">
+              {error}
+            </p>
+          )}
+
+          {detail && (
+            <Tabs.Root className="flex min-h-0 flex-1 flex-col" value={activeTab} onValueChange={(value) => {
+              setActiveTab(value);
+              if (value !== 'evidencias') setVisibleSignature(null);
+            }}>
+              <Tabs.List aria-label="Secciones del detalle" className="grid shrink-0 grid-cols-3 border-b border-border-subtle px-4 sm:flex sm:px-6">
+                <Tabs.Trigger value="datos" className={tabClass}>Datos</Tabs.Trigger>
+                <Tabs.Trigger value="evidencias" className={tabClass}>Evidencias</Tabs.Trigger>
+                <Tabs.Trigger value="historial" className={tabClass}>Historial</Tabs.Trigger>
+              </Tabs.List>
+              <Tabs.Content value="datos" className={panelClass} style={bottomPadding}>
                 <FichaACInspectionSection detail={detail} />
-
-                {/* Edit Form */}
-                <form onSubmit={handleSaveChanges} className="space-y-3.5 rounded-xl border border-border-subtle p-4">
-                  <h3 className="text-sm font-semibold text-ink-primary">
-                    Editar información del registro
-                  </h3>
+                <details className="rounded-xl border border-border-subtle">
+                  <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-ink-primary">Editar información del registro</summary>
+                  <form onSubmit={handleSaveChanges} className="space-y-3.5 border-t border-border-subtle p-4">
 
                   <div>
                     <label htmlFor="admin-edit-nombre" className="mb-1 block text-xs font-semibold text-ink-secondary">
@@ -511,47 +469,7 @@ export function AdminDetailDrawer({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                    {detail.estado === 'activo' ? (
-                      confirmDeactivate ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={saving}
-                            onClick={() => void handleToggleEstado()}
-                            className="min-h-[44px] rounded-full bg-status-error px-4 text-xs font-semibold text-white sm:min-h-[38px]"
-                          >
-                            Confirmar desactivación
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeactivate(false)}
-                            className="min-h-[44px] rounded-full border border-border-strong px-3.5 text-xs font-semibold sm:min-h-[38px]"
-                          >
-                            Cancelar
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeactivate(true)}
-                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-status-error/30 bg-status-error-bg px-4 text-xs font-semibold text-status-error sm:min-h-[38px]"
-                        >
-                          <PowerOff className="h-3.5 w-3.5" />
-                          <span>Desactivar</span>
-                        </button>
-                      )
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => void handleToggleEstado()}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-status-synced/30 bg-status-synced-bg px-4 text-xs font-semibold text-status-synced sm:min-h-[38px]"
-                      >
-                        Reactivar registro
-                      </button>
-                    )}
-
+                  <div className="flex flex-wrap justify-end gap-2 pt-2">
                     <button
                       type="submit"
                       disabled={saving}
@@ -561,14 +479,128 @@ export function AdminDetailDrawer({
                       <span>{saving ? 'Guardando...' : 'Guardar cambios'}</span>
                     </button>
                   </div>
-                </form>
+                  </form>
+                </details>
 
+                <details className="rounded-xl border border-border-subtle" onToggle={(event) => {
+                  if (!event.currentTarget.open) setConfirmState(null);
+                }}>
+                  <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-ink-primary">Visibilidad en el mapa</summary>
+                  <div className="space-y-3 border-t border-border-subtle px-4 py-3">
+                    <p className="text-sm text-ink-secondary">{detail.estado === 'activo'
+                      ? 'Esta ficha aparece en el mapa cuando coincide con los filtros.'
+                      : 'Esta ficha no aparece en el mapa. Sus datos y evidencias se conservan.'}</p>
+                    {confirmState ? (
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" disabled={saving} onClick={() => void handleVisibilityChange()}
+                          className={`min-h-11 rounded-lg border px-3 text-sm font-semibold disabled:opacity-60 ${confirmState === 'inactivo' ? 'border-status-error/40 text-status-error' : 'border-border-strong text-accent'}`}>
+                          {confirmState === 'inactivo' ? 'Confirmar desactivación' : 'Confirmar reactivación'}
+                        </button>
+                        <button type="button" disabled={saving} onClick={() => setConfirmState(null)}
+                          className="min-h-11 rounded-lg border border-border-strong px-3 text-sm font-semibold disabled:opacity-60">Cancelar</button>
+                      </div>
+                    ) : (
+                      <button type="button" disabled={saving}
+                        onClick={() => setConfirmState(detail.estado === 'activo' ? 'inactivo' : 'activo')}
+                        className="min-h-11 rounded-lg border border-border-strong px-3 text-sm font-semibold text-ink-secondary disabled:opacity-60">
+                        {detail.estado === 'activo' ? 'Desactivar registro' : 'Reactivar registro'}
+                      </button>
+                    )}
+                  </div>
+                </details>
+              </Tabs.Content>
+              <Tabs.Content value="evidencias" className={panelClass} style={bottomPadding}>
+                {detail.id === establishmentId && detail.sector_codigo && (
+                  <CommittedActorSurveyDisclosure recordId={detail.id} token={token} />
+                )}
+
+                {/* Photos & Restricted Signature */}
+                <div className={`grid gap-3 ${firmaSrc ? "md:grid-cols-2" : "max-w-xl"}`}>
+                  <div className="rounded-xl border border-border-subtle bg-canvas p-2.5">
+                    <span className="mb-1.5 block text-xs font-semibold text-ink-secondary">
+                      Fotografía del establecimiento
+                    </span>
+                    {detail.fotografias?.length ? (
+                      <AdminEvidenceGallery
+                        coverState={coverState}
+                        key={detail.id}
+                        establishmentId={detail.id}
+                        token={token}
+                        photos={detail.fotografias}
+                        onPhotosUpdated={isInventorySectorCode(detail.sector_codigo) ? async () => {
+                          const changedId = detail.id;
+                          const refreshed = await apiClient.fetchAdminDetail(changedId, token);
+                          const next: AdminEstablishmentDetail = refreshed.establishment;
+                          if (subjectRef.current.establishmentId === changedId && subjectRef.current.token === token) {
+                            setDetail((current) => current?.record.id === changedId && current.token === token
+                              ? { token, record: { ...current.record, fotografias: next.fotografias } }
+                              : current);
+                            setAudit(refreshed.audit ?? []);
+                          }
+                          await onUpdated();
+                        } : undefined}
+                      />
+                    ) : null}
+                    {fotoSrc && !detail.fotografias?.length ? (
+                      <img
+                        src={fotoSrc}
+                        alt={`Fotografía ${detail.nombre}`}
+                        className="mt-2 h-36 w-full rounded-lg object-cover"
+                      />
+                    ) : !detail.fotografias?.length ? (
+                      <p className="rounded-lg bg-muted px-3 py-2 text-sm text-ink-secondary">Sin fotografía registrada.</p>
+                    ) : null}
+                  </div>
+
+                  {firmaSrc && <div className="rounded-xl border border-border-subtle bg-canvas p-2.5">
+                    <span className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-ink-secondary">
+                      <Shield className="h-3.5 w-3.5 text-accent" />
+                      Firma histórica (restringida)
+                    </span>
+                    {visibleSignature === firmaSrc ? (
+                      <img
+                        src={firmaSrc}
+                        alt={`Firma de ${detail.consentimiento?.nombre_firmante || detail.responsable || detail.nombre}`}
+                        className="h-36 w-full rounded-lg border border-border-subtle bg-surface object-contain p-1"
+                      />
+                    ) : (
+                      <button type="button" onClick={() => setVisibleSignature(firmaSrc)}
+                        className="min-h-11 rounded-lg border border-border-strong bg-surface px-3 text-xs font-semibold text-ink-primary">
+                        Ver firma histórica
+                      </button>
+                    )}
+                  </div>}
+                </div>
+
+                {/* Historical Consent Metadata (preserved verbatim) */}
+                {detail.consentimiento && (
+                  <div className="space-y-1 rounded-xl border border-border-subtle bg-canvas p-3.5 text-xs">
+                    <div className="flex items-center gap-1.5 font-semibold text-ink-primary">
+                      <FileCheck2 className="h-4 w-4 text-status-synced" />
+                      <span>Consentimiento histórico registrado</span>
+                    </div>
+                    <p className="text-ink-secondary">
+                      Firmante: <strong className="text-ink-primary">{detail.consentimiento.nombre_firmante}</strong> · Versión:{' '}
+                      <span className="font-mono text-ink-primary">{detail.consentimiento.version_terminos}</span>
+                    </p>
+                    <p className="text-ink-secondary">
+                      <span className="font-semibold text-ink-primary">
+                        Aceptado: {detail.consentimiento.aceptado ? 'Sí' : 'No'}
+                      </span>{' '}
+                      · Fecha: {formatDateTime(detail.consentimiento.fecha_aceptacion)}
+                    </p>
+                  </div>
+                )}
+
+              </Tabs.Content>
+              <Tabs.Content value="historial" className={panelClass} style={bottomPadding}>
                 {/* Audit Log */}
                 <div className="space-y-2">
                   <h3 className="flex items-center gap-1.5 text-sm font-semibold text-ink-primary">
                     <History className="h-4 w-4 text-accent" />
                     <span>Historial de auditoría ({audit.length})</span>
                   </h3>
+                  {audit.length === 0 && <p className="rounded-lg bg-canvas p-3 text-sm text-ink-secondary">Aún no hay movimientos registrados.</p>}
                   <div className="space-y-2">
                     {audit.map((entry) => (
                       <div
@@ -588,13 +620,22 @@ export function AdminDetailDrawer({
                     ))}
                   </div>
                 </div>
-              </>
-            )}
-          </div>
+                <PreviousEvaluations detail={detail} />
+              </Tabs.Content>
+            </Tabs.Root>
+          )}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   );
+}
+
+function hasCapturedDetail(value: unknown): boolean {
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value === 'boolean') return true;
+  if (value && typeof value === 'object') return Object.values(value).some(hasCapturedDetail);
+  return false;
 }
 
 function FichaACInspectionSection({ detail }: { detail: AdminEstablishmentDetail }) {
@@ -606,21 +647,22 @@ function FichaACInspectionSection({ detail }: { detail: AdminEstablishmentDetail
     .filter((v) => Boolean(v?.trim()))
     .join(' · ');
 
+  const safety = ficha?.seguridad_detalle?.medidas_seguridad || ficha?.seguridad;
+  const hasSustainability = hasCapturedDetail(ficha?.sostenibilidad_detalle) || hasCapturedDetail(ficha?.sostenibilidad);
   const sortedEvals = sortEvaluationsNewestFirst(detail.priorizaciones ?? []);
   const latestEval = sortedEvals[0] ?? null;
-  const historyEvals = sortedEvals.slice(1);
 
   return (
     <div className="space-y-4">
       {/* Autoría vs Responsable + Identificación */}
       <section aria-label="Inspección autorizada Ficha A" className="space-y-3 rounded-xl border border-border-subtle p-4 text-xs">
-        <h3 className="text-sm font-semibold text-ink-primary">Inspección autorizada (Anexo A)</h3>
+        <h3 className="text-sm font-semibold text-ink-primary">Datos del establecimiento</h3>
 
         <div className="grid gap-3 md:grid-cols-2">
           <div className="rounded-lg bg-canvas p-3">
             <h4 className="font-semibold text-ink-primary">Autoría original y clasificación</h4>
             <dl className="mt-2 space-y-1">
-              <DetailRow label="Autoría de captura" value={textOrFallback(detail.creado_por_nombre)} />
+              <DetailRow label="Autoría de captura" value={textOrFallback(detail.creado_por_nombre)} showMissing />
               <DetailRow label="Sector" value={sectorText} />
               <DetailRow label="Ruta / Subruta" value={rutaText || NO_CAPTURADO} />
               <DetailRow label="Tipo" value={textOrFallback(ficha?.tipo ?? detail.tipo)} />
@@ -637,6 +679,7 @@ function FichaACInspectionSection({ detail }: { detail: AdminEstablishmentDetail
               <DetailRow
                 label="Nombre"
                 value={textOrFallback(ficha?.responsable_nombre || detail.responsable)}
+                showMissing
               />
               <DetailRow label="Cargo" value={textOrFallback(ficha?.responsable_cargo)} />
               <DetailRow label="Teléfono" value={textOrFallback(ficha?.responsable_telefono)} />
@@ -659,15 +702,15 @@ function FichaACInspectionSection({ detail }: { detail: AdminEstablishmentDetail
         <AccesibilidadInspectionBlock acc={ficha?.accesibilidad_detalle ?? null} legacyText={ficha?.accesibilidad} />
 
         {/* Seguridad & Sostenibilidad */}
-        <div className="grid gap-3 md:grid-cols-2">
-          <div className="rounded-lg bg-canvas p-3">
+        {(safety || hasSustainability) && <div className="grid gap-3 md:grid-cols-2">
+          {safety && <div className="rounded-lg bg-canvas p-3">
             <h4 className="font-semibold text-ink-primary">Seguridad</h4>
             <p className="mt-1.5 text-ink-secondary">
-              {textOrFallback(ficha?.seguridad_detalle?.medidas_seguridad ?? ficha?.seguridad)}
+              {safety}
             </p>
-          </div>
+          </div>}
 
-          <div className="rounded-lg bg-canvas p-3">
+          {hasSustainability && <div className="rounded-lg bg-canvas p-3">
             <h4 className="font-semibold text-ink-primary">Sostenibilidad</h4>
             <dl className="mt-1.5 space-y-1">
               <DetailRow
@@ -686,8 +729,8 @@ function FichaACInspectionSection({ detail }: { detail: AdminEstablishmentDetail
                 <DetailRow label="Texto legado" value={ficha.sostenibilidad.trim()} />
               )}
             </dl>
-          </div>
-        </div>
+          </div>}
+        </div>}
 
         {/* Acuerdos y autorizaciones */}
         <AcuerdosInspectionBlock acuerdos={ficha?.acuerdos_autorizacion_detalle ?? null} legacyText={ficha?.acuerdos} />
@@ -697,28 +740,26 @@ function FichaACInspectionSection({ detail }: { detail: AdminEstablishmentDetail
       <section aria-label="Priorización Anexo C" className="space-y-3 rounded-xl border border-border-subtle p-4 text-xs">
         <h3 className="text-sm font-semibold text-ink-primary">Priorización técnica (Anexo C)</h3>
         {latestEval ? (
-          <>
-            <EvaluationCard title="Evaluación vigente" evaluation={latestEval} />
-            {historyEvals.length > 0 && (
-              <div className="space-y-2 pt-1">
-                <h4 className="font-semibold text-ink-secondary">
-                  Historial de evaluaciones anteriores ({historyEvals.length})
-                </h4>
-                {historyEvals.map((ev, index) => (
-                  <EvaluationCard
-                    key={ev.id ?? `${ev.creado_en}-${index}`}
-                    title={`Evaluación anterior · ${formatDateTime(ev.creado_en)}`}
-                    evaluation={ev}
-                  />
-                ))}
-              </div>
-            )}
-          </>
+          <EvaluationCard title="Evaluación vigente" evaluation={latestEval} />
         ) : (
           <p className="rounded-lg bg-canvas p-3 text-ink-secondary">{NO_CAPTURADO}</p>
         )}
       </section>
     </div>
+  );
+}
+
+function PreviousEvaluations({ detail }: { detail: AdminEstablishmentDetail }) {
+  const evaluations = sortEvaluationsNewestFirst(detail.priorizaciones ?? []).slice(1);
+  if (!evaluations.length) return null;
+  return (
+    <section className="space-y-2" aria-label="Evaluaciones anteriores">
+      <h3 className="text-sm font-semibold text-ink-primary">Evaluaciones anteriores ({evaluations.length})</h3>
+      {evaluations.map((evaluation, index) => (
+        <EvaluationCard key={evaluation.id ?? `${evaluation.creado_en}-${index}`}
+          title={`Evaluación anterior · ${formatDateTime(evaluation.creado_en)}`} evaluation={evaluation} />
+      ))}
+    </section>
   );
 }
 
@@ -729,6 +770,7 @@ function OperacionInspectionBlock({
   op: InventoryOperacionDetalle | null;
   legacyText?: string | null;
 }) {
+  if (!hasCapturedDetail(op) && !hasCapturedDetail(legacyText)) return null;
   return (
     <div className="rounded-lg bg-canvas p-3 space-y-2">
       <h4 className="font-semibold text-ink-primary">Operación</h4>
@@ -781,6 +823,7 @@ function ServiciosInspectionBlock({
   serv: InventoryServiciosDetalle | null;
   legacyText?: string | null;
 }) {
+  if (!hasCapturedDetail(serv) && !hasCapturedDetail(legacyText)) return null;
   return (
     <div className="rounded-lg bg-canvas p-3 space-y-2">
       <h4 className="font-semibold text-ink-primary">Servicios</h4>
@@ -808,6 +851,7 @@ function AccesibilidadInspectionBlock({
   acc: InventoryAccesibilidadDetalle | null;
   legacyText?: string | null;
 }) {
+  if (!hasCapturedDetail(acc) && !hasCapturedDetail(legacyText)) return null;
   return (
     <div className="rounded-lg bg-canvas p-3 space-y-2">
       <h4 className="font-semibold text-ink-primary">Accesibilidad e idiomas</h4>
@@ -815,15 +859,16 @@ function AccesibilidadInspectionBlock({
         <dl className="space-y-1.5">
           {ACCESSIBILITY_FIELDS.map(({ key, label }) => {
             const item = acc[key];
+            if (!hasCapturedDetail(item)) return null;
             return (
               <div key={key} className="rounded-md border border-border-subtle bg-surface px-2.5 py-1.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <dt className="font-semibold text-ink-secondary">{label}</dt>
                   <dd className="font-semibold text-ink-primary">{formatAccessibilityState(item?.estado)}</dd>
                 </div>
-                <p className="mt-0.5 text-[11px] text-ink-secondary">
-                  Observación: <span className="text-ink-primary">{textOrFallback(item?.observacion)}</span>
-                </p>
+                {item?.observacion?.trim() && <p className="mt-0.5 text-[11px] text-ink-secondary">
+                  Observación: <span className="text-ink-primary">{item.observacion.trim()}</span>
+                </p>}
               </div>
             );
           })}
@@ -845,6 +890,7 @@ function AcuerdosInspectionBlock({
   acuerdos: InventoryAcuerdosAutorizacionDetalle | null;
   legacyText?: string | null;
 }) {
+  if (!hasCapturedDetail(acuerdos) && !hasCapturedDetail(legacyText)) return null;
   return (
     <div className="rounded-lg bg-canvas p-3 space-y-2.5">
       <h4 className="font-semibold text-ink-primary">Acuerdos y autorizaciones</h4>
@@ -867,6 +913,7 @@ function AcuerdosInspectionBlock({
 }
 
 function AuthorizationCard({ title, auth }: { title: string; auth?: InventoryAutorizacionDetalle | null }) {
+  if (!hasCapturedDetail(auth)) return null;
   const estado = auth?.estado;
   return (
     <div className="rounded-md border border-border-subtle bg-surface p-2.5 space-y-1">
@@ -922,9 +969,9 @@ function EvaluationCard({ title, evaluation }: { title: string; evaluation: Inve
                     : NO_CAPTURADO}
                 </dd>
               </div>
-              <p className="mt-1 text-[11px] text-ink-secondary">
-                Obs.: <span className="text-ink-primary">{textOrFallback(obs)}</span>
-              </p>
+              {obs?.trim() && <p className="mt-1 text-[11px] text-ink-secondary">
+                Obs.: <span className="text-ink-primary">{obs.trim()}</span>
+              </p>}
             </div>
           );
         })}
@@ -933,7 +980,8 @@ function EvaluationCard({ title, evaluation }: { title: string; evaluation: Inve
   );
 }
 
-function DetailRow({ label, value }: { label: string; value: string }) {
+function DetailRow({ label, value, showMissing = false }: { label: string; value: string; showMissing?: boolean }) {
+  if (!showMissing && value === NO_CAPTURADO) return null;
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <dt className="text-ink-secondary">{label}</dt>

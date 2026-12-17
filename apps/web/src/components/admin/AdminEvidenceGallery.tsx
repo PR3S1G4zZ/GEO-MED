@@ -6,49 +6,61 @@ import type { InventoryPrivatePhoto } from '../../types/sync';
 
 type PhotoState = { status: 'loading' | 'error' } | { status: 'ready'; src: string };
 
-function PrivatePhoto({ establishmentId, token, photoId, index, portada = false }: {
-  establishmentId: string;
-  token: string;
-  photoId: string;
-  index: number;
-  portada?: boolean;
-}) {
-  const [state, setState] = useState<PhotoState>({ status: 'loading' });
+export function usePrivateInventoryPhoto(establishmentId: string | undefined, photoId: string | undefined, token: string): PhotoState {
+  const request = establishmentId && photoId ? `${establishmentId}/${photoId}` : null;
+  const [state, setState] = useState<{ request: string; token: string; photo: PhotoState } | null>(null);
 
   useEffect(() => {
+    if (!request || !establishmentId || !photoId || !token) return;
     let disposed = false;
     let objectURL: string | undefined;
-    setState({ status: 'loading' });
     void apiClient.fetchPrivateInventoryPhoto(establishmentId, photoId, token).then((blob) => {
       if (disposed) return;
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(blob.type)) {
-        setState({ status: 'error' });
+        setState({ request, token, photo: { status: 'error' } });
         return;
       }
       objectURL = URL.createObjectURL(blob);
-      setState({ status: 'ready', src: objectURL });
+      setState({ request, token, photo: { status: 'ready', src: objectURL } });
     }).catch(() => {
-      if (!disposed) setState({ status: 'error' });
+      if (!disposed) setState({ request, token, photo: { status: 'error' } });
     });
     return () => {
       disposed = true;
       if (objectURL) URL.revokeObjectURL(objectURL);
     };
-  }, [establishmentId, photoId, token]);
+  }, [establishmentId, photoId, request, token]);
+
+  return state?.request === request && state?.token === token ? state.photo : { status: 'loading' };
+}
+
+function PrivatePhoto({ establishmentId, token, photoId, index, portada = false, preloaded }: {
+  establishmentId: string;
+  token: string;
+  photoId: string;
+  index: number;
+  portada?: boolean;
+  preloaded?: PhotoState;
+}) {
+  const fetched = usePrivateInventoryPhoto(establishmentId, preloaded ? undefined : photoId, token);
+  const state = preloaded ?? fetched;
+  const [invalidSrc, setInvalidSrc] = useState<string | null>(null);
+  const available = state.status === 'ready' && invalidSrc !== state.src;
+  const unavailable = state.status === 'error' || (state.status === 'ready' && !available);
 
   return (
     <li className="min-w-0">
       {portada && <p className="mb-1 text-xs font-semibold text-ink-secondary">Portada privada</p>}
-      {state.status === 'ready' ? (
+      {available ? (
         <img
           src={state.src}
           alt={`Foto ${index}`}
           className="aspect-[4/3] w-full rounded-lg bg-muted object-contain"
-          onError={() => setState({ status: 'error' })}
+          onError={() => setInvalidSrc(state.src)}
         />
       ) : (
         <p className="grid min-h-16 place-items-center rounded-lg bg-muted p-2 text-center text-xs text-ink-secondary">
-          {state.status === 'error' ? `No se pudo abrir la foto ${index}.` : `Cargando foto ${index}…`}
+          {unavailable ? `No se pudo abrir la foto ${index}.` : `Cargando foto ${index}…`}
         </p>
       )}
     </li>
@@ -57,10 +69,11 @@ function PrivatePhoto({ establishmentId, token, photoId, index, portada = false 
 
 const buttonClass = 'min-h-11 rounded-lg border border-border-strong bg-surface px-3 text-xs font-semibold text-ink-primary disabled:opacity-50';
 
-export function AdminEvidenceGallery({ establishmentId, token, photos, onPhotosUpdated }: {
+export function AdminEvidenceGallery({ establishmentId, token, photos, coverState, onPhotosUpdated }: {
   establishmentId: string;
   token: string;
   photos: InventoryPrivatePhoto[];
+  coverState?: PhotoState;
   onPhotosUpdated?: () => Promise<void>;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -98,7 +111,7 @@ export function AdminEvidenceGallery({ establishmentId, token, photos, onPhotosU
   return (
     <>
       <ul className="mb-2">
-        <PrivatePhoto key={cover.id} establishmentId={establishmentId} token={token} photoId={cover.id} index={1} portada />
+        <PrivatePhoto key={cover.id} establishmentId={establishmentId} token={token} photoId={cover.id} index={1} portada preloaded={coverState} />
       </ul>
       <div className="flex flex-wrap gap-2">
         {additional.length > 0 && (

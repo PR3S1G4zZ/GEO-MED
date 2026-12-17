@@ -10,7 +10,41 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
     vi.restoreAllMocks();
   });
 
-  it('muestra inspección completa A+C (autoría, contacto responsable, formalidad/RNT, estructurados, acuerdos pendiente vs aceptada, 7 notas/subtotales/observaciones e historial) con No capturado para faltantes', async () => {
+  it('separa Datos, Evidencias e Historial y protege el cambio de visibilidad', async () => {
+    const user = userEvent.setup();
+    const detail = {
+      id: 'ficha-detalle', nombre: 'Archivo territorial', codigo: 'DEP-005',
+      estado: 'inactivo', comuna_codigo: '90',
+      firma_url: '/api/v1/files/private/example?exp=1',
+    } as unknown as AdminEstablishment;
+    vi.spyOn(apiClient, 'fetchAdminDetail').mockResolvedValue({ establishment: detail, audit: [] });
+    const edit = vi.spyOn(apiClient, 'updateAdminEstablishment');
+    const onClose = vi.fn();
+    render(<AdminDetailDrawer establishmentId={detail.id} token="adm-jwt" onClose={onClose} onUpdated={vi.fn(async () => {})} />);
+    expect(await screen.findByRole('heading', { name: 'Archivo territorial' })).toBeVisible();
+    expect(screen.getByText('Inactivo')).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Datos' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: 'Datos' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Ver firma histórica' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Evidencias' }));
+    expect(screen.getByRole('tabpanel', { name: 'Evidencias' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Ver firma histórica' })).toBeVisible();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tabpanel', { name: 'Historial' })).toBeVisible();
+    expect(screen.getByText('Aún no hay movimientos registrados.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /activar|desactivar|eliminar/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Datos' }));
+    await user.click(screen.getByText('Visibilidad en el mapa'));
+    await user.click(screen.getByRole('button', { name: 'Reactivar registro' }));
+    expect(screen.getByRole('button', { name: 'Confirmar reactivación' })).toBeVisible();
+    expect(edit).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await user.click(screen.getByRole('button', { name: 'Volver al listado' }));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(edit).not.toHaveBeenCalled();
+  });
+
+  it('muestra inspección completa A+C (autoría, contacto responsable, formalidad/RNT, estructurados, acuerdos pendiente vs aceptada, 7 notas/subtotales/observaciones e historial) sin repetir campos opcionales vacíos', async () => {
     const detail = {
       id: '11111111-1111-4111-8111-111111111111',
       codigo: 'SEC-CUL-001',
@@ -193,11 +227,13 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
     expect(screen.getByText('Obs logística final')).toBeInTheDocument();
     expect(screen.getByText('Obs articulación final')).toBeInTheDocument();
     expect(screen.getByText('Obs promoción final')).toBeInTheDocument();
+    expect(screen.queryByText('No capturado')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^No$/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Observación histórica previa')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Historial' }));
     expect(screen.getByText(/60\s*\/\s*100/)).toBeInTheDocument();
     expect(screen.getByText('Observación histórica previa')).toBeInTheDocument();
-
-    expect(screen.getAllByText('No capturado').length).toBeGreaterThanOrEqual(1);
-    expect(screen.queryByText(/^No$/)).not.toBeInTheDocument();
   });
 
   it('muestra la portada privada y abre las demás fotos bajo demanda', async () => {
@@ -215,6 +251,8 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
     vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: makeUrl, revokeObjectURL: revokeUrl }));
     try {
       const { unmount } = render(<AdminDetailDrawer establishmentId={detail.id} token="adm-jwt" onClose={vi.fn()} onUpdated={vi.fn(async () => {})} />);
+      expect(await screen.findByRole('img', { name: 'Portada privada del establecimiento' })).toBeVisible();
+      await userEvent.click(screen.getByRole('tab', { name: 'Evidencias' }));
       const show = await screen.findByRole('button', { name: 'Ver otra foto' });
       expect(await screen.findByRole('img', { name: 'Foto 1' })).toHaveAttribute('src', 'blob:galeria-privada');
       expect(screen.getByText('Portada privada')).toBeVisible();
@@ -241,6 +279,7 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
     const reorder = vi.spyOn(apiClient, 'reorderInventoryPhotos').mockResolvedValue();
     const editPoint = vi.spyOn(apiClient, 'updateAdminEstablishment');
     render(<AdminDetailDrawer establishmentId={detail.id} token="adm-jwt" onClose={vi.fn()} onUpdated={vi.fn(async () => {})} />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Evidencias' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Editar fotos' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Usar foto 2 como portada' }));
     await waitFor(() => expect(reorder).toHaveBeenCalledWith(detail.id, ['segunda', 'portada'], 'adm-jwt'));
@@ -291,6 +330,7 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
     );
 
     expect(await screen.findByText('Sin ruta asignada')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Evidencias' }));
     expect(screen.getByText('v1.0-piloto')).toBeInTheDocument();
     expect(screen.getByText(/Aceptado:\s*Sí/i)).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: /Firma de María Pérez/i })).not.toBeInTheDocument();
@@ -345,6 +385,7 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
       />
     );
 
+    await user.click(await screen.findByText('Editar información del registro'));
     const nombreInput = await screen.findByLabelText('Nombre del establecimiento');
     const respInput = screen.getByLabelText('Persona responsable');
     expect(respInput).not.toBeRequired();
