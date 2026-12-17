@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { sha256Hex } from '../../data/consentTerms';
 import { processEstablishmentPhoto } from '../../utils/imageProcessing';
 import { apiClient } from '../../services/apiClient';
@@ -34,35 +34,43 @@ export function usePrivateInventoryPhoto(establishmentId: string | undefined, ph
   return state?.request === request && state?.token === token ? state.photo : { status: 'loading' };
 }
 
-function PrivatePhoto({ establishmentId, token, photoId, index, portada = false, preloaded }: {
+function PrivatePhoto({ establishmentId, token, photoId, index, portada = false, preloaded, children }: {
   establishmentId: string;
   token: string;
   photoId: string;
   index: number;
   portada?: boolean;
   preloaded?: PhotoState;
+  children?: ReactNode;
 }) {
   const fetched = usePrivateInventoryPhoto(establishmentId, preloaded ? undefined : photoId, token);
   const state = preloaded ?? fetched;
   const [invalidSrc, setInvalidSrc] = useState<string | null>(null);
   const available = state.status === 'ready' && invalidSrc !== state.src;
   const unavailable = state.status === 'error' || (state.status === 'ready' && !available);
+  const size = portada ? 'max-h-64 sm:max-h-72' : 'max-h-36';
 
   return (
-    <li className="min-w-0 space-y-1">
-      <p className="text-xs font-semibold text-ink-secondary">{portada ? 'Portada pública' : `Foto ${index}`}</p>
-      {available ? (
-        <img
-          src={state.src}
-          alt={`Foto ${index}`}
-          className={`aspect-[4/3] w-full rounded-lg bg-muted object-contain ${portada ? 'max-h-64 sm:max-h-72' : 'max-h-36'}`}
-          onError={() => setInvalidSrc(state.src)}
-        />
-      ) : (
-        <p className={`grid aspect-[4/3] w-full place-items-center rounded-lg bg-muted p-2 text-center text-xs text-ink-secondary ${portada ? 'max-h-64 sm:max-h-72' : 'max-h-36'}`}>
-          {unavailable ? `No se pudo abrir la foto ${index}.` : `Cargando foto ${index}…`}
-        </p>
-      )}
+    <li className="geo-section-enter min-w-0 overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-panel">
+      <div className="relative">
+        {available ? (
+          <img
+            src={state.src}
+            alt={`Foto ${index}`}
+            className={`aspect-[4/3] w-full bg-muted object-contain ${size}`}
+            onError={() => setInvalidSrc(state.src)}
+          />
+        ) : (
+          <p className={`grid aspect-[4/3] w-full place-items-center bg-muted p-2 text-center text-xs text-ink-secondary ${size} ${unavailable ? '' : 'animate-pulse'}`}>
+            {unavailable ? `No se pudo abrir la foto ${index}.` : `Cargando foto ${index}…`}
+          </p>
+        )}
+        <span aria-hidden="true" className="absolute left-2 top-2 grid size-7 place-items-center rounded-full bg-brand-blue text-xs font-bold text-white shadow-panel">{index}</span>
+        <span className={`absolute right-2 top-2 rounded-full px-2.5 py-1 text-[11px] font-semibold shadow-panel ${portada ? 'bg-status-synced-bg text-status-synced' : 'bg-surface text-ink-secondary'}`}>
+          {portada ? 'Portada pública' : `Foto ${index}`}
+        </span>
+      </div>
+      {children}
     </li>
   );
 }
@@ -133,6 +141,46 @@ export function AdminEvidenceGallery({ establishmentId, token, photos, coverStat
     setReplacement(null);
   });
 
+  const controls = (photo: InventoryPrivatePhoto, index: number) => (
+    <div className="space-y-2 border-t border-border-subtle p-2.5">
+      <div className="flex flex-wrap gap-2">
+        <label className={`${buttonClass} relative flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-accent`}>
+          Reemplazar foto {index + 1}
+          <input type="file" accept="image/jpeg,image/png,image/webp" disabled={locked} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = '';
+            if (file) void prepareReplacement(photo.id, file);
+          }} />
+        </label>
+        {index > 0 && (
+          <button type="button" className={buttonClass} disabled={locked || Boolean(replacement)}
+            onClick={() => void save(() => apiClient.reorderInventoryPhotos(
+              establishmentId, [photo.id, ...ordered.filter((item) => item.id !== photo.id).map((item) => item.id)], token
+            ))}>
+            Usar foto {index + 1} como portada
+          </button>
+        )}
+      </div>
+      {replacement?.photoId === photo.id && (
+        <div className="geo-section-enter rounded-lg border border-accent/30 bg-accent-soft p-2.5">
+          <p className="text-sm font-semibold">Vista previa del reemplazo</p>
+          <img
+            src={replacement.preview}
+            alt={`Vista previa del reemplazo de la foto ${index + 1}`}
+            className="mt-2 aspect-[4/3] max-h-48 w-full rounded-lg bg-muted object-contain ring-2 ring-accent"
+          />
+          <p className="mt-2 text-xs text-ink-secondary">Reemplazará la foto {index + 1} que ves arriba. La actual se conserva hasta que guardes.</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" className="min-h-11 rounded-lg bg-accent px-3 text-xs font-semibold text-white disabled:opacity-50" disabled={locked}
+              onClick={() => void saveReplacement(replacement)}>Guardar reemplazo</button>
+            <button type="button" className={buttonClass} disabled={locked}
+              onClick={() => { setReplacement(null); setError(''); }}>Descartar reemplazo</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -144,64 +192,22 @@ export function AdminEvidenceGallery({ establishmentId, token, photos, coverStat
           </button>
         )}
       </div>
-      <div className={`mt-2 grid min-w-0 items-start gap-3 ${additional.length ? 'md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)]' : 'max-w-lg'}`}>
+      <div id={editing ? id : undefined} className={`mt-2 grid min-w-0 items-start gap-3 ${additional.length ? 'md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)]' : 'max-w-lg'}`}>
         <ul aria-label="Portada de la ficha">
-          <PrivatePhoto key={cover.id} establishmentId={establishmentId} token={token} photoId={cover.id} index={1} portada preloaded={coverState} />
+          <PrivatePhoto key={cover.id} establishmentId={establishmentId} token={token} photoId={cover.id} index={1} portada preloaded={coverState}>
+            {editing && onPhotosUpdated && controls(cover, 0)}
+          </PrivatePhoto>
         </ul>
         {additional.length > 0 && (
-          <ul aria-label="Otras fotos privadas de la ficha" className="grid min-w-0 grid-cols-2 gap-2">
+          <ul aria-label="Otras fotos privadas de la ficha" className={`grid min-w-0 gap-2 ${editing ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2' : 'grid-cols-2'}`}>
             {additional.map((photo, i) => (
-              <PrivatePhoto key={photo.id} establishmentId={establishmentId} token={token} photoId={photo.id} index={i + 2} />
+              <PrivatePhoto key={photo.id} establishmentId={establishmentId} token={token} photoId={photo.id} index={i + 2}>
+                {editing && onPhotosUpdated && controls(photo, i + 1)}
+              </PrivatePhoto>
             ))}
           </ul>
         )}
       </div>
-      {editing && onPhotosUpdated && (
-        <ul id={id} aria-label="Editar fotos privadas" className="mt-3 space-y-2">
-          {ordered.map((photo, index) => (
-            <li key={photo.id} className="border-t border-border-subtle py-3 first:border-t-0">
-              <p className="text-xs font-semibold">Foto {index + 1}{index === 0 ? ' · Portada' : ''}</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <label className={`${buttonClass} relative flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-accent`}>
-                  Reemplazar foto {index + 1}
-                  <input type="file" accept="image/jpeg,image/png,image/webp" disabled={locked} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" onChange={(event) => {
-                    const file = event.currentTarget.files?.[0];
-                    event.currentTarget.value = '';
-                    if (file) void prepareReplacement(photo.id, file);
-                  }} />
-                </label>
-                {index > 0 && (
-                  <button type="button" className={buttonClass} disabled={locked || Boolean(replacement)}
-                    onClick={() => void save(() => apiClient.reorderInventoryPhotos(
-                      establishmentId, [photo.id, ...ordered.filter((item) => item.id !== photo.id).map((item) => item.id)], token
-                    ))}>
-                    Usar foto {index + 1} como portada
-                  </button>
-                )}
-              </div>
-              {replacement?.photoId === photo.id && (
-                <div className="mt-3 grid items-start gap-3 rounded-lg bg-canvas p-3 sm:grid-cols-2">
-                  <img
-                    src={replacement.preview}
-                    alt={`Vista previa del reemplazo de la foto ${index + 1}`}
-                    className="aspect-[4/3] max-h-48 w-full rounded-lg bg-muted object-contain"
-                  />
-                  <div>
-                    <p className="text-sm font-semibold">Vista previa del reemplazo</p>
-                    <p className="mt-1 text-xs text-ink-secondary">La foto actual se conserva hasta que guardes el cambio.</p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      <button type="button" className="min-h-11 rounded-lg bg-accent px-3 text-xs font-semibold text-white disabled:opacity-50" disabled={locked}
-                        onClick={() => void saveReplacement(replacement)}>Guardar reemplazo</button>
-                      <button type="button" className={buttonClass} disabled={locked}
-                        onClick={() => { setReplacement(null); setError(''); }}>Descartar reemplazo</button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
       {(busy || preparing || notice) && <p role="status" className="mt-2 text-xs text-ink-secondary">{busy ? 'Guardando fotos…' : preparing ? 'Preparando vista previa…' : notice}</p>}
       {error && <p role="alert" className="mt-2 text-xs text-status-error">{error}</p>}
     </>
