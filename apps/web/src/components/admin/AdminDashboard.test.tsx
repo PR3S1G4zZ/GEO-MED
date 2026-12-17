@@ -154,7 +154,8 @@ describe('AdminDashboard (F6)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     const inspectFromAccount = await screen.findByRole('button', { name: 'Inspeccionar Jardín de prueba' });
     expect(load.mock.calls.every(([path]) => String(path).endsWith(`?id=${authorId}`) ||
-      String(path).includes(`/admin/users/${authorId}/establishments?`))).toBe(true);
+      String(path).includes(`/admin/users/${authorId}/establishments?`) ||
+      String(path).includes(`/admin/users/${authorId}/activity?`))).toBe(true);
     await user.click(inspectFromAccount);
     expect(await screen.findByRole('dialog', { name: 'Jardín de prueba' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Volver al listado' }));

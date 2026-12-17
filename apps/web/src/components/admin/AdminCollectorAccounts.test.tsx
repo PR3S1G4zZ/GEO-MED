@@ -75,6 +75,9 @@ describe('Administración de recolectores', () => {
         expect(path).toContain(`/admin/users/${account.id}/establishments?`);
         return Response.json({ items: path.includes('offset=25') ? [inactive] : [active, inactive], total: 26 });
       }
+      if (path.includes('/activity?')) {
+        return Response.json({ items: [{ id: 'a1', establecimiento_id: 'x', codigo: '9', nombre: 'Ficha tocada QA', accion: 'ACTUALIZACION_FICHA', creado_en: '2026-12-17T12:00:00Z' }], has_more: false });
+      }
       return Response.json({ items: [account], has_more: false });
     });
     vi.stubGlobal('fetch', fetcher);
@@ -83,6 +86,8 @@ describe('Administración de recolectores', () => {
     await user.click(await screen.findByRole('button', { name: 'Ver fichas de Recolección QA' }));
     expect(await screen.findByText('26 fichas guardadas')).toBeVisible();
     expect(screen.getByText('Punto activo')).toBeVisible();
+    expect(await screen.findByText('Editó la ficha')).toBeVisible();
+    expect(screen.getByText('Ficha tocada QA')).toBeVisible();
     expect(screen.getByText('Punto archivado')).toBeVisible();
     expect(screen.getByText('Inactivo')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Siguiente página de fichas' }));

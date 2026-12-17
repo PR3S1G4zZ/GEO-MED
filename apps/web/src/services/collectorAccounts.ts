@@ -24,6 +24,15 @@ export interface CollectorSavedPoints {
   total: number;
 }
 
+export interface CollectorActivityItem {
+  id: string;
+  establecimiento_id: string;
+  codigo: string;
+  nombre: string;
+  accion: string;
+  creado_en: string;
+}
+
 const base = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
 async function request<T>(path: string, token: string, init: RequestInit = {}, resource = '/admin/collectors'): Promise<T> {
@@ -51,6 +60,11 @@ export const collectorAccounts = {
   savedPoints(token: string, id: string, offset: number, signal: AbortSignal) {
     return request<CollectorSavedPoints>(
       `/${encodeURIComponent(id)}/establishments?limit=25&offset=${offset}`, token, { signal }, '/admin/users',
+    );
+  },
+  activity(token: string, id: string, offset: number, signal: AbortSignal) {
+    return request<{ items: CollectorActivityItem[]; has_more: boolean }>(
+      `/${encodeURIComponent(id)}/activity?limit=20&offset=${offset}`, token, { signal }, '/admin/users',
     );
   },
   create(token: string, profile: CollectorProfile) {

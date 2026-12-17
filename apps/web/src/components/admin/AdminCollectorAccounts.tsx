@@ -2,6 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { collectorAccounts, type CollectorAccount } from '../../services/collectorAccounts';
 import { AdminCollectorSavedPoints } from './AdminCollectorSavedPoints';
+import { AdminCollectorActivity } from './AdminCollectorActivity';
 
 const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
 const button = `min-h-11 rounded-lg border border-border-strong px-3 py-2 text-sm font-semibold disabled:opacity-50 ${focus}`;
@@ -23,6 +24,11 @@ interface AdminCollectorAccountsProps {
   onClearSelection?: () => void;
   onNavigationLock?: (locked: boolean) => void;
   onInspectEstablishment?: (id: string) => void;
+}
+
+function Avatar({ name, large = false }: { name: string; large?: boolean }) {
+  const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join('');
+  return <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-full bg-brand-cta font-display font-bold text-white shadow-panel ${large ? 'size-14 text-lg' : 'size-11 text-sm'}`}>{initials || '?'}</span>;
 }
 
 function AccountState({ active }: { active: boolean }) {
@@ -194,15 +200,23 @@ export function AdminCollectorAccounts({
       ) : selection ? (
         selectedAccount ? (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface p-3 sm:p-4">
-              <div className="min-w-0">
-                <h3 className="break-words font-semibold">{selectedAccount.nombre}</h3>
-                <p className="break-all text-sm text-ink-secondary">{selectedAccount.email}</p>
+            <div className="geo-section-enter overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-panel">
+              <div className="h-1.5 bg-brand-bar" />
+              <div className="flex flex-wrap items-center gap-3 p-4 sm:p-5">
+                <Avatar name={selectedAccount.nombre} large />
+                <div className="min-w-0 flex-1">
+                  <h3 className="break-words font-display text-lg font-bold">{selectedAccount.nombre}</h3>
+                  <p className="break-all text-sm text-ink-secondary">{selectedAccount.email}</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    <span className="rounded-full bg-accent-soft px-2 py-1 text-xs font-semibold text-accent">Recolector</span>
+                    <AccountState active={selectedAccount.activo} />
+                  </div>
+                </div>
+                <button type="button" className={button} disabled={locked} aria-label={`Gestionar a ${selectedAccount.nombre}`} onClick={(e) => openDialog({ kind: 'edit', account: selectedAccount }, e.currentTarget)}>Gestionar</button>
               </div>
-              <AccountState active={selectedAccount.activo} />
-              <button type="button" className={button} disabled={locked} aria-label={`Gestionar a ${selectedAccount.nombre}`} onClick={(e) => openDialog({ kind: 'edit', account: selectedAccount }, e.currentTarget)}>Gestionar</button>
             </div>
             <AdminCollectorSavedPoints key={selectedAccount.id} token={token} collectorId={selectedAccount.id} onInspect={onInspectEstablishment} />
+            <AdminCollectorActivity key={`activity-${selectedAccount.id}`} token={token} collectorId={selectedAccount.id} onInspect={onInspectEstablishment} />
           </>
         ) : <p className="text-sm text-ink-secondary">Esta cuenta ya no está disponible.</p>
       ) : (
@@ -212,9 +226,10 @@ export function AdminCollectorAccounts({
               <p className="text-xs font-medium text-ink-secondary">
                 {visible.items.length} {visible.items.length === 1 ? 'cuenta' : 'cuentas'} en esta página · {activeOnPage} {activeOnPage === 1 ? 'activa' : 'activas'}
               </p>
-              <ul className="divide-y divide-border-subtle rounded-xl border border-border-subtle bg-surface">
-                {visible.items.map((account) => (
-                  <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4">
+              <ul className="grid gap-3 sm:grid-cols-2">
+                {visible.items.map((account, i) => (
+                  <li key={account.id} style={{ animationDelay: `${Math.min(i, 8) * 45}ms` }} className="geo-section-enter geo-panel-hover flex flex-wrap items-center gap-3 rounded-xl border border-border-subtle bg-surface p-3 shadow-panel sm:p-4">
+                    <Avatar name={account.nombre} />
                     <button type="button" className={`min-h-11 min-w-0 flex-1 rounded text-left disabled:opacity-50 ${focus}`}
                       aria-label={`Ver fichas de ${account.nombre}`} disabled={locked} onClick={() => chooseCollector(account.id)}>
                       <span className="block break-words font-semibold text-accent underline-offset-2 hover:underline">{account.nombre}</span>
