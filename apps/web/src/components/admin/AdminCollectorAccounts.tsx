@@ -176,7 +176,7 @@ export function AdminCollectorAccounts({
             : 'La persona podrá volver a iniciar sesión con su contraseña vigente.';
 
   return (
-    <section aria-labelledby="collector-accounts-heading" className="max-w-4xl space-y-4">
+    <section aria-labelledby="collector-accounts-heading" className="w-full space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 id="collector-accounts-heading" tabIndex={-1} ref={heading} className="font-display text-xl font-bold">Equipo de recolección</h2>

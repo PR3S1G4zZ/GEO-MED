@@ -677,8 +677,8 @@ export function AdminDetailDrawer({
                         className="rounded-xl border border-border-subtle bg-canvas p-3 text-xs"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-ink-primary">{entry.accion}</span>
-                          <span className="font-mono text-ink-muted">
+                          <span className="font-semibold text-ink-primary">{auditActionLabel(entry.accion)}</span>
+                          <span className="tabular-nums text-ink-muted">
                             {formatDateTime(entry.creado_en)}
                           </span>
                         </div>
@@ -816,9 +816,9 @@ function FichaACInspectionSection({ detail, token, onViewCollector }: {
         {(safety || hasSustainability) && <div className="grid gap-3 md:grid-cols-2">
           {safety && <div className="rounded-lg bg-canvas p-3">
             <h4 className="font-semibold text-ink-primary">Seguridad</h4>
-            <p className="mt-1.5 text-ink-secondary">
-              {safety}
-            </p>
+            <dl className="mt-1.5 space-y-1">
+              <DetailRow label="Medidas de seguridad" value={safety} />
+            </dl>
           </div>}
 
           {hasSustainability && <div className="rounded-lg bg-canvas p-3">
@@ -836,9 +836,7 @@ function FichaACInspectionSection({ detail, token, onViewCollector }: {
                 label="Detalle restricciones"
                 value={textOrFallback(ficha?.sostenibilidad_detalle?.restricciones_detalle)}
               />
-              {ficha?.sostenibilidad?.trim() && (
-                <DetailRow label="Texto legado" value={ficha.sostenibilidad.trim()} />
-              )}
+              {ficha?.sostenibilidad?.trim() && <LegacyText text={ficha.sostenibilidad.trim()} />}
             </dl>
           </div>}
         </div>}
@@ -848,8 +846,8 @@ function FichaACInspectionSection({ detail, token, onViewCollector }: {
       </section>
 
       {/* Anexo C - Priorización completa */}
-      <section aria-label="Priorización Anexo C" className="min-w-0 space-y-3 rounded-xl border border-border-subtle bg-surface px-4 py-3.5 text-xs shadow-panel">
-        <h3 className="text-base font-semibold text-ink-primary">Priorización técnica (Anexo C)</h3>
+      <section aria-label="Priorización técnica" className="min-w-0 space-y-3 rounded-xl border border-border-subtle bg-surface px-4 py-3.5 text-xs shadow-panel">
+        <h3 className="text-base font-semibold text-ink-primary">Priorización técnica</h3>
         {latestEval ? (
           <EvaluationCard title="Evaluación vigente" evaluation={latestEval} />
         ) : (
@@ -920,9 +918,7 @@ function OperacionInspectionBlock({
       ) : (
         <p className="text-ink-secondary">{textOrFallback(legacyText)}</p>
       )}
-      {op && legacyText?.trim() && (
-        <p className="text-ink-secondary">Texto legado: {legacyText.trim()}</p>
-      )}
+      {op && legacyText?.trim() && <LegacyText text={legacyText.trim()} />}
     </div>
   );
 }
@@ -948,9 +944,7 @@ function ServiciosInspectionBlock({
       ) : (
         <p className="text-ink-secondary">{textOrFallback(legacyText)}</p>
       )}
-      {serv && legacyText?.trim() && (
-        <p className="text-ink-secondary">Texto legado: {legacyText.trim()}</p>
-      )}
+      {serv && legacyText?.trim() && <LegacyText text={legacyText.trim()} />}
     </div>
   );
 }
@@ -987,9 +981,7 @@ function AccesibilidadInspectionBlock({
       ) : (
         <p className="text-ink-secondary">{textOrFallback(legacyText)}</p>
       )}
-      {acc && legacyText?.trim() && (
-        <p className="text-ink-secondary">Texto legado: {legacyText.trim()}</p>
-      )}
+      {acc && legacyText?.trim() && <LegacyText text={legacyText.trim()} />}
     </div>
   );
 }
@@ -1094,11 +1086,40 @@ function EvaluationCard({ title, evaluation }: { title: string; evaluation: Inve
 function DetailRow({ label, value, showMissing = false }: { label: string; value: string; showMissing?: boolean }) {
   if (!showMissing && value === NO_CAPTURADO) return null;
   return (
-    <div className="flex flex-wrap items-baseline justify-between gap-2">
+    <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-baseline gap-x-3">
       <dt className="text-ink-secondary">{label}</dt>
-      <dd className="text-right font-medium text-ink-primary break-words">{value}</dd>
+      <dd className="break-words font-medium text-ink-primary">{value}</dd>
     </div>
   );
+}
+
+// El texto original de la captura duplica los campos estructurados; queda plegado.
+function LegacyText({ text }: { text: string }) {
+  return (
+    <details className="text-xs text-ink-secondary">
+      <summary className="cursor-pointer select-none text-ink-muted hover:text-ink-primary">Ver texto original de la captura</summary>
+      <p className="mt-1 break-words">{text}</p>
+    </details>
+  );
+}
+
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  CREACION_SINCRONIZACION: 'Creado desde el trabajo de campo',
+  ACTUALIZACION_FICHA: 'Ficha actualizada',
+  ACTUALIZACION_ADMIN: 'Actualizado por administración',
+  DESACTIVACION_ADMIN: 'Desactivado por administración',
+  ACTIVACION_ADMIN: 'Reactivado por administración',
+  ADICION_FOTOGRAFIA: 'Fotografía añadida',
+  REEMPLAZO_FOTOGRAFIA: 'Fotografía reemplazada',
+  ELIMINACION_FOTOGRAFIA: 'Fotografía eliminada',
+  REORDEN_FOTOGRAFIAS: 'Fotografías reordenadas',
+};
+
+function auditActionLabel(accion: string): string {
+  const known = AUDIT_ACTION_LABELS[accion];
+  if (known) return known;
+  const text = accion.replace(/_/g, ' ').toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export function sortEvaluationsNewestFirst(
