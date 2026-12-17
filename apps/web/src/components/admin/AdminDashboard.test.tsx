@@ -93,6 +93,69 @@ describe('AdminDashboard (F6)', () => {
     expect(screen.getByRole('button', { name: /Exportar inventario autorizado/i })).toBeInTheDocument();
   });
 
+  it('integra Usuarios junto a Establecimientos sin perder los filtros del listado', async () => {
+    const user = userEvent.setup();
+    useAppStore.setState({ authSession: { token: 'admin-ficticio', user: {
+      id: 'a1', email: 'admin@example.invalid', nombre: 'Admin QA', rol: 'administrador',
+    }}});
+    vi.spyOn(apiClient, 'fetchAdminMetrics').mockResolvedValue({
+      total_activos: 0, total_inactivos: 0, recientes_7_dias: 0, pendientes_arcgis: 0, errores_sync: 0, por_territorio: [],
+    });
+    vi.spyOn(apiClient, 'fetchAdminEstablishments').mockResolvedValue({ total: 0, items: [] });
+    vi.spyOn(apiClient, 'fetchSyncJobs').mockResolvedValue({ items: [] });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ items: [], has_more: false }));
+
+    renderWithQuery(<AdminDashboard />);
+    expect(await screen.findByRole('searchbox')).toBeVisible();
+    await user.type(screen.getByRole('searchbox'), 'Jardín');
+    await user.selectOptions(screen.getByLabelText('Filtrar por estado'), 'inactivo');
+    await user.click(screen.getByRole('tab', { name: 'Usuarios' }));
+    expect(await screen.findByRole('heading', { name: 'Equipo de recolección' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Inventario territorial' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Volver al inventario' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /^Establecimientos/ }));
+    expect(screen.getByRole('searchbox')).toHaveValue('Jardín');
+    expect(screen.getByLabelText('Filtrar por estado')).toHaveValue('inactivo');
+  });
+
+  it('abre únicamente la cuenta exacta desde la autoría de una ficha', async () => {
+    const user = userEvent.setup();
+    const authorId = '10000000-0000-4000-8000-000000000041';
+    const account = { id: authorId, nombre: 'Recolector actual', email: 'campo@example.invalid', rol: 'recolector', activo: false };
+    const row = {
+      id: '10000000-0000-4000-8000-000000000043', codigo: '1001', nombre: 'Jardín de prueba',
+      responsable: 'Responsable', comuna_codigo: '90', comuna_nombre: 'Santa Elena', barrio_codigo: null, barrio_nombre: null,
+      latitud: 6.2, longitud: -75.5, precision_gps: 8, fecha_captura: '2026-12-12T10:00:00Z',
+      estado: 'activo' as const, fotografia_url: null, miniatura_url: null, firma_url: null,
+      sync_state: 'synced' as const, actualizado_en: '2026-12-12T10:00:00Z',
+      creado_por: authorId, creado_por_nombre: 'Autoría histórica',
+    };
+    useAppStore.setState({ authSession: { token: 'admin-ficticio', user: {
+      id: 'a1', email: 'admin@example.invalid', nombre: 'Admin QA', rol: 'administrador',
+    }}});
+    vi.spyOn(apiClient, 'fetchAdminMetrics').mockResolvedValue({
+      total_activos: 1, total_inactivos: 0, recientes_7_dias: 1, pendientes_arcgis: 0, errores_sync: 0, por_territorio: [],
+    });
+    vi.spyOn(apiClient, 'fetchAdminEstablishments').mockResolvedValue({ total: 1, items: [row] });
+    vi.spyOn(apiClient, 'fetchSyncJobs').mockResolvedValue({ items: [] });
+    vi.spyOn(apiClient, 'fetchAdminDetail').mockResolvedValue({ establishment: row, audit: [] });
+    const load = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, request) => {
+      expect(request?.method).toBeUndefined();
+      if (String(path).endsWith(`?id=${authorId}`)) return Response.json({ items: [account], has_more: false });
+      return Response.json({ items: [], has_more: false });
+    });
+
+    renderWithQuery(<AdminDashboard />);
+    await user.click(await screen.findByRole('button', { name: /Inspeccionar/ }));
+    await user.click(await screen.findByRole('button', { name: 'Ver cuenta de Autoría histórica' }));
+    expect(await screen.findByText('campo@example.invalid')).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Usuarios' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(load.mock.calls.every(([path]) => String(path).endsWith(`?id=${authorId}`))).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Ver todos los usuarios' }));
+    expect(await screen.findByText('No hay recolectores en esta página.')).toBeVisible();
+  });
+
   it('distingue la última evaluación de cero de una ficha sin evaluación', async () => {
     const basic = {
       codigo: 'DEP-100', responsable: 'Responsable', comuna_codigo: '10', comuna_nombre: 'La Candelaria',

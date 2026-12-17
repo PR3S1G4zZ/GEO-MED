@@ -30,6 +30,10 @@ export const collectorAccounts = {
   list(token: string, offset: number, signal: AbortSignal) {
     return request<{ items: CollectorAccount[]; has_more: boolean }>(`?offset=${offset}&limit=30`, token, { signal });
   },
+  async find(token: string, id: string, signal: AbortSignal) {
+    const { items } = await request<{ items: CollectorAccount[] }>(`?id=${encodeURIComponent(id)}`, token, { signal });
+    return items.find((account) => account.id === id && account.rol === 'recolector') ?? null;
+  },
   create(token: string, profile: CollectorProfile) {
     return request<CredentialResponse>('', token, { method: 'POST', body: JSON.stringify(profile) });
   },

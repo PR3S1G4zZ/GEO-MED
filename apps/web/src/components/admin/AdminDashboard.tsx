@@ -1,5 +1,5 @@
 import { AdminCollectorAccounts } from './AdminCollectorAccounts';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Tabs from '@radix-ui/react-tabs';
 import {
@@ -99,7 +99,21 @@ export function AdminDashboard() {
   const setLoginModalOpen = useAppStore((s) => s.setLoginModalOpen);
 
   const [search, setSearch] = useState('');
-  const [showAccounts, setShowAccounts] = useState(false);
+  const [adminSection, setAdminSection] = useState('records');
+  const [collectorId, setCollectorId] = useState<string | null>(null);
+  const [accountsLocked, setAccountsLocked] = useState(false);
+  const recordsScroll = useRef(0);
+  const accountsTabRef = useRef<HTMLButtonElement | null>(null);
+  const focusAccountsAfterInspection = useRef(false);
+
+  useLayoutEffect(() => {
+    const position = adminSection === 'records' ? recordsScroll.current : 0;
+    if (window.scrollY !== position) window.scrollTo(0, position);
+    if (adminSection === 'accounts' && focusAccountsAfterInspection.current) {
+      focusAccountsAfterInspection.current = false;
+      accountsTabRef.current?.focus({ preventScroll: true });
+    }
+  }, [adminSection]);
   const [comuna, setComuna] = useState('');
   const [barrio, setBarrio] = useState('');
   const [estadoFilter, setEstadoFilter] = useState('');
@@ -209,7 +223,18 @@ export function AdminDashboard() {
     ]);
   };
 
-  if (showAccounts) return <AdminCollectorAccounts token={token} onBack={() => setShowAccounts(false)} />;
+  function changeSection(next: string) {
+    if (adminSection === 'accounts' && next !== 'accounts' && accountsLocked) return;
+    if (adminSection === 'records') recordsScroll.current = window.scrollY;
+    setAdminSection(next);
+  }
+
+  function viewCollector(id: string) {
+    setCollectorId(id);
+    focusAccountsAfterInspection.current = true;
+    setInspectId(null);
+    changeSection('accounts');
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-ink-primary">
@@ -239,39 +264,38 @@ export function AdminDashboard() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="min-h-11 rounded-full border border-border-strong bg-surface px-4 text-sm font-semibold" onClick={() => setShowAccounts(true)}>
-              Usuarios
-            </button>
-            <button
-              type="button"
-              disabled={exporting}
-              aria-busy={exporting}
-              onClick={() => void handleExport('authorized-inventory')}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-accent hover:bg-accent-soft/40 disabled:opacity-60"
-            >
-              <Download className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-              <span>Exportar inventario autorizado</span>
-            </button>
-            <button
-              type="button"
-              disabled={exporting}
-              aria-busy={exporting}
-              onClick={() => void handleExport('geojson')}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40 disabled:opacity-60"
-            >
-              <Download className="h-3.5 w-3.5 text-brand-blue" aria-hidden="true" />
-              <span>Exportar GeoJSON</span>
-            </button>
-            <button
-              type="button"
-              disabled={exporting}
-              aria-busy={exporting}
-              onClick={() => void handleExport('esri')}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-cyan hover:bg-accent-soft/40 disabled:opacity-60"
-            >
-              <Download className="h-3.5 w-3.5 text-brand-cyan" aria-hidden="true" />
-              <span>Exportar Esri JSON</span>
-            </button>
+            {adminSection === 'records' && <>
+              <button
+                type="button"
+                disabled={exporting}
+                aria-busy={exporting}
+                onClick={() => void handleExport('authorized-inventory')}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-accent hover:bg-accent-soft/40 disabled:opacity-60"
+              >
+                <Download className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                <span>Exportar inventario autorizado</span>
+              </button>
+              <button
+                type="button"
+                disabled={exporting}
+                aria-busy={exporting}
+                onClick={() => void handleExport('geojson')}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40 disabled:opacity-60"
+              >
+                <Download className="h-3.5 w-3.5 text-brand-blue" aria-hidden="true" />
+                <span>Exportar GeoJSON</span>
+              </button>
+              <button
+                type="button"
+                disabled={exporting}
+                aria-busy={exporting}
+                onClick={() => void handleExport('esri')}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-cyan hover:bg-accent-soft/40 disabled:opacity-60"
+              >
+                <Download className="h-3.5 w-3.5 text-brand-cyan" aria-hidden="true" />
+                <span>Exportar Esri JSON</span>
+              </button>
+            </>}
             <button
               type="button"
               onClick={() => {
@@ -299,23 +323,36 @@ export function AdminDashboard() {
           </p>
         )}
 
-        <Tabs.Root defaultValue="records" className="space-y-4">
-          <Tabs.List className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl border border-border-subtle bg-surface p-1">
+        <Tabs.Root value={adminSection} onValueChange={changeSection} activationMode="manual" className="space-y-4">
+          <Tabs.List aria-label="Secciones administrativas" className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl border border-border-subtle bg-surface p-1">
             <Tabs.Trigger
               value="records"
+              disabled={accountsLocked}
               className="min-h-11 border-b-2 border-transparent px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:border-accent data-[state=active]:text-accent"
             >
               Establecimientos ({items.length})
             </Tabs.Trigger>
             <Tabs.Trigger
+              ref={accountsTabRef}
+              value="accounts"
+              className="min-h-11 border-b-2 border-transparent px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:border-accent data-[state=active]:text-accent"
+            >
+              Usuarios
+            </Tabs.Trigger>
+            <Tabs.Trigger
               value="arcgis"
+              disabled={accountsLocked}
               className="min-h-11 border-b-2 border-transparent px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:border-accent data-[state=active]:text-accent"
             >
               Integración ArcGIS ({jobsQuery.data?.items?.length ?? 0})
             </Tabs.Trigger>
           </Tabs.List>
 
-          <Tabs.Content value="records" className="space-y-4">
+          <Tabs.Content value="accounts">
+            <AdminCollectorAccounts key={token} token={token} selectedCollectorId={collectorId} onClearSelection={() => setCollectorId(null)} onNavigationLock={setAccountsLocked} />
+          </Tabs.Content>
+
+          <Tabs.Content value="records" forceMount hidden={adminSection !== 'records'} className="space-y-4 data-[state=inactive]:hidden">
             {/* Filters & View Switcher */}
             <div className="grid grid-cols-1 gap-3 rounded-lg border border-border-subtle bg-surface p-3 md:grid-cols-2 lg:grid-cols-12 lg:items-end">
               <div className="lg:col-span-4">
@@ -627,6 +664,7 @@ export function AdminDashboard() {
             )}
           </Tabs.Content>
         </Tabs.Root>
+        {adminSection !== 'accounts' && <>
         {/* Operational KPIs */}
         <section aria-label="Indicadores operativos" className="grid grid-cols-2 md:order-first divide-x divide-border-subtle border-y border-border-subtle lg:grid-cols-4">
           <MetricCard
@@ -672,6 +710,7 @@ export function AdminDashboard() {
             </div>
           </section>
         )}
+        </>}
 
       </main>
 
@@ -680,6 +719,7 @@ export function AdminDashboard() {
         token={token}
         onClose={() => setInspectId(null)}
         onUpdated={refreshAll}
+        onViewCollector={viewCollector}
       />
     </div>
   );

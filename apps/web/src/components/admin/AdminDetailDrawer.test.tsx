@@ -236,7 +236,7 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
     expect(screen.getByText('Observación histórica previa')).toBeInTheDocument();
   });
 
-  it('muestra la portada privada y abre las demás fotos bajo demanda', async () => {
+  it('muestra la portada y carga todas las fotografías privadas al abrir Evidencias', async () => {
     const detail = {
       id: 'ficha-1', codigo: 'DEP-001', nombre: 'Punto de prueba', estado: 'activo',
       fotografias: [{ id: 'foto-2', orden: 2 }, { id: 'foto-1', orden: 1 }],
@@ -253,14 +253,12 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
       const { unmount } = render(<AdminDetailDrawer establishmentId={detail.id} token="adm-jwt" onClose={vi.fn()} onUpdated={vi.fn(async () => {})} />);
       expect(await screen.findByRole('img', { name: 'Portada privada del establecimiento' })).toBeVisible();
       await userEvent.click(screen.getByRole('tab', { name: 'Evidencias' }));
-      const show = await screen.findByRole('button', { name: 'Ver otra foto' });
       expect(await screen.findByRole('img', { name: 'Foto 1' })).toHaveAttribute('src', 'blob:galeria-privada');
       expect(screen.getByText('Portada privada')).toBeVisible();
-      expect(fetchPhoto).toHaveBeenCalledTimes(1);
+      expect(fetchPhoto).toHaveBeenCalledTimes(2);
       expect(fetchPhoto).toHaveBeenCalledWith('ficha-1', 'foto-1', 'adm-jwt');
-      await userEvent.click(show);
+      expect(fetchPhoto).toHaveBeenCalledWith('ficha-1', 'foto-2', 'adm-jwt');
       expect(await screen.findByText('No se pudo abrir la foto 2.')).toBeVisible();
-      await userEvent.click(screen.getByRole('button', { name: 'Ocultar otras fotos' }));
       expect(screen.getByRole('img', { name: 'Foto 1' })).toBeVisible();
       unmount();
       expect(revokeUrl).toHaveBeenCalledWith('blob:galeria-privada');
@@ -371,10 +369,8 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
       establishment: inventoryDetail,
       audit: [],
     });
-    const updateSpy = vi.spyOn(apiClient, 'updateAdminEstablishment').mockResolvedValue({
-      ...inventoryDetail,
-      nombre: 'Cancha Renovada',
-    });
+    const legacyPatch = vi.spyOn(apiClient, 'updateAdminEstablishment');
+    const updateSpy = vi.spyOn(apiClient, 'updateInventory').mockResolvedValue({ establishment: { id: inventoryDetail.id, codigo: inventoryDetail.codigo } });
 
     render(
       <AdminDetailDrawer
@@ -392,11 +388,14 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
 
     await user.clear(nombreInput);
     await user.type(nombreInput, 'Cancha Renovada');
+    await user.type(screen.getByLabelText('Categoría'), 'Deporte');
+    await user.type(screen.getByLabelText('Dirección o referencia'), 'Entrada principal');
+    await user.type(screen.getByLabelText('Descripción del establecimiento'), 'Cancha oficial');
     await user.click(screen.getByRole('button', { name: /Guardar cambios/i }));
 
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     const [, patch] = updateSpy.mock.calls[0]!;
-    expect(patch.nombre).toBe('Cancha Renovada');
-    expect(patch).not.toHaveProperty('responsable');
+    expect(patch).toEqual({ nombre: 'Cancha Renovada', categoria: 'Deporte', direccion: 'Entrada principal', descripcion: 'Cancha oficial' });
+    expect(legacyPatch).not.toHaveBeenCalled();
   });
 });

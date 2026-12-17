@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SavedInventoryPhotos } from '../inventory/SavedInventoryPhotos';
 import { CommittedActorSurveyDisclosure } from '../inventory/CommittedActorSurveyDisclosure';
 import { apiClient, type CollectorInventoryRow } from '../../services/apiClient';
 import type { InventoryPrivateEstablishment } from '../../types/sync';
@@ -104,6 +105,7 @@ function CollectorRecordDetail({ row, token }: { row: CollectorInventoryRow; tok
           {!detail && !error && <p role="status" className="text-xs">Cargando ficha…</p>}
           {detail && (
             <div className="space-y-2">
+              <SavedInventoryPhotos recordId={row.id} token={token} photos={detail.fotografias} />
               <p className="text-xs text-ink-secondary">{[detail.comuna_nombre, detail.barrio_nombre, detail.ruta, detail.subruta].filter(Boolean).join(' · ')}</p>
               {detail.ficha?.descripcion && <p className="break-words text-xs">{detail.ficha.descripcion}</p>}
               <GoogleMapsLink latitude={detail.latitud} longitude={detail.longitud} />

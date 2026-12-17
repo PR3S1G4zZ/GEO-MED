@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -21,6 +22,24 @@ func registerCollectorAccounts(admin chi.Router, svc *application.CollectorAccou
 			})
 		})
 		r.Get("/", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Has("id") {
+				id, err := uuid.Parse(r.URL.Query().Get("id"))
+				if err != nil {
+					writeError(w, http.StatusBadRequest, "INVALID_UUID", "ID inválido")
+					return
+				}
+				account, err := svc.Find(r.Context(), id)
+				if err != nil && !errors.Is(err, domain.ErrNotFound) {
+					mapDomainError(w, err)
+					return
+				}
+				items := []domain.User{}
+				if account != nil {
+					items = append(items, *account)
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"items": items, "has_more": false})
+				return
+			}
 			limit, offset := 30, 0
 			var err error
 			if raw := r.URL.Query().Get("limit"); raw != "" {

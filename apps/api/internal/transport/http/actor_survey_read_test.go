@@ -124,6 +124,15 @@ func TestCommittedActorSurveyReadOnlyEvidence(t *testing.T) {
 			}
 		})
 	}
+	summary := get(path+"?summary=1", admin)
+	if summary.Code != http.StatusOK || strings.TrimSpace(summary.Body.String()) != `{"tiene_firma":true}` ||
+		!strings.Contains(summary.Header().Get("Cache-Control"), "no-store") {
+		t.Fatal("signature summary must contain only the confirmation bit and be private")
+	}
+	if otherSummary := get(path+"?summary=1", other); otherSummary.Code != http.StatusForbidden {
+		t.Fatal("another collector must not see signature status")
+	}
+
 	for _, ordinary := range []struct{ path, token string }{
 		{"/establishments/" + id.String() + "/public", ""}, {"/admin/establishments/" + id.String(), admin},
 		{"/inventory/" + id.String(), owner},

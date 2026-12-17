@@ -1,3 +1,4 @@
+import { collectorAccounts, type CollectorAccount } from '../../services/collectorAccounts';
 import { CommittedActorSurveyDisclosure } from '../inventory/CommittedActorSurveyDisclosure';
 import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -50,10 +51,21 @@ import type {
   InventoryPrioritizationHistory,
   InventoryPrivateFicha,
   InventoryPrivatePhoto,
+  InventoryUpdatePayload,
 } from '../../types/sync';
 import { computeCriterionSubtotal } from '../../utils/inventoryPrioritization';
 
 const NO_CAPTURADO = 'No capturado';
+const DATA_FIELDS = [
+  ['categoria', 'Categoría', 255],
+  ['direccion', 'Dirección o referencia', 512],
+  ['descripcion', 'Descripción del establecimiento', 4000],
+] as const;
+const dataFieldsFrom = (detail: AdminEstablishmentDetail) => ({
+  categoria: detail.ficha?.categoria ?? '',
+  direccion: detail.ficha?.direccion ?? '',
+  descripcion: detail.ficha?.descripcion ?? '',
+});
 
 interface AdminEstablishmentDetail extends AdminEstablishment {
   creado_por?: string | null;
@@ -69,6 +81,7 @@ interface AdminDetailDrawerProps {
   token: string;
   onClose: () => void;
   onUpdated: () => Promise<void>;
+  onViewCollector?: (id: string) => void;
 }
 
 const CRITERIA_ORDER: readonly InventoryPrioritizationCriterion[] = [
@@ -127,18 +140,22 @@ export function AdminDetailDrawer({
   token,
   onClose,
   onUpdated,
+  onViewCollector,
 }: AdminDetailDrawerProps) {
   const [loading, setLoading] = useState(false);
   const [loadedDetail, setDetail] = useState<{ token: string; record: AdminEstablishmentDetail } | null>(null);
   const detail = loadedDetail?.record.id === establishmentId && loadedDetail.token === token ? loadedDetail.record : null;
   const [activeTab, setActiveTab] = useState('datos');
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const movingToCollector = useRef(false);
   const subjectRef = useRef({ establishmentId, token });
   subjectRef.current = { establishmentId, token };
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const [editNombre, setEditNombre] = useState('');
+  const [editFields, setEditFields] = useState({ categoria: '', direccion: '', descripcion: '' });
+  const [saveNotice, setSaveNotice] = useState('');
   const [editResponsable, setEditResponsable] = useState('');
   const [editComuna, setEditComuna] = useState('');
   const [editBarrio, setEditBarrio] = useState<string | null>(null);
@@ -152,6 +169,7 @@ export function AdminDetailDrawer({
     setAudit([]);
     setDetail(null);
     setSaving(false);
+    setSaveNotice('');
     setConfirmState(null);
     if (!establishmentId) {
       setLoading(false);
@@ -169,6 +187,7 @@ export function AdminDetailDrawer({
         setDetail({ token, record: est });
         setAudit(res.audit ?? []);
         setEditNombre(est.nombre);
+        setEditFields(dataFieldsFrom(est));
         setEditResponsable(est.ficha?.responsable_nombre || est.responsable || '');
         setEditComuna(est.comuna_codigo);
         setEditBarrio(est.barrio_codigo);
@@ -207,23 +226,46 @@ export function AdminDetailDrawer({
 
     setSaving(true);
     setError(null);
+    setSaveNotice('');
     try {
-      const updated = await apiClient.updateAdminEstablishment(
-        detail.id,
-        {
+      const nextBarrio = isCorregimientoSinBarrios ? null : editBarrio;
+      const modern = isInventorySectorCode(detail.sector_codigo);
+      if (modern) {
+        const patch: InventoryUpdatePayload = {};
+        const initial = dataFieldsFrom(detail);
+        for (const [key] of DATA_FIELDS) {
+          if (editFields[key].trim() !== initial[key]) patch[key] = editFields[key].trim();
+        }
+        if (editNombre.trim() !== detail.nombre) patch.nombre = editNombre.trim();
+        if (trimmedResp !== (detail.ficha?.responsable_nombre || detail.responsable || '')) {
+          patch.responsable_nombre = trimmedResp;
+        }
+        if (editComuna !== detail.comuna_codigo) patch.comuna_codigo = editComuna;
+        if (nextBarrio !== detail.barrio_codigo || patch.comuna_codigo) patch.barrio_codigo = nextBarrio ?? '';
+        if (Object.keys(patch).length === 0) {
+          setSaveNotice('No hay cambios por guardar.');
+          return;
+        }
+        await apiClient.updateInventory(detail.id, patch, token);
+      } else {
+        await apiClient.updateAdminEstablishment(detail.id, {
           nombre: editNombre.trim(),
           ...(trimmedResp ? { responsable: trimmedResp } : {}),
           comuna_codigo: editComuna,
-          barrio_codigo: isCorregimientoSinBarrios ? null : editBarrio,
-        },
-        token
-      );
-      const updatedDetail: AdminEstablishmentDetail = updated;
-      if (subjectRef.current.establishmentId !== detail.id || subjectRef.current.token !== token) return;
-      setDetail({ token, record: updatedDetail });
-      setEditResponsable(updatedDetail.ficha?.responsable_nombre || updatedDetail.responsable || '');
+          barrio_codigo: nextBarrio,
+        }, token);
+      }
       const refreshed = await apiClient.fetchAdminDetail(detail.id, token);
-      if (subjectRef.current.establishmentId === detail.id && subjectRef.current.token === token) setAudit(refreshed.audit ?? []);
+      if (subjectRef.current.establishmentId !== detail.id || subjectRef.current.token !== token) return;
+      const updatedDetail: AdminEstablishmentDetail = refreshed.establishment;
+      setDetail({ token, record: updatedDetail });
+      setAudit(refreshed.audit ?? []);
+      setEditNombre(updatedDetail.nombre);
+      setEditFields(dataFieldsFrom(updatedDetail));
+      setEditResponsable(updatedDetail.ficha?.responsable_nombre || updatedDetail.responsable || '');
+      setEditComuna(updatedDetail.comuna_codigo);
+      setEditBarrio(updatedDetail.barrio_codigo);
+      setSaveNotice('Cambios guardados.');
       await onUpdated();
     } catch (err) {
       if (subjectRef.current.establishmentId === detail.id && subjectRef.current.token === token) setError(err instanceof Error ? err.message : 'Error guardando cambios');
@@ -272,6 +314,11 @@ export function AdminDetailDrawer({
             if (document.activeElement instanceof HTMLElement) returnFocusRef.current = document.activeElement;
           }}
           onCloseAutoFocus={(event) => {
+            if (movingToCollector.current) {
+              movingToCollector.current = false;
+              event.preventDefault();
+              return;
+            }
             const trigger = returnFocusRef.current;
             if (trigger?.isConnected) {
               event.preventDefault();
@@ -334,7 +381,10 @@ export function AdminDetailDrawer({
                 <Tabs.Trigger value="historial" className={tabClass}>Historial</Tabs.Trigger>
               </Tabs.List>
               <Tabs.Content value="datos" className={panelClass} style={bottomPadding}>
-                <FichaACInspectionSection detail={detail} />
+                <FichaACInspectionSection detail={detail} token={token} onViewCollector={onViewCollector && ((id) => {
+                  movingToCollector.current = true;
+                  onViewCollector(id);
+                })} />
                 <details className="rounded-xl border border-border-subtle">
                   <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-ink-primary">Editar información del registro</summary>
                   <form onSubmit={handleSaveChanges} className="space-y-3.5 border-t border-border-subtle p-4">
@@ -366,6 +416,26 @@ export function AdminDetailDrawer({
                       className="min-h-[40px] w-full rounded-lg border border-border-strong bg-surface px-3 text-base md:text-sm"
                     />
                   </div>
+
+                  {isInventorySectorCode(detail.sector_codigo) && (
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      {DATA_FIELDS.map(([key, label, maxLength]) => {
+                        const field = {
+                          id: `admin-edit-${key}`, value: editFields[key], maxLength,
+                          onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+                            const value = e.target.value;
+                            setEditFields((fields) => ({ ...fields, [key]: value }));
+                            setSaveNotice('');
+                          },
+                          className: 'min-h-11 w-full rounded-lg border border-border-strong bg-surface px-3 text-base md:text-sm',
+                        };
+                        return <div key={key} className={key === 'descripcion' ? 'md:col-span-2' : ''}>
+                          <label htmlFor={field.id} className="mb-1 block text-xs font-semibold text-ink-secondary">{label}</label>
+                          {key === 'descripcion' ? <textarea {...field} rows={3} /> : <input {...field} type="text" />}
+                        </div>;
+                      })}
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     <div className="min-w-0">
@@ -479,6 +549,7 @@ export function AdminDetailDrawer({
                       <span>{saving ? 'Guardando...' : 'Guardar cambios'}</span>
                     </button>
                   </div>
+                  {saveNotice && <p role="status" className="text-xs text-ink-secondary">{saveNotice}</p>}
                   </form>
                 </details>
 
@@ -511,14 +582,14 @@ export function AdminDetailDrawer({
               </Tabs.Content>
               <Tabs.Content value="evidencias" className={panelClass} style={bottomPadding}>
                 {detail.id === establishmentId && detail.sector_codigo && (
-                  <CommittedActorSurveyDisclosure recordId={detail.id} token={token} />
+                  <CommittedActorSurveyDisclosure recordId={detail.id} token={token} showSignatureFirst />
                 )}
 
                 {/* Photos & Restricted Signature */}
-                <div className={`grid gap-3 ${firmaSrc ? "md:grid-cols-2" : "max-w-xl"}`}>
+                <div className="space-y-3">
                   <div className="rounded-xl border border-border-subtle bg-canvas p-2.5">
                     <span className="mb-1.5 block text-xs font-semibold text-ink-secondary">
-                      Fotografía del establecimiento
+                      Fotos del establecimiento
                     </span>
                     {detail.fotografias?.length ? (
                       <AdminEvidenceGallery
@@ -638,7 +709,49 @@ function hasCapturedDetail(value: unknown): boolean {
   return false;
 }
 
-function FichaACInspectionSection({ detail }: { detail: AdminEstablishmentDetail }) {
+function CaptureAuthor({ detail, token, onViewCollector }: {
+  detail: AdminEstablishmentDetail;
+  token: string;
+  onViewCollector?: (id: string) => void;
+}) {
+  const id = detail.creado_por;
+  const canLink = Boolean(id && token && onViewCollector);
+  const [lookup, setLookup] = useState<{ token: string; account: CollectorAccount } | null>(null);
+  const account = lookup?.account.id === id && lookup?.token === token ? lookup.account : null;
+
+  useEffect(() => {
+    if (!canLink || !id) return;
+    const controller = new AbortController();
+    void collectorAccounts.find(token, id, controller.signal).then((result) => {
+      if (!controller.signal.aborted) setLookup(result ? { token, account: result } : null);
+    }).catch(() => {
+      if (!controller.signal.aborted) setLookup(null);
+    });
+    return () => controller.abort();
+  }, [canLink, id, token]);
+
+  const name = textOrFallback(detail.creado_por_nombre || account?.nombre);
+  if (!canLink || !account || !onViewCollector) {
+    return <DetailRow label="Autoría de captura" value={name} showMissing />;
+  }
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-2">
+      <dt className="text-ink-secondary">Autoría de captura</dt>
+      <dd className="text-right">
+        <button type="button" onClick={() => onViewCollector(account.id)} aria-label={`Ver cuenta de ${name}`}
+          className="min-h-11 max-w-full break-words rounded px-1 text-left font-semibold text-accent underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+          {name}
+        </button>
+      </dd>
+    </div>
+  );
+}
+
+function FichaACInspectionSection({ detail, token, onViewCollector }: {
+  detail: AdminEstablishmentDetail;
+  token: string;
+  onViewCollector?: (id: string) => void;
+}) {
   const ficha = detail.ficha ?? null;
   const sectorText = isInventorySectorCode(detail.sector_codigo)
     ? `${detail.sector_codigo} · ${INVENTORY_SECTOR_LABELS[detail.sector_codigo]}`
@@ -662,7 +775,7 @@ function FichaACInspectionSection({ detail }: { detail: AdminEstablishmentDetail
           <div className="rounded-lg bg-canvas p-3">
             <h4 className="font-semibold text-ink-primary">Autoría original y clasificación</h4>
             <dl className="mt-2 space-y-1">
-              <DetailRow label="Autoría de captura" value={textOrFallback(detail.creado_por_nombre)} showMissing />
+              <CaptureAuthor key={detail.creado_por ?? detail.id} detail={detail} token={token} onViewCollector={onViewCollector} />
               <DetailRow label="Sector" value={sectorText} />
               <DetailRow label="Ruta / Subruta" value={rutaText || NO_CAPTURADO} />
               <DetailRow label="Tipo" value={textOrFallback(ficha?.tipo ?? detail.tipo)} />

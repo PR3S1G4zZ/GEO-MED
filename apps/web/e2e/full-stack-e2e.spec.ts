@@ -358,8 +358,18 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await expect(page.getByText('Casa Cultural Ficticia Santa Elena E2E')).toBeVisible({ timeout: 15_000 });
     await page.waitForTimeout(1500);
 
-    // 3. Offline draft with Solo con cita survives reload -> resumes -> syncs ONCE without duplicates
+    // The collector can read the saved private gallery without exposing it to the public map.
     await page.getByRole('button', { name: 'Volver al inventario' }).click();
+    await page.getByRole('button', { name: 'Mis registros', exact: true }).click();
+    const myRecords = page.getByRole('dialog', { name: 'Mis registros' });
+    await myRecords.getByRole('button', { name: 'Ver ficha Casa Cultural Ficticia Santa Elena E2E' }).click();
+    const savedCover = myRecords.getByRole('img', { name: 'Foto de portada', exact: true });
+    await expect(savedCover).toBeVisible();
+    await expect.poll(() => savedCover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(myRecords.getByRole('button', { name: 'Editar', exact: true })).toHaveCount(0);
+    await myRecords.getByRole('button', { name: 'Cerrar cola de sincronización' }).click();
+
+    // 3. Offline draft with Solo con cita survives reload -> resumes -> syncs ONCE without duplicates
     await page.getByRole('button', { name: 'Volver al mapa' }).click();
     await context.setOffline(true);
     await expect(page.getByText(/Sin conexión/i).first()).toBeVisible();

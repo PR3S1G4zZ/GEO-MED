@@ -264,18 +264,25 @@ export const apiClient = {
     });
   },
 
+  async fetchActorSignatureStatus(id: string, token: string, signal?: AbortSignal): Promise<{ tiene_firma: boolean }> {
+    return requestJSON(`/inventory/${encodeURIComponent(id)}/actor-survey?summary=1`, {
+      token, signal, cache: 'no-store',
+    });
+  },
+
   async fetchCommittedActorSignature(id: string, token: string, signal?: AbortSignal): Promise<Blob> {
     return requestBlob(`/inventory/${encodeURIComponent(id)}/actor-survey/signature`, {
       token, signal, cache: 'no-store', headers: { Accept: 'image/png' },
     });
   },
 
-  async fetchPrivateInventoryPhoto(id: string, photoId: string, token: string): Promise<Blob> {
+  async fetchPrivateInventoryPhoto(id: string, photoId: string, token: string, signal?: AbortSignal): Promise<Blob> {
     return requestBlob(
       `/inventory/${encodeURIComponent(id)}/photos/${encodeURIComponent(photoId)}`,
       {
         method: 'GET',
         token,
+        signal,
         headers: { Accept: 'image/*' },
         cache: 'no-store',
       }

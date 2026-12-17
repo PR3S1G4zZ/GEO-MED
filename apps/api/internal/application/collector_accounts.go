@@ -30,6 +30,22 @@ func (s *CollectorAccounts) List(ctx context.Context, limit, offset int) ([]doma
 	return s.repo.ListCollectors(ctx, limit, offset)
 }
 
+// Find restricts the existing admin account listing to one collector. It never
+// returns administrator accounts or changes the authorization of this endpoint.
+func (s *CollectorAccounts) Find(ctx context.Context, id uuid.UUID) (*domain.User, error) {
+	user, err := s.repo.FindByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if user.Rol != domain.RoleRecolector {
+		return nil, domain.ErrNotFound
+	}
+	account := *user
+	account.PasswordHash = ""
+	account.SessionVersion = 0
+	return &account, nil
+}
+
 func (s *CollectorAccounts) Create(ctx context.Context, actor uuid.UUID, name, email string) (*domain.User, string, error) {
 	values, err := collectorValues(name, email, true)
 	if err != nil {

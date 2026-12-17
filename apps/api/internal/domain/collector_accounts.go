@@ -17,6 +17,7 @@ type CollectorAccountUpdate struct {
 // collectors and writes account mutations and audit records atomically.
 type CollectorAccountRepository interface {
 	ListCollectors(context.Context, int, int) ([]User, error)
+	FindByID(context.Context, uuid.UUID) (*User, error)
 	CreateCollector(context.Context, uuid.UUID, User) (*User, error)
 	UpdateCollector(context.Context, uuid.UUID, uuid.UUID, CollectorAccountUpdate) (*User, error)
 	ResetCollectorPassword(context.Context, uuid.UUID, uuid.UUID, string) (*User, error)

@@ -49,17 +49,17 @@ function PrivatePhoto({ establishmentId, token, photoId, index, portada = false,
   const unavailable = state.status === 'error' || (state.status === 'ready' && !available);
 
   return (
-    <li className="min-w-0">
-      {portada && <p className="mb-1 text-xs font-semibold text-ink-secondary">Portada privada</p>}
+    <li className="min-w-0 space-y-1">
+      <p className="text-xs font-semibold text-ink-secondary">{portada ? 'Portada privada' : `Foto ${index}`}</p>
       {available ? (
         <img
           src={state.src}
           alt={`Foto ${index}`}
-          className="aspect-[4/3] w-full rounded-lg bg-muted object-contain"
+          className={`aspect-[4/3] w-full rounded-lg bg-muted object-contain ${portada ? 'max-h-64 sm:max-h-72' : 'max-h-36'}`}
           onError={() => setInvalidSrc(state.src)}
         />
       ) : (
-        <p className="grid min-h-16 place-items-center rounded-lg bg-muted p-2 text-center text-xs text-ink-secondary">
+        <p className={`grid aspect-[4/3] w-full place-items-center rounded-lg bg-muted p-2 text-center text-xs text-ink-secondary ${portada ? 'max-h-64 sm:max-h-72' : 'max-h-36'}`}>
           {unavailable ? `No se pudo abrir la foto ${index}.` : `Cargando foto ${index}…`}
         </p>
       )}
@@ -76,7 +76,6 @@ export function AdminEvidenceGallery({ establishmentId, token, photos, coverStat
   coverState?: PhotoState;
   onPhotosUpdated?: () => Promise<void>;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -110,25 +109,21 @@ export function AdminEvidenceGallery({ establishmentId, token, photos, coverStat
 
   return (
     <>
-      <ul className="mb-2">
-        <PrivatePhoto key={cover.id} establishmentId={establishmentId} token={token} photoId={cover.id} index={1} portada preloaded={coverState} />
-      </ul>
-      <div className="flex flex-wrap gap-2">
-        {additional.length > 0 && (
-          <button type="button" aria-expanded={expanded} aria-controls={id}
-            onClick={() => setExpanded(!expanded)} className={buttonClass}>
-            {expanded ? 'Ocultar otras fotos' : additional.length === 1 ? 'Ver otra foto' : `Ver otras ${additional.length} fotos`}
-          </button>
-        )}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <span className="text-xs text-ink-secondary">{ordered.length} {ordered.length === 1 ? 'foto privada' : 'fotos privadas'}</span>
         {onPhotosUpdated && (
-          <button type="button" aria-expanded={editing} onClick={() => setEditing(!editing)} className={buttonClass} disabled={busy}>
+          <button type="button" aria-expanded={editing} aria-controls={editing ? id : undefined}
+            onClick={() => setEditing(!editing)} className={buttonClass} disabled={busy}>
             {editing ? 'Cerrar edición de fotos' : 'Editar fotos'}
           </button>
         )}
       </div>
-      <div id={id} hidden={!expanded}>
-        {expanded && (
-          <ul aria-label="Otras fotos privadas de la ficha" className="mt-2 grid grid-cols-2 gap-2">
+      <div className={`mt-2 grid min-w-0 items-start gap-3 ${additional.length ? 'md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)]' : 'max-w-lg'}`}>
+        <ul aria-label="Portada de la ficha">
+          <PrivatePhoto key={cover.id} establishmentId={establishmentId} token={token} photoId={cover.id} index={1} portada preloaded={coverState} />
+        </ul>
+        {additional.length > 0 && (
+          <ul aria-label="Otras fotos privadas de la ficha" className="grid min-w-0 grid-cols-2 gap-2">
             {additional.map((photo, i) => (
               <PrivatePhoto key={photo.id} establishmentId={establishmentId} token={token} photoId={photo.id} index={i + 2} />
             ))}
@@ -136,7 +131,7 @@ export function AdminEvidenceGallery({ establishmentId, token, photos, coverStat
         )}
       </div>
       {editing && onPhotosUpdated && (
-        <ul aria-label="Editar fotos privadas" className="mt-2 space-y-2">
+        <ul id={id} aria-label="Editar fotos privadas" className="mt-3 space-y-2">
           {ordered.map((photo, index) => (
             <li key={photo.id} className="rounded-lg border border-border-subtle p-2">
               <p className="text-xs font-semibold">Foto {index + 1}{index === 0 ? ' · Portada' : ''}</p>

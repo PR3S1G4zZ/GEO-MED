@@ -43,6 +43,18 @@ func TestAdminCollectorAccounts(t *testing.T) {
 	if strings.Contains(list, "admin.demo@") || strings.Contains(list, response.Password) || strings.Contains(list, "password") || !strings.Contains(list, response.User.ID) {
 		t.Fatal("account list leaks privileged account/secret or omits collector")
 	}
+	exact := hit("GET", a+"?id="+response.User.ID, admin, "", 200)
+	if !strings.Contains(exact.Body.String(), response.User.ID) ||
+		strings.Contains(exact.Body.String(), "recolector.demo@") || strings.Contains(exact.Body.String(), "password") {
+		t.Fatal("exact lookup returned the wrong account set")
+	}
+	hit("GET", a+"?id="+response.User.ID, collector, "", 403)
+	hit("GET", a+"?id=invalid", admin, "", 400)
+	for _, privateID := range []string{"00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000009999"} {
+		if hidden := hit("GET", a+"?id="+privateID, admin, "", 200).Body.String(); !strings.Contains(hidden, `"items":[]`) {
+			t.Fatal("exact lookup leaks non-collector account")
+		}
+	}
 	oldToken := loginAs(t, h, response.User.Email, response.Password)
 	path := a + "/" + response.User.ID
 	hit("PATCH", a+"/00000000-0000-4000-8000-000000000002", admin, `{"nombre":"No permitido","email":"root@example.invalid","activo":true}`, 404)

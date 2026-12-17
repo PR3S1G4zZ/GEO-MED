@@ -56,6 +56,10 @@ func handleReadActorSurvey(repo domain.GeospatialRepository, signature bool) htt
 			mapDomainError(w, err)
 			return
 		}
+		if r.URL.Query().Get("summary") == "1" {
+			writeJSON(w, http.StatusOK, map[string]bool{"tiene_firma": survey.TieneFirma})
+			return
+		}
 		survey.FirmaDataURL = ""
 		writeJSON(w, http.StatusOK, survey)
 	}

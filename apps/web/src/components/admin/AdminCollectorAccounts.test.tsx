@@ -9,9 +9,9 @@ afterEach(() => {
 });
 
 describe('Administración de recolectores', () => {
-  it('crea cuenta, muestra la clave una sola vez y permite volver al inventario', async () => {
+  it('crea cuenta y bloquea la navegación hasta ocultar la clave', async () => {
     const user = userEvent.setup();
-    const onBack = vi.fn();
+    const onNavigationLock = vi.fn();
     const fetcher = vi.fn(async (_path: string, options?: RequestInit) => {
       if (options?.method === 'POST') {
         expect(JSON.parse(String(options.body))).toEqual({ nombre: 'Persona Ejemplo', email: 'nuevo@example.invalid' });
@@ -20,16 +20,16 @@ describe('Administración de recolectores', () => {
       return Response.json({ items: [], has_more: false });
     });
     vi.stubGlobal('fetch', fetcher);
-    render(<AdminCollectorAccounts token="admin-test" onBack={onBack} />);
+    render(<AdminCollectorAccounts token="admin-test" onNavigationLock={onNavigationLock} />);
     await user.click(screen.getByRole('button', { name: 'Agregar recolector' }));
     await user.type(screen.getByLabelText('Nombre'), 'Persona Ejemplo');
     await user.type(screen.getByLabelText('Correo electrónico'), 'nuevo@example.invalid');
     await user.click(screen.getByRole('button', { name: 'Crear recolector' }));
     expect(await screen.findByText('clave-presentada-una-vez-ficticia')).toBeVisible();
+    expect(onNavigationLock).toHaveBeenLastCalledWith(true);
     await user.click(screen.getByRole('button', { name: 'Ocultar contraseña' }));
     expect(screen.queryByText('clave-presentada-una-vez-ficticia')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Volver al inventario' }));
-    expect(onBack).toHaveBeenCalledOnce();
+    expect(onNavigationLock).toHaveBeenLastCalledWith(false);
   });
 
   it('pide confirmación al restablecer o desactivar y no vuelve a mostrar una contraseña cerrada', async () => {
@@ -45,7 +45,7 @@ describe('Administración de recolectores', () => {
       return Response.json({ items: [account], has_more: false });
     });
     vi.stubGlobal('fetch', fetcher);
-    render(<AdminCollectorAccounts token="admin-test" onBack={vi.fn()} />);
+    render(<AdminCollectorAccounts token="admin-test" />);
     expect(await screen.findByText(account.nombre)).toBeVisible();
 
     await user.click(screen.getByRole('button', { name: 'Restablecer acceso' }));

@@ -7,14 +7,14 @@ const dimensions = [
   'Accesibilidad e inclusión', 'Seguridad', 'Sostenibilidad', 'Servicios',
 ];
 
-interface Props { recordId: string; token: string }
+interface Props { recordId: string; token: string; showSignatureFirst?: boolean }
 
 export function CommittedActorSurveyDisclosure(props: Props) {
   // Switching the record or authorization destroys any opened private evidence.
   return <ActorSurveyDisclosureContent key={JSON.stringify([props.recordId, props.token])} {...props} />;
 }
 
-function ActorSurveyDisclosureContent({ recordId, token }: Props) {
+function ActorSurveyDisclosureContent({ recordId, token, showSignatureFirst }: Props) {
   const titleId = useId();
   const [open, setOpen] = useState(false);
   return (
@@ -25,15 +25,15 @@ function ActorSurveyDisclosureContent({ recordId, token }: Props) {
           {open ? 'Ocultar encuesta' : 'Ver encuesta guardada'}
         </button>
       </div>
-      {open && <SavedSurvey recordId={recordId} token={token} />}
+      {showSignatureFirst && <SignatureStatus recordId={recordId} token={token} />}
+      {open && <SavedSurvey recordId={recordId} token={token} showSignatureFirst={showSignatureFirst} />}
     </section>
   );
 }
 
-function SavedSurvey({ recordId, token }: Props) {
+function SavedSurvey({ recordId, token, showSignatureFirst }: Props) {
   const [survey, setSurvey] = useState<CommittedActorSurvey | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [signatureOpen, setSignatureOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -77,16 +77,45 @@ function SavedSurvey({ recordId, token }: Props) {
         {labelValue('Autorización de datos', survey.autoriza_datos ? 'Sí' : 'No')}
         {labelValue('Autorización de imagen', survey.autoriza_imagen ? 'Sí' : 'No')}
       </dl>
-      {survey.tiene_firma ? (
-        <div className="space-y-1.5 border-t border-border-subtle pt-2">
-          <p className="font-semibold text-ink-primary">Firma registrada</p>
-          <p className="text-ink-secondary">Es privada y solo se puede ver desde el detalle con una sesión autorizada.</p>
-          <button type="button" aria-expanded={signatureOpen} onClick={() => setSignatureOpen(!signatureOpen)} className="min-h-11 rounded-lg border border-border-strong bg-surface px-3 font-semibold">
-            {signatureOpen ? 'Ocultar firma de la encuesta' : 'Ver firma de la encuesta'}
-          </button>
-          {signatureOpen && <StoredSignature recordId={recordId} token={token} />}
-        </div>
-      ) : <p className="text-ink-secondary">Sin firma registrada.</p>}
+      {!showSignatureFirst && (survey.tiene_firma
+        ? <SignatureControl recordId={recordId} token={token} />
+        : <p className="text-ink-secondary">Sin firma registrada.</p>)}
+    </div>
+  );
+}
+
+function SignatureStatus({ recordId, token }: Props) {
+  const [state, setState] = useState<'loading' | 'signed' | 'unsigned' | 'absent' | 'error'>('loading');
+  useEffect(() => {
+    const controller = new AbortController();
+    apiClient.fetchActorSignatureStatus(recordId, token, controller.signal).then(({ tiene_firma }) => {
+      if (!controller.signal.aborted) setState(tiene_firma ? 'signed' : 'unsigned');
+    }).catch((err: unknown) => {
+      if (!controller.signal.aborted) setState(err instanceof ApiError && err.status === 404 ? 'absent' : 'error');
+    });
+    return () => controller.abort();
+  }, [recordId, token]);
+
+  if (state === 'signed') return <SignatureControl recordId={recordId} token={token} />;
+  const message = state === 'loading' ? 'Consultando si la ficha tiene firma…'
+    : state === 'absent' ? 'Aún no hay encuesta guardada.'
+    : state === 'unsigned' ? 'Encuesta guardada sin firma registrada.'
+    : 'No se pudo comprobar la firma.';
+  return <p className="mb-2 text-xs text-ink-secondary" role="status">{message}</p>;
+}
+
+function SignatureControl({ recordId, token }: Props) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-border-subtle p-3 text-xs">
+      <div>
+        <p className="font-semibold text-ink-primary">Firma registrada</p>
+        <p className="text-ink-secondary">Privada. El trazo solo se muestra al abrirlo.</p>
+      </div>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-11 rounded-lg border border-border-strong bg-surface px-3 font-semibold">
+        {open ? 'Ocultar firma de la encuesta' : 'Ver firma de la encuesta'}
+      </button>
+      {open && <div className="basis-full"><StoredSignature recordId={recordId} token={token} /></div>}
     </div>
   );
 }
