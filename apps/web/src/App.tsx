@@ -534,11 +534,13 @@ export function App() {
   );
 
   const deduplicatedInventoryMapRecords = useMemo(
-    () =>
-      inventoryMapRecords.filter(
-        (record) => !establishmentIdsOnMap.has(record.id.toLowerCase())
-      ),
-    [inventoryMapRecords, establishmentIdsOnMap]
+    () => inventoryMapRecords
+      .filter((record) => !establishmentIdsOnMap.has(record.id.toLowerCase()))
+      // An offline draft can preview its local cover; a synced point must not show a stale local photo.
+      .map((record) => record.foto_portada_blob && localRecordById.get(record.id.toLowerCase())?.sync_state === 'synced'
+        ? { ...record, foto_portada_blob: null }
+        : record),
+    [inventoryMapRecords, establishmentIdsOnMap, localRecordById]
   );
 
   if (viewMode === 'admin') {

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 
+const APPROVED_COVER = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jAioAAAAASUVORK5CYII=';
 const OWNER_ID = '14810335-7906-4b31-8479-4035971cd924';
 const INVENTORY_ID = 'a4cb2990-b337-47d2-9f45-4539d6bcc012';
 const OTHER_INVENTORY_ID = '706e9769-3d0e-42f4-824b-418f9e39de57';
@@ -227,19 +228,18 @@ async function seedSyntheticPendingLegacyRecord(page: Page) {
 
 test.describe('Navegación del inventario territorial', () => {
   test('muestra la portada autorizada en el marcador y no solicita una URL privada', async ({ page }) => {
-    const approvedCover = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jAioAAAAASUVORK5CYII=';
     const privateCover = '/api/v1/files/private/portada-sintetica';
     const requests: string[] = [];
     page.on('request', (request) => requests.push(new URL(request.url()).pathname));
     await stubNetwork(page, [
-      { ...publicInventoryFixture(INVENTORY_ID, 'Portada autorizada', 'Subruta alfa'), foto_portada_url: approvedCover },
+      { ...publicInventoryFixture(INVENTORY_ID, 'Portada autorizada', 'Subruta alfa'), foto_portada_url: APPROVED_COVER },
       { ...publicInventoryFixture(PUBLIC_INVENTORY_B_ID, 'Portada privada', 'Subruta beta'), miniatura_url: privateCover },
     ]);
     await page.goto('/', { waitUntil: 'domcontentloaded' });
 
     const visibleMarker = page.locator(`[data-inventory-marker-id="${INVENTORY_ID}"]`);
     const restrictedMarker = page.locator(`[data-inventory-marker-id="${PUBLIC_INVENTORY_B_ID}"]`);
-    await expect(visibleMarker.locator('img')).toHaveAttribute('src', approvedCover);
+    await expect(visibleMarker.locator('img')).toHaveAttribute('src', APPROVED_COVER);
     await expect.poll(() => visibleMarker.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
     await expect(restrictedMarker.locator('svg')).toHaveCount(1);
     await expect(restrictedMarker.locator('img')).toHaveCount(0);
@@ -281,7 +281,7 @@ test.describe('Navegación del inventario territorial', () => {
   });
 
   test('deduplica UUID público y local y conserva los campos privados solo para la persona propietaria', async ({ page }) => {
-    const remote = publicInventoryFixture(INVENTORY_ID.toUpperCase(), 'Cancha pública sincronizada', 'Subruta pública canónica');
+    const remote = { ...publicInventoryFixture(INVENTORY_ID.toUpperCase(), 'Cancha pública sincronizada', 'Subruta pública canónica'), foto_portada_url: APPROVED_COVER };
     const apiWrites = await stubNetwork(page, [remote]);
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await seedSyntheticInventory(page, OWNER_ID);
@@ -289,6 +289,7 @@ test.describe('Navegación del inventario territorial', () => {
 
     await expect(page.getByRole('button', { name: /Inventario \(1\)/ })).toBeVisible();
     await expect(page.locator(`[data-inventory-marker-id="${INVENTORY_ID}"]`)).toHaveCount(1);
+    await expect(page.locator(`[data-inventory-marker-id="${INVENTORY_ID}"] img`)).toHaveAttribute('src', APPROVED_COVER);
     await page.getByRole('button', { name: /Inventario \(1\)/ }).click();
     const explorer = page.getByRole('region', { name: 'Explorador de inventario territorial' });
     await expect(explorer.getByText('Cancha pública sincronizada')).toBeVisible();
