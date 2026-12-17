@@ -194,7 +194,7 @@ function createClusterNode(count: number): HTMLElement {
 const INVENTORY_MARKER_ICON_SIZE: [number, number] = [180, 64];
 const INVENTORY_MARKER_ICON_ANCHOR: [number, number] = [90, 64];
 
-function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: boolean): HTMLElement {
+function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: boolean, localCoverUrl?: string): HTMLElement {
   const root = document.createElement('div');
   root.setAttribute('data-inventory-marker-id', record.id);
   root.style.cssText = `
@@ -207,9 +207,40 @@ function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: bool
   pin.style.cssText = `
     display: flex; width: 34px; height: 34px; align-items: center; justify-content: center;
     border: 3px solid #FFFFFF; border-radius: 9999px; background: ${isSelected ? '#004884' : '#6B3FA0'};
-    box-shadow: 0 3px 10px rgba(30, 20, 50, 0.30); color: #FFFFFF; font-size: 12px; font-weight: 700;
+    box-shadow: 0 3px 10px rgba(30, 20, 50, 0.30); color: #FFFFFF; overflow: hidden;
   `;
-  pin.textContent = 'F';
+  const showFallback = () => {
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('width', '16');
+    icon.setAttribute('height', '16');
+    icon.setAttribute('fill', 'none');
+    icon.setAttribute('stroke', 'currentColor');
+    icon.setAttribute('stroke-width', '2');
+    icon.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z');
+    const center = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    center.setAttribute('cx', '12');
+    center.setAttribute('cy', '10');
+    center.setAttribute('r', '2.5');
+    icon.append(path, center);
+    pin.replaceChildren(icon);
+  };
+  // A private gallery URL must never be written into a marker intended for the map.
+  // A local blob is provided separately by the already-authorized inventory viewer.
+  const coverUrl = localCoverUrl ?? record.foto_portada_url;
+  if (isSafeImageUrl(coverUrl) && !/\/files\/private\//i.test(coverUrl)) {
+    const image = document.createElement('img');
+    image.alt = '';
+    image.decoding = 'async';
+    image.style.cssText = 'width:100%;height:100%;object-fit:cover;';
+    image.onerror = showFallback;
+    image.src = coverUrl;
+    pin.appendChild(image);
+  } else {
+    showFallback();
+  }
   const label = document.createElement('span');
   label.style.cssText = `
     box-sizing: border-box; max-width: min(172px, 38vw); padding: 4px 8px; border-radius: 9999px;
@@ -225,9 +256,9 @@ function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: bool
   return root;
 }
 
-export function createInventoryMarkerIcon(record: InventoryViewerItem, isSelected: boolean) {
+export function createInventoryMarkerIcon(record: InventoryViewerItem, isSelected: boolean, localCoverUrl?: string) {
   return L.divIcon({
-    html: createInventoryMarkerNode(record, isSelected),
+    html: createInventoryMarkerNode(record, isSelected, localCoverUrl),
     className: 'geo-inventory-divicon',
     iconSize: INVENTORY_MARKER_ICON_SIZE,
     iconAnchor: INVENTORY_MARKER_ICON_ANCHOR,
@@ -238,9 +269,10 @@ export function createInventoryMarker(
   record: InventoryViewerItem,
   coordinates: [number, number],
   isSelected: boolean,
+  localCoverUrl?: string,
 ) {
   return L.marker(coordinates, {
-    icon: createInventoryMarkerIcon(record, isSelected),
+    icon: createInventoryMarkerIcon(record, isSelected, localCoverUrl),
     keyboard: true,
     title: `Ficha de inventario · ${record.nombre}`,
     alt: `Ficha de inventario: ${record.nombre}`,
@@ -521,11 +553,19 @@ export function CartographicMap({
     if (!layer) return;
     layer.clearLayers();
 
+    const localCoverUrls: string[] = [];
     for (const record of inventoryRecords) {
       const coordinates = getInventoryMapCoordinates(record);
       if (!coordinates) continue;
       const isSelected = record.id === selectedId;
-      const marker = createInventoryMarker(record, coordinates, isSelected);
+      const localCover = record.foto_portada_blob;
+      const coverUrl = localCover && localCover.size > 0 &&
+        ['image/jpeg', 'image/png', 'image/webp'].includes(localCover.type) &&
+        typeof URL.createObjectURL === 'function'
+        ? URL.createObjectURL(localCover)
+        : undefined;
+      if (coverUrl) localCoverUrls.push(coverUrl);
+      const marker = createInventoryMarker(record, coordinates, isSelected, coverUrl);
       marker.on('click', () => {
         selectEstablishment(record.id, {
           lat: coordinates[0],
@@ -538,6 +578,10 @@ export function CartographicMap({
       marker.on('mouseout', () => setHoveredId(null));
       marker.addTo(layer);
     }
+    return () => {
+      layer.clearLayers();
+      localCoverUrls.forEach((url) => URL.revokeObjectURL(url));
+    };
   }, [inventoryRecords, selectedId, selectEstablishment, setHoveredId, onSelectInventory]);
 
   const handleLocateMe = () => {
