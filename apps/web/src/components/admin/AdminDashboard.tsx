@@ -57,18 +57,21 @@ function resolveRowAuthor(row: AdminEstablishmentRow): string {
   return row.creado_por_nombre?.trim() || NO_CAPTURADO;
 }
 
+const CLASSIFICATION_TONE: Record<string, string> = {
+  incluida: 'bg-status-synced-bg text-status-synced',
+  complementaria: 'bg-status-pending-bg text-status-pending',
+};
+
 function PrioritizationSummary({ row }: { row: AdminEstablishmentRow }) {
   const evaluation = sortEvaluationsNewestFirst(row.priorizaciones ?? [])[0];
   const hasScore = evaluation && Number.isFinite(evaluation.puntaje_total);
+  const tone = hasScore ? CLASSIFICATION_TONE[evaluation.clasificacion] ?? 'bg-muted text-ink-secondary' : 'bg-muted text-ink-secondary';
   return (
-    <div className="mt-1 text-xs text-ink-secondary">
-      <span className="mr-1.5">Anexo C:</span>
-      {hasScore ? (
-        <span className="font-semibold tabular-nums text-accent">
-          {evaluation.puntaje_total.toLocaleString('es-CO', { maximumFractionDigits: 4 })} / 100 · {classificationLabel(evaluation.clasificacion)}
-        </span>
-      ) : <span>Sin evaluación</span>}
-    </div>
+    <span className={`mt-1.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${tone}`}>
+      {hasScore
+        ? `${evaluation.puntaje_total.toLocaleString('es-CO', { maximumFractionDigits: 4 })} / 100 · ${classificationLabel(evaluation.clasificacion)}`
+        : 'Sin evaluación'}
+    </span>
   );
 }
 
