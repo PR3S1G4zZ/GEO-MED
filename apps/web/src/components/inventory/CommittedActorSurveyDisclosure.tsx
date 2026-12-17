@@ -110,7 +110,7 @@ function SignatureControl({ recordId, token }: Props) {
     <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-border-subtle p-3 text-xs">
       <div>
         <p className="font-semibold text-ink-primary">Firma registrada</p>
-        <p className="text-ink-secondary">Privada. El trazo solo se muestra al abrirlo.</p>
+        <p className="text-ink-secondary">Es privada y solo se puede ver al abrirla.</p>
       </div>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-11 rounded-lg border border-border-strong bg-surface px-3 font-semibold">
         {open ? 'Ocultar firma de la encuesta' : 'Ver firma de la encuesta'}
