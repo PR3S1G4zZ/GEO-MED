@@ -315,8 +315,10 @@ func (s *SyncService) UploadInventoryPhoto(
 	if actorID == nil {
 		return nil, domain.ErrUnauthorized
 	}
-	isAdmin := actorRole == domain.RoleAdministrador
-	if err := s.repo.CanManageEstablishment(ctx, establecimientoID, actorID, isAdmin); err != nil {
+	if actorRole != domain.RoleAdministrador {
+		return nil, domain.ErrForbidden
+	}
+	if err := s.repo.CanManageEstablishment(ctx, establecimientoID, actorID, true); err != nil {
 		return nil, err
 	}
 	if photoID == uuid.Nil || expectedSHA256 == "" {
@@ -337,7 +339,7 @@ func (s *SyncService) UploadInventoryPhoto(
 		ID: photoID, EstablecimientoID: establecimientoID, MimeType: mime,
 		Size: int64(len(data)), SHA256: actualSHA, EsPrivado: true,
 		StorageKey: key, CreadoPor: actorID, FechaCreacion: time.Now().UTC(),
-	}, replacePhotoID, *actorID, isAdmin)
+	}, replacePhotoID, *actorID, true)
 	if err != nil {
 		// Keep the new object for recovery; the existing database photo remains
 		// active because photo replacement and soft deletion share one DB transaction.

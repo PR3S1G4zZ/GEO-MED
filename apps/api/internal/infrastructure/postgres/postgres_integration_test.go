@@ -408,6 +408,15 @@ func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T)
 	if err := pool.QueryRow(ctx, `SELECT datos->>'numero_documento', promedio::double precision, firma_png, datos ? 'firma_data_url' FROM encuestas_actor_privadas WHERE establecimiento_id=$1`, establishmentID).Scan(&doc, &mean, &signatureStored, &includesInlineSignature); err != nil || doc != privateDocument || mean != 3.5 || !bytes.Equal(signatureStored, signature.Bytes()) || includesInlineSignature {
 		t.Fatalf("encuesta privada no persistida correctamente: %v", err)
 	}
+	metadata, err := repo.ReadCommittedActorSurvey(ctx, establishmentID)
+	if err != nil || metadata.NumeroDocumento != privateDocument || metadata.Promedio != 3.5 || !metadata.TieneFirma || metadata.FirmaDataURL != "" {
+		t.Fatalf("private metadata view invalid: %v", err)
+	}
+	storedPNG, err := repo.ReadCommittedActorSignature(ctx, establishmentID)
+	if err != nil || !bytes.Equal(storedPNG, signature.Bytes()) {
+		t.Fatalf("private signature view invalid: %v", err)
+	}
+
 	detail, _, err := repo.GetAdminByID(ctx, establishmentID)
 	if err != nil {
 		t.Fatal(err)

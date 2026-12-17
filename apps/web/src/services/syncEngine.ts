@@ -245,8 +245,8 @@ export async function saveLocalInventoryCharacterization(
   if (existing && !isExistingInventory) {
     throw new Error('No se puede convertir un registro histórico en ficha de inventario.');
   }
-  if (existing?.sync_state === 'synced') {
-    throw new Error('La ficha ya está numerada; usa el flujo de edición de inventario.');
+  if (existing && existing.sync_state !== 'draft') {
+    throw new Error('La ficha ya se guardó. Solo una persona administradora puede editarla una vez sincronizada.');
   }
   if (existing?.capturado_por_id && existing.capturado_por_id !== submission.capturado_por_id) {
     throw new Error('El borrador pertenece a otra persona y no se puede reasignar.');
@@ -314,6 +314,12 @@ export async function saveLocalInventoryCharacterization(
   ];
 
   await db.transaction('rw', db.establishments, db.fileBlobs, db.syncQueue, async () => {
+    // Re-check in the write transaction so another open tab cannot turn a just-submitted
+    // record back into an editable draft while we prepare its photographs.
+    const current = await db.establishments.get(record.id);
+    if (current && current.sync_state !== 'draft') {
+      throw new Error('La ficha ya se guardó. Solo una persona administradora puede editarla una vez sincronizada.');
+    }
     await db.establishments.put(record);
     await deleteGalleryPhotoRecords(db, submission.id);
     await db.fileBlobs.bulkPut(files);
@@ -341,8 +347,8 @@ export async function saveLocalInventoryDraft(
   if (!UUID_PATTERN.test(id)) throw new Error('El UUID del borrador no es válido.');
   validateInventoryOwner(draft.capturado_por_id, draft.capturado_por_nombre);
   const existing = await db.establishments.get(id);
-  if (existing?.sync_state === 'synced') {
-    throw new Error('La ficha ya está numerada; usa el flujo de edición de inventario.');
+  if (existing && existing.sync_state !== 'draft') {
+    throw new Error('La ficha ya se guardó. Solo una persona administradora puede editarla una vez sincronizada.');
   }
   const isExistingInventory = Boolean(
     existing?.es_inventario ||
@@ -402,6 +408,12 @@ export async function saveLocalInventoryDraft(
       : await prepareInventoryDraftPhotoFiles(id, resolved.fotografias);
 
   await db.transaction('rw', db.establishments, db.fileBlobs, db.syncQueue, async () => {
+    // Re-check in the write transaction so another open tab cannot turn a just-submitted
+    // record back into an editable draft while we prepare its photographs.
+    const current = await db.establishments.get(record.id);
+    if (current && current.sync_state !== 'draft') {
+      throw new Error('La ficha ya se guardó. Solo una persona administradora puede editarla una vez sincronizada.');
+    }
     await db.establishments.put(record);
     if (resolved.fotografias !== undefined) {
       await deleteInventoryPhotoRecords(db, id, true);
@@ -441,9 +453,8 @@ export async function saveLocalInventoryEdit(
   ) {
     throw new Error('La ruta y subruta de una ficha numerada no se pueden cambiar.');
   }
-  const isOwner = submission.editor.id === submission.capturado_por_id;
-  if (!isOwner && submission.editor.rol !== 'administrador') {
-    throw new Error('Solo la persona responsable o una persona administradora puede editar la ficha.');
+  if (submission.editor.rol !== 'administrador') {
+    throw new Error('Solo una persona administradora puede editar una ficha guardada.');
   }
 
   const now = new Date().toISOString();

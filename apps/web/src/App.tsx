@@ -24,6 +24,7 @@ import { isInsideTerritory } from './data/territorialGeometry';
 import { DesktopExplorerRail } from './components/explorer/DesktopExplorerRail';
 import { MobileExplorerOverlay } from './components/explorer/MobileExplorerOverlay';
 import { InventoryExplorer, toInventoryViewerItem, toPublicInventoryViewerItem, type InventoryViewerItem } from './components/inventory/InventoryExplorer';
+import { CommittedActorSurveyDisclosure } from './components/inventory/CommittedActorSurveyDisclosure';
 import { InventoryDetailPanel } from './components/inventory/InventoryDetailPanel';
 import {
   InventoryFormDialog,
@@ -469,32 +470,22 @@ export function App() {
     if (!selectedInventory) return;
     const source = localRecordById.get(selectedInventory.id.toLowerCase());
     const user = authSession?.user;
-    if (!source || !user || !authSession?.token) return;
-    const isOwner = source.capturado_por_id === user.id;
-    const canManage = isOwner || user.rol === 'administrador';
-    if (!canManage) return;
+    if (!user || !authSession?.token) return;
 
-    if (
-      ['draft', 'pending', 'failed'].includes(source.sync_state) &&
-      ['BORR', 'PEND'].includes(source.codigo) &&
-      isOwner
-    ) {
-      const details = localInventoryRecords.find((record) => record.id === source.id);
-      if (!details) return;
-      setInventoryInitialRecord(null);
-      formSessionRef.current = authSession;
-      setInventoryInitialDraft(toInventoryResumableDraft(source, details));
-      setInventoryFormOpen(true);
+    if (source?.sync_state === 'draft') {
+      await handleResumeDraft(source.id);
       return;
     }
 
-    if (source.sync_state !== 'synced') return;
+    if (user.rol !== 'administrador' ||
+      (source && source.sync_state !== 'synced') ||
+      (!source && !selectedInventory.sector_codigo)) return;
     const requestId = ++inventoryEditRequestRef.current;
     setInventoryEditLoading(true);
     setInventoryEditError(null);
     try {
       const loadedRecord = await loadInventoryEditSubmission(
-        source.id,
+        selectedInventory.id,
         { id: user.id, nombre: user.nombre, rol: user.rol },
         authSession.token
       );
@@ -504,9 +495,9 @@ export function App() {
       setInventoryInitialRecord({
         ...loadedRecord,
         creado_por_nombre: loadedRecord.capturado_por_nombre,
-        fecha_captura: source.fecha_captura ?? loadedRecord.gps.fecha_captura,
-        updated_at: source.updated_at,
-        sync_state: source.sync_state,
+        fecha_captura: source?.fecha_captura ?? loadedRecord.gps.fecha_captura,
+        updated_at: source?.updated_at,
+        sync_state: 'synced',
       });
       setInventoryFormOpen(true);
     } catch (error) {
@@ -520,21 +511,14 @@ export function App() {
     } finally {
       if (inventoryEditRequestRef.current === requestId) setInventoryEditLoading(false);
     }
-  }, [selectedInventory, localRecordById, authSession, localInventoryRecords]);
+  }, [selectedInventory, localRecordById, authSession, handleResumeDraft]);
 
   const canEditSelectedInventory = (() => {
     if (!selectedInventory || !authSession?.user.id) return false;
     const source = localRecordById.get(selectedInventory.id.toLowerCase());
-    if (!source?.capturado_por_id) return false;
-    const isOwner = source.capturado_por_id === authSession.user.id;
-    const canManage = isOwner || authSession.user.rol === 'administrador';
-    if (!canManage) return false;
-    if (source.sync_state === 'synced') return true;
-    return (
-      isOwner &&
-      ['draft', 'pending', 'failed'].includes(source.sync_state) &&
-      ['BORR', 'PEND'].includes(source.codigo)
-    );
+    if (source?.sync_state === 'draft') return canAccessLocalRecord(source, authSession);
+    if (authSession.user.rol !== 'administrador') return false;
+    return source ? source.sync_state === 'synced' : Boolean(selectedInventory.sector_codigo);
   })();
 
   const inventoryMapRecords = inventoryWorkspaceOpen
@@ -837,9 +821,18 @@ function InventoryDetailWorkspace({
   isLoadingEdit: boolean;
   editError: string | null;
 }) {
+  const token = useAppStore((state) => state.authSession?.token);
   return (
     <div className="relative min-h-0 flex-1">
-      <InventoryDetailPanel record={record} onClose={onClose} onCenterMap={onCenterMap} onEdit={onEdit} />
+      <InventoryDetailPanel
+        record={record}
+        onClose={onClose}
+        onCenterMap={onCenterMap}
+        onEdit={onEdit}
+        privateEvidence={token && record.sector_codigo && record.codigo && !['BORR', 'PEND'].includes(record.codigo)
+          ? <CommittedActorSurveyDisclosure recordId={record.id} token={token} />
+          : null}
+      />
       {isLoadingEdit && (
         <p role="status" className="absolute inset-x-3 bottom-3 z-10 rounded-xl border border-border-subtle bg-surface/95 px-4 py-3 text-xs font-semibold text-ink-secondary shadow-float">
           Consultando la ficha privada y sus fotos con tu sesión institucional…

@@ -442,7 +442,7 @@ test.describe('Navegación del inventario territorial', () => {
     expect(apiWrites[0]).toMatch(/^PUT \/api\/v1\/sync\/establishments\/[0-9a-f-]+\/staging$/i);
   });
 
-  test('carga la edición sincronizada con GET autenticado y prepara una actualización local', async ({ page }) => {
+  test('una ficha sincronizada deja de ser editable por el recolector y el admin puede editarla', async ({ page }) => {
     const apiWrites: string[] = [];
     const privateReads: Array<{ path: string; authorization: string | undefined; query: string }> = [];
     const photoId = 'b15bd5ee-654c-4cf4-b365-c24c588089e5';
@@ -535,6 +535,17 @@ test.describe('Navegación del inventario territorial', () => {
 
     await page.getByRole('button', { name: /Inventario \(1\)/ }).click();
     const explorer = page.getByRole('region', { name: 'Explorador de inventario territorial' });
+    await explorer.getByRole('button', { name: /Cancha sintética alfa/ }).click();
+    await expect(page.getByRole('heading', { name: 'Ficha de inventario' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Editar', exact: true })).toHaveCount(0);
+    await page.evaluate(() => {
+      const session = JSON.parse(localStorage.getItem('geo_auth_session')!);
+      session.user.rol = 'administrador';
+      session.user.id = '1302fd6e-504c-4a32-b8ce-c2f012110c7a';
+      localStorage.setItem('geo_auth_session', JSON.stringify(session));
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /Inventario \(2\)/ }).click();
     await explorer.getByRole('button', { name: /Cancha sintética alfa/ }).click();
     await page.getByRole('button', { name: 'Editar' }).click();
 

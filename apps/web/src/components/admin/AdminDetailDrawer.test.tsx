@@ -200,6 +200,53 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
     expect(screen.queryByText(/^No$/)).not.toBeInTheDocument();
   });
 
+  it('muestra la portada privada y abre las demás fotos bajo demanda', async () => {
+    const detail = {
+      id: 'ficha-1', codigo: 'DEP-001', nombre: 'Punto de prueba', estado: 'activo',
+      fotografias: [{ id: 'foto-2', orden: 2 }, { id: 'foto-1', orden: 1 }],
+    } as unknown as AdminEstablishment;
+    vi.spyOn(apiClient, 'fetchAdminDetail').mockResolvedValue({ establishment: detail, audit: [] });
+    const fetchPhoto = vi.spyOn(apiClient, 'fetchPrivateInventoryPhoto').mockImplementation(async (_, photoId) => {
+      if (photoId === 'foto-2') throw new Error('archivo no disponible');
+      return new Blob(['jpeg'], { type: 'image/jpeg' });
+    });
+    const makeUrl = vi.fn(() => 'blob:galeria-privada');
+    const revokeUrl = vi.fn();
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: makeUrl, revokeObjectURL: revokeUrl }));
+    try {
+      const { unmount } = render(<AdminDetailDrawer establishmentId={detail.id} token="adm-jwt" onClose={vi.fn()} onUpdated={vi.fn(async () => {})} />);
+      const show = await screen.findByRole('button', { name: 'Ver otra foto' });
+      expect(await screen.findByRole('img', { name: 'Foto 1' })).toHaveAttribute('src', 'blob:galeria-privada');
+      expect(screen.getByText('Portada privada')).toBeVisible();
+      expect(fetchPhoto).toHaveBeenCalledTimes(1);
+      expect(fetchPhoto).toHaveBeenCalledWith('ficha-1', 'foto-1', 'adm-jwt');
+      await userEvent.click(show);
+      expect(await screen.findByText('No se pudo abrir la foto 2.')).toBeVisible();
+      await userEvent.click(screen.getByRole('button', { name: 'Ocultar otras fotos' }));
+      expect(screen.getByRole('img', { name: 'Foto 1' })).toBeVisible();
+      unmount();
+      expect(revokeUrl).toHaveBeenCalledWith('blob:galeria-privada');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('cambia la portada privada de una ficha inactiva sin cambiar su estado', async () => {
+    const detail = {
+      id: 'ficha-orden', codigo: 'DEP-002', nombre: 'Registro inactivo', estado: 'inactivo', sector_codigo: 'DEP',
+      fotografias: [{ id: 'portada', orden: 1 }, { id: 'segunda', orden: 2 }],
+    } as unknown as AdminEstablishment;
+    vi.spyOn(apiClient, 'fetchAdminDetail').mockResolvedValue({ establishment: detail, audit: [] });
+    vi.spyOn(apiClient, 'fetchPrivateInventoryPhoto').mockRejectedValue(new Error('sin imagen en prueba'));
+    const reorder = vi.spyOn(apiClient, 'reorderInventoryPhotos').mockResolvedValue();
+    const editPoint = vi.spyOn(apiClient, 'updateAdminEstablishment');
+    render(<AdminDetailDrawer establishmentId={detail.id} token="adm-jwt" onClose={vi.fn()} onUpdated={vi.fn(async () => {})} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Editar fotos' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Usar foto 2 como portada' }));
+    await waitFor(() => expect(reorder).toHaveBeenCalledWith(detail.id, ['segunda', 'portada'], 'adm-jwt'));
+    expect(editPoint).not.toHaveBeenCalled();
+  });
+
   it('conserva consentimiento histórico y firma_url restringida y muestra No capturado / Sin ruta asignada en registros legados', async () => {
     const legacyDetail: AdminEstablishment = {
       id: '22222222-2222-4222-8222-222222222222',

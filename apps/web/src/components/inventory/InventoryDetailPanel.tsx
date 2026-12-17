@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ArrowLeft, MapPin, Pencil } from 'lucide-react';
 import { GoogleMapsLink } from '../common/GoogleMapsLink';
 import {
@@ -26,6 +27,8 @@ export interface InventoryDetailPanelProps {
   onCenterMap?: () => void;
   /** Supplied only when the parent has allowed owner/admin editing for this record. */
   onEdit?: () => void;
+  /** Authenticated content is provided explicitly by the protected workspace. */
+  privateEvidence?: ReactNode;
 }
 
 const NO_CAPTURADO = 'No capturado';
@@ -68,7 +71,7 @@ const ACCESSIBILITY_ITEMS: ReadonlyArray<{ key: keyof InventoryAccesibilidadDeta
 ];
 
 /** Public-safe ficha detail: it cannot render contact, author, signature, consent, agreements or observations. */
-export function InventoryDetailPanel({ record, onClose, onCenterMap, onEdit }: InventoryDetailPanelProps) {
+export function InventoryDetailPanel({ record, onClose, onCenterMap, onEdit, privateEvidence }: InventoryDetailPanelProps) {
   const result = record.priorizacion_resultado;
   const hasGps = record.gps && Number.isFinite(record.gps.latitud) && Number.isFinite(record.gps.longitud);
   const sectorLabel = record.sector_codigo ? INVENTORY_SECTOR_LABELS[record.sector_codigo] : 'Sin ruta asignada';
@@ -165,6 +168,8 @@ export function InventoryDetailPanel({ record, onClose, onCenterMap, onEdit }: I
         </section>
 
         {hasSafeOperationalSummary && <PublicSafeStructuredSummary record={record} />}
+
+        {privateEvidence}
 
         {showPrioritySection && (
           <section aria-labelledby="inventory-detail-priority-heading">

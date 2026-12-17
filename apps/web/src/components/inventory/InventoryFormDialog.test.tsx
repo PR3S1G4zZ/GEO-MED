@@ -22,7 +22,10 @@ vi.mock('../../utils/imageProcessing', () => ({
   })),
 }));
 
-function renderDialog(props: Partial<InventoryFormDialogProps> = {}) {
+function renderDialog(props: Partial<InventoryFormDialogProps> = {}, asAdmin = Boolean(props.initialRecord)) {
+  if (asAdmin && useAppStore.getState().authSession?.user.rol !== 'administrador') {
+    useAppStore.setState({ authSession: { token: 'admin-test', user: { ...testAuthor, rol: 'administrador' } } });
+  }
   const onOpenChange = vi.fn();
   const onSubmitRecord = vi.fn<InventoryFormDialogProps['onSubmitRecord']>(async () => {});
   const onSaveDraft = vi.fn<NonNullable<InventoryFormDialogProps['onSaveDraft']>>(async () => {});
@@ -742,6 +745,13 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(onSaveDraft2.mock.calls[0]?.[0].id).toBe(draftId);
   }, 15_000);
 
+  it('impide que el recolector propietario edite una ficha definitiva', async () => {
+    const { onUpdateRecord } = renderDialog({ initialRecord: makeEditableRecord() }, false);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Solo una persona administradora puede editar una ficha guardada/i);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled());
+    expect(onUpdateRecord).not.toHaveBeenCalled();
+  });
+
   it('bloquea a otro recolector y permite la edición a una sesión administradora', async () => {
     useAppStore.setState({
       authSession: {
@@ -755,8 +765,8 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
       },
     });
     const unauthorized = makeEditableRecord();
-    renderDialog({ initialRecord: unauthorized });
-    expect(screen.getByRole('alert')).toHaveTextContent(/Solo la persona que creó esta ficha/i);
+    renderDialog({ initialRecord: unauthorized }, false);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Solo una persona administradora puede editar una ficha guardada/i);
     expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled();
 
     act(() =>
@@ -773,8 +783,8 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
       })
     );
     cleanup();
-    renderDialog({ initialRecord: unauthorized });
-    expect(screen.queryByText(/Solo la persona que creó esta ficha/i)).not.toBeInTheDocument();
+    renderDialog({ initialRecord: unauthorized }, false);
+    expect(screen.queryByText(/Solo una persona administradora puede editar una ficha guardada/i)).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeEnabled());
   });
 
@@ -784,8 +794,8 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     renderDialog({ initialRecord });
 
     expect(await screen.findByText('1 de 5')).toBeInTheDocument();
-    // Normal recolector edit flow never exposes internal DEP/SEC-* code badge.
-    expect(screen.queryByText('INV-0007')).not.toBeInTheDocument();
+    // Administrators can see the stable code in the editor.
+    expect(screen.getByText('INV-0007')).toBeVisible();
     expect(screen.queryByText('SEC-CUL-007')).not.toBeInTheDocument();
     expect(
       within(screen.getByLabelText('Cierre y trazabilidad')).getByText('Sincronizado')
@@ -834,7 +844,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     }
   });
 
-  it('edita como propietario, conserva código/ruta/autor y envía orden, reemplazo y borrado de fotos', async () => {
+  it('edita como administradora, conserva código/ruta/autor y envía orden, reemplazo y borrado de fotos', async () => {
     const user = userEvent.setup({ delay: null });
     const firstPhotoId = '20000000-0000-4000-8000-000000000001';
     const secondPhotoId = '20000000-0000-4000-8000-000000000002';

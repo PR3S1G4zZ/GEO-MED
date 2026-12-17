@@ -29,6 +29,13 @@ type ActorSurvey struct {
 	FirmaDataURL     string `json:"firma_data_url,omitempty"`
 }
 
+// CommittedActorSurvey is a read-only private view; signature bytes are served separately.
+type CommittedActorSurvey struct {
+	ActorSurvey
+	Promedio   float64 `json:"promedio"`
+	TieneFirma bool    `json:"tiene_firma"`
+}
+
 const actorSignaturePrefix = "data:image/png;base64,"
 const MaxActorSignatureBytes = 64 * 1024
 

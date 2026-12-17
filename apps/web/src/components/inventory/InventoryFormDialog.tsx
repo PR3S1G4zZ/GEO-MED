@@ -905,18 +905,17 @@ export function InventoryFormDialog({
   const legacyServicios = captureOwner?.servicios_detalle ? undefined : captureOwner?.servicios || undefined;
   const legacyAccesibilidad = captureOwner?.accesibilidad_detalle ? undefined : captureOwner?.accesibilidad || undefined;
   const hasCurrentAuthor = Boolean(author?.id && author.nombre.trim());
-  const canEditRecord =
-    !initialRecord ||
-    author?.rol === 'administrador' ||
-    author?.id === initialRecord.capturado_por_id;
+  const canEditRecord = !initialRecord || author?.rol === 'administrador';
   const canResumeDraft = !initialDraft || author?.id === initialDraft.capturado_por_id;
   const authorError = !hasCurrentAuthor
     ? 'Inicia sesión institucional para guardar la ficha y registrar quién la capturó.'
     : !canEditRecord
-      ? 'Solo la persona que creó esta ficha o un usuario administrador puede editarla.'
+      ? 'Solo una persona administradora puede editar una ficha guardada.'
       : !canResumeDraft
         ? 'Este borrador pertenece a otra persona. Inicia sesión con la cuenta que lo creó.'
-        : null;
+        : initialDraft && initialDraft.sync_state !== 'draft'
+          ? 'La ficha ya se guardó. Los registros pendientes se reintentan desde Mis registros.'
+          : null;
 
   useEffect(() => {
     let cancelled = false;

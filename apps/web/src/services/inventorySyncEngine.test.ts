@@ -534,6 +534,22 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
     expect(createObjectURL).not.toHaveBeenCalled();
   });
 
+  it('protege una ficha guardada sin conexión de cambios o reapertura como borrador', async () => {
+    const submission = makeSubmission();
+    await saveLocalInventoryCharacterization(submission, db);
+    await expect(saveLocalInventoryCharacterization({ ...submission, nombre: 'No permitido' }, db)).rejects.toThrow('La ficha ya se guardó');
+    await expect(saveLocalInventoryDraft({ id: submission.id, nombre: 'No permitido', capturado_por_id: CAPTURE_USER_ID, capturado_por_nombre: CAPTURE_USER.nombre }, db)).rejects.toThrow('La ficha ya se guardó');
+    expect(await db.establishments.get(submission.id)).toMatchObject({ nombre: submission.nombre, sync_state: 'pending' });
+    expect(await db.syncQueue.get(submission.id)).toMatchObject({ status: 'pending', operation: 'create' });
+
+    await db.establishments.update(submission.id, { codigo: 'DEP-001', sync_state: 'synced' });
+    await expect(saveLocalInventoryEdit({
+      ...submission, codigo: 'DEP-001', fotografias_eliminadas: [],
+      fotografias: submission.fotografias.map((photo) => ({ ...photo, isNew: false })),
+      editor: CAPTURE_USER,
+    }, db)).rejects.toThrow('Solo una persona administradora');
+  });
+
   it('preserva campos y fotos al actualizar parcialmente un borrador offline', async () => {
     const photoBlob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' });
     await saveLocalInventoryDraft(
@@ -683,7 +699,7 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
         codigo: 'DEP-001',
         fotografias: [{ ...original.fotografias[0]!, isNew: false }],
         fotografias_eliminadas: [SECOND_PHOTO_ID],
-        editor: { ...CAPTURE_USER },
+        editor: { id: ADMIN_USER_ID, nombre: 'Admin de prueba', rol: 'administrador' },
       },
       db
     );
@@ -706,10 +722,10 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
     };
 
     expect(
-      await syncOneRecord(ESTABLISHMENT_ID, 'owner-token', { db, adapter, currentUser: CAPTURE_USER })
+      await syncOneRecord(ESTABLISHMENT_ID, 'owner-token', { db, adapter, currentUser: { id: ADMIN_USER_ID, nombre: 'Admin de prueba', rol: 'administrador' } })
     ).toBe(false);
     expect(
-      await syncOneRecord(ESTABLISHMENT_ID, 'owner-token', { db, adapter, currentUser: CAPTURE_USER })
+      await syncOneRecord(ESTABLISHMENT_ID, 'owner-token', { db, adapter, currentUser: { id: ADMIN_USER_ID, nombre: 'Admin de prueba', rol: 'administrador' } })
     ).toBe(true);
     expect(adapter.deleteInventoryPhoto).toHaveBeenCalledTimes(2);
     expect(adapter.deleteInventoryPhoto).toHaveBeenNthCalledWith(1, ESTABLISHMENT_ID, SECOND_PHOTO_ID, 'owner-token');
@@ -891,7 +907,7 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
       priorizacion_observaciones: { pertinencia: 'Observación actualizada en edición' },
       fotografias: fullSubmission.fotografias.map((p) => ({ ...p, isNew: false })),
       fotografias_eliminadas: [],
-      editor: CAPTURE_USER,
+      editor: { id: ADMIN_USER_ID, nombre: 'Admin de prueba', rol: 'administrador' },
     };
     await saveLocalInventoryEdit(edited, db);
     const editAdapter: SyncAdapter = {
@@ -905,7 +921,7 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
       reorderInventoryPhotos: vi.fn(),
     };
     expect(
-      await syncOneRecord(ESTABLISHMENT_ID, 'tok', { db, adapter: editAdapter, currentUser: CAPTURE_USER })
+      await syncOneRecord(ESTABLISHMENT_ID, 'tok', { db, adapter: editAdapter, currentUser: { id: ADMIN_USER_ID, nombre: 'Admin de prueba', rol: 'administrador' } })
     ).toBe(true);
     expect(editAdapter.updateInventory).toHaveBeenCalledWith(
       ESTABLISHMENT_ID,
@@ -928,7 +944,7 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
       },
       db
     );
-    await syncOneRecord(ESTABLISHMENT_ID, 'tok', { db, adapter: editAdapter, currentUser: CAPTURE_USER });
+    await syncOneRecord(ESTABLISHMENT_ID, 'tok', { db, adapter: editAdapter, currentUser: { id: ADMIN_USER_ID, nombre: 'Admin de prueba', rol: 'administrador' } });
     expect(editAdapter.updateInventory).toHaveBeenLastCalledWith(
       ESTABLISHMENT_ID,
       expect.objectContaining({

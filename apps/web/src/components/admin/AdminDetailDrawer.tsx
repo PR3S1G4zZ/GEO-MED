@@ -1,3 +1,4 @@
+import { CommittedActorSurveyDisclosure } from '../inventory/CommittedActorSurveyDisclosure';
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Select from '@radix-ui/react-select';
@@ -11,6 +12,7 @@ import {
   Shield,
   X,
 } from 'lucide-react';
+import { AdminEvidenceGallery } from './AdminEvidenceGallery';
 import { apiClient, resolveApiAssetUrl } from '../../services/apiClient';
 import {
   COMUNAS_CORREGIMIENTOS,
@@ -294,19 +296,32 @@ export function AdminDetailDrawer({
                     <span className="mb-1.5 block text-xs font-semibold text-ink-secondary">
                       Fotografía del establecimiento
                     </span>
+                    {detail.fotografias?.length ? (
+                      <AdminEvidenceGallery
+                        key={detail.id}
+                        establishmentId={detail.id}
+                        token={token}
+                        photos={detail.fotografias}
+                        onPhotosUpdated={isInventorySectorCode(detail.sector_codigo) ? async () => {
+                          const changedId = detail.id;
+                          const refreshed = await apiClient.fetchAdminDetail(changedId, token);
+                          const next: AdminEstablishmentDetail = refreshed.establishment;
+                          setDetail((current) => current?.id === changedId ? { ...current, fotografias: next.fotografias } : current);
+                          await onUpdated();
+                        } : undefined}
+                      />
+                    ) : null}
                     {fotoSrc ? (
                       <img
                         src={fotoSrc}
                         alt={`Fotografía ${detail.nombre}`}
-                        className="h-36 w-full rounded-lg object-cover"
+                        className="mt-2 h-36 w-full rounded-lg object-cover"
                       />
-                    ) : (
+                    ) : !detail.fotografias?.length ? (
                       <div className="flex h-36 items-center justify-center rounded-lg bg-muted text-xs text-ink-muted">
-                        {(detail.fotografias?.length ?? 0) > 0
-                          ? `${detail.fotografias!.length} fotografía(s) privada(s) de galería`
-                          : 'Sin fotografía'}
+                        Sin fotografía
                       </div>
-                    )}
+                    ) : null}
                   </div>
 
                   <div className="rounded-xl border border-border-subtle bg-canvas p-2.5">
@@ -333,10 +348,9 @@ export function AdminDetailDrawer({
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-border-subtle bg-canvas p-3 text-xs text-ink-secondary">
-                  <h3 className="font-semibold text-ink-primary">Encuesta del actor</h3>
-                  <p className="mt-1">Su puntaje y firma son distintos del Anexo C y de la firma histórica. Todavía no se muestran en el panel.</p>
-                </div>
+                {detail.id === establishmentId && detail.sector_codigo && (
+                  <CommittedActorSurveyDisclosure recordId={detail.id} token={token} />
+                )}
 
                 {/* Historical Consent Metadata (preserved verbatim) */}
                 {detail.consentimiento && (

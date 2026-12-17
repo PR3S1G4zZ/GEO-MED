@@ -1,0 +1,156 @@
+import { useEffect, useId, useState } from 'react';
+import { sha256Hex } from '../../data/consentTerms';
+import { processEstablishmentPhoto } from '../../utils/imageProcessing';
+import { apiClient } from '../../services/apiClient';
+import type { InventoryPrivatePhoto } from '../../types/sync';
+
+type PhotoState = { status: 'loading' | 'error' } | { status: 'ready'; src: string };
+
+function PrivatePhoto({ establishmentId, token, photoId, index, portada = false }: {
+  establishmentId: string;
+  token: string;
+  photoId: string;
+  index: number;
+  portada?: boolean;
+}) {
+  const [state, setState] = useState<PhotoState>({ status: 'loading' });
+
+  useEffect(() => {
+    let disposed = false;
+    let objectURL: string | undefined;
+    setState({ status: 'loading' });
+    void apiClient.fetchPrivateInventoryPhoto(establishmentId, photoId, token).then((blob) => {
+      if (disposed) return;
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(blob.type)) {
+        setState({ status: 'error' });
+        return;
+      }
+      objectURL = URL.createObjectURL(blob);
+      setState({ status: 'ready', src: objectURL });
+    }).catch(() => {
+      if (!disposed) setState({ status: 'error' });
+    });
+    return () => {
+      disposed = true;
+      if (objectURL) URL.revokeObjectURL(objectURL);
+    };
+  }, [establishmentId, photoId, token]);
+
+  return (
+    <li className="min-w-0">
+      {portada && <p className="mb-1 text-xs font-semibold text-ink-secondary">Portada privada</p>}
+      {state.status === 'ready' ? (
+        <img
+          src={state.src}
+          alt={`Foto ${index}`}
+          className="aspect-[4/3] w-full rounded-lg bg-muted object-contain"
+          onError={() => setState({ status: 'error' })}
+        />
+      ) : (
+        <p className="grid min-h-16 place-items-center rounded-lg bg-muted p-2 text-center text-xs text-ink-secondary">
+          {state.status === 'error' ? `No se pudo abrir la foto ${index}.` : `Cargando foto ${index}…`}
+        </p>
+      )}
+    </li>
+  );
+}
+
+const buttonClass = 'min-h-11 rounded-lg border border-border-strong bg-surface px-3 text-xs font-semibold text-ink-primary disabled:opacity-50';
+
+export function AdminEvidenceGallery({ establishmentId, token, photos, onPhotosUpdated }: {
+  establishmentId: string;
+  token: string;
+  photos: InventoryPrivatePhoto[];
+  onPhotosUpdated?: () => Promise<void>;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const id = useId();
+  const ordered = [...photos].sort((a, b) => a.orden - b.orden);
+  const [cover, ...additional] = ordered;
+  if (!cover) return null;
+
+  const save = async (action: () => Promise<unknown>) => {
+    if (busy || !onPhotosUpdated) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await action();
+      await onPhotosUpdated();
+      setNotice('Fotos actualizadas.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudieron actualizar las fotos.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const replace = async (photoId: string, file: File) => {
+    const { photoBlob } = await processEstablishmentPhoto(file);
+    const checksum = await sha256Hex(await photoBlob.arrayBuffer());
+    await apiClient.uploadInventoryPhoto(establishmentId, crypto.randomUUID(), photoBlob, checksum, token, photoId);
+  };
+
+  return (
+    <>
+      <ul className="mb-2">
+        <PrivatePhoto key={cover.id} establishmentId={establishmentId} token={token} photoId={cover.id} index={1} portada />
+      </ul>
+      <div className="flex flex-wrap gap-2">
+        {additional.length > 0 && (
+          <button type="button" aria-expanded={expanded} aria-controls={id}
+            onClick={() => setExpanded(!expanded)} className={buttonClass}>
+            {expanded ? 'Ocultar otras fotos' : additional.length === 1 ? 'Ver otra foto' : `Ver otras ${additional.length} fotos`}
+          </button>
+        )}
+        {onPhotosUpdated && (
+          <button type="button" aria-expanded={editing} onClick={() => setEditing(!editing)} className={buttonClass} disabled={busy}>
+            {editing ? 'Cerrar edición de fotos' : 'Editar fotos'}
+          </button>
+        )}
+      </div>
+      <div id={id} hidden={!expanded}>
+        {expanded && (
+          <ul aria-label="Otras fotos privadas de la ficha" className="mt-2 grid grid-cols-2 gap-2">
+            {additional.map((photo, i) => (
+              <PrivatePhoto key={photo.id} establishmentId={establishmentId} token={token} photoId={photo.id} index={i + 2} />
+            ))}
+          </ul>
+        )}
+      </div>
+      {editing && onPhotosUpdated && (
+        <ul aria-label="Editar fotos privadas" className="mt-2 space-y-2">
+          {ordered.map((photo, index) => (
+            <li key={photo.id} className="rounded-lg border border-border-subtle p-2">
+              <p className="text-xs font-semibold">Foto {index + 1}{index === 0 ? ' · Portada' : ''}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <label className={`${buttonClass} flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-accent`}>
+                  Reemplazar foto {index + 1}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} className="sr-only" onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = '';
+                    if (file) void save(() => replace(photo.id, file));
+                  }} />
+                </label>
+                {index > 0 && (
+                  <button type="button" className={buttonClass} disabled={busy}
+                    onClick={() => void save(() => apiClient.reorderInventoryPhotos(
+                      establishmentId, [photo.id, ...ordered.filter((item) => item.id !== photo.id).map((item) => item.id)], token
+                    ))}>
+                    Usar foto {index + 1} como portada
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {(busy || notice) && <p role="status" className="mt-2 text-xs text-ink-secondary">{busy ? 'Guardando fotos…' : notice}</p>}
+      {error && <p role="alert" className="mt-2 text-xs text-status-error">{error}</p>}
+    </>
+  );
+}

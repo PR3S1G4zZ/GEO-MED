@@ -1,3 +1,4 @@
+import type { InventoryActorSurvey } from '../types/inventory';
 import type {
   AdminEstablishment,
   AdminMetrics,
@@ -18,6 +19,11 @@ import type {
 } from '../types/sync';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+
+export type CommittedActorSurvey = Omit<InventoryActorSurvey, 'firma_data_url'> & {
+  promedio: number;
+  tiene_firma: boolean;
+};
 
 export class ApiError extends Error {
   status: number;
@@ -231,6 +237,18 @@ export const apiClient = {
     return requestJSON(`/inventory/${encodeURIComponent(id)}`, {
       method: 'GET',
       token,
+    });
+  },
+
+  async fetchCommittedActorSurvey(id: string, token: string, signal?: AbortSignal): Promise<CommittedActorSurvey> {
+    return requestJSON(`/inventory/${encodeURIComponent(id)}/actor-survey`, {
+      token, signal, cache: 'no-store',
+    });
+  },
+
+  async fetchCommittedActorSignature(id: string, token: string, signal?: AbortSignal): Promise<Blob> {
+    return requestBlob(`/inventory/${encodeURIComponent(id)}/actor-survey/signature`, {
+      token, signal, cache: 'no-store', headers: { Accept: 'image/png' },
     });
   },
 

@@ -78,6 +78,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 		api.Get("/catalogs/territories", handleGetTerritories(deps.Repo))
 		api.Get("/catalogs/consent-terms/current", handleCurrentTerms)
 
+		api.Group(func(surveyGroup chi.Router) {
+			surveyGroup.Use(actorSurveyNoStore, RequireAuth(deps.Auth), RequireRole(domain.RoleRecolector, domain.RoleAdministrador))
+			surveyGroup.Get("/inventory/{id}/actor-survey", handleReadActorSurvey(deps.Repo, false))
+			surveyGroup.Get("/inventory/{id}/actor-survey/signature", handleReadActorSurvey(deps.Repo, true))
+		})
 		// Public exploration endpoints (strictly omit responsable, consent, signature)
 		api.Get("/establishments", handleListPublic(deps.Establishments))
 		api.Get("/establishments/{id}/public", handleGetPublic(deps.Establishments))
@@ -118,13 +123,14 @@ func NewRouter(deps RouterDeps) http.Handler {
 				handleCommitStaging(deps.Sync),
 			)
 
-			// Owners and administrators can inspect and maintain committed inventory.
+			// Owners can inspect their committed inventory. Only administrators can change it.
 			inventoryGroup := authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador))
 			inventoryGroup.Get("/inventory/{id}", handleInventoryDetail(deps.Establishments))
-			inventoryGroup.Patch("/inventory/{id}", handleInventoryPatch(deps.Establishments))
-			inventoryGroup.Put("/inventory/{id}/photos/order", handleInventoryPhotoReorder(deps.Establishments))
-			inventoryGroup.Put("/inventory/{id}/photos/{photoId}", handleUploadInventoryPhoto(deps.Sync, deps.Config.MaxUploadBytes))
-			inventoryGroup.Delete("/inventory/{id}/photos/{photoId}", handleDeleteInventoryPhoto(deps.Establishments))
+			adminInventoryGroup := authGroup.With(RequireRole(domain.RoleAdministrador))
+			adminInventoryGroup.Patch("/inventory/{id}", handleInventoryPatch(deps.Establishments))
+			adminInventoryGroup.Put("/inventory/{id}/photos/order", handleInventoryPhotoReorder(deps.Establishments))
+			adminInventoryGroup.Put("/inventory/{id}/photos/{photoId}", handleUploadInventoryPhoto(deps.Sync, deps.Config.MaxUploadBytes))
+			adminInventoryGroup.Delete("/inventory/{id}/photos/{photoId}", handleDeleteInventoryPhoto(deps.Establishments))
 			inventoryGroup.Get("/inventory/{id}/photos/{photoId}", handleGetInventoryPhoto(deps.Repo, deps.Storage))
 
 			// Strict Administrator-only routes
