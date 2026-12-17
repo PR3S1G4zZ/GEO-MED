@@ -240,7 +240,7 @@ export function AdminDashboard() {
     <div className="flex min-h-screen flex-col bg-canvas text-ink-primary">
       {/* Top Bar */}
       <header
-        className="border-b border-border-subtle bg-surface px-4 pb-4 md:px-6"
+        className="border-b border-border-subtle bg-surface px-4 pb-4 shadow-panel md:px-6"
         style={{ paddingTop: 'max(12px, var(--safe-top))' }}
       >
         <div className="mx-auto flex max-w-7xl items-start justify-between gap-3 sm:items-center">
@@ -282,38 +282,38 @@ export function AdminDashboard() {
 
       <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 p-4 md:p-6">
         <Tabs.Root value={adminSection} onValueChange={changeSection} activationMode="manual" className="space-y-4">
-          <Tabs.List aria-label="Secciones administrativas" className="flex w-full items-stretch gap-1 overflow-x-auto rounded-xl border border-border-subtle bg-surface p-1 sm:w-fit">
+          <Tabs.List aria-label="Secciones administrativas" className="flex w-full items-stretch gap-1 overflow-x-auto rounded-xl border border-border-subtle bg-surface p-1 shadow-panel sm:w-fit">
             <Tabs.Trigger
               value="records"
               disabled={accountsLocked}
-              className="min-h-11 flex-1 shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold text-ink-secondary hover:bg-muted data-[state=active]:bg-accent-soft data-[state=active]:text-accent sm:flex-none sm:px-4 sm:text-sm"
+              className="min-h-11 flex-1 shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold text-ink-secondary transition-[background-color,color,box-shadow] duration-200 hover:bg-muted data-[state=active]:bg-accent-soft data-[state=active]:text-accent data-[state=active]:shadow-sm sm:flex-none sm:px-4 sm:text-sm"
             >
               Establecimientos ({items.length})
             </Tabs.Trigger>
             <Tabs.Trigger
               ref={accountsTabRef}
               value="accounts"
-              className="min-h-11 flex-1 shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold text-ink-secondary hover:bg-muted data-[state=active]:bg-accent-soft data-[state=active]:text-accent sm:flex-none sm:px-4 sm:text-sm"
+              className="min-h-11 flex-1 shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold text-ink-secondary transition-[background-color,color,box-shadow] duration-200 hover:bg-muted data-[state=active]:bg-accent-soft data-[state=active]:text-accent data-[state=active]:shadow-sm sm:flex-none sm:px-4 sm:text-sm"
             >
               Usuarios
             </Tabs.Trigger>
             <Tabs.Trigger
               value="arcgis"
               disabled={accountsLocked}
-              className="min-h-11 flex-1 shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold text-ink-secondary hover:bg-muted data-[state=active]:bg-accent-soft data-[state=active]:text-accent sm:flex-none sm:px-4 sm:text-sm"
+              className="min-h-11 flex-1 shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold text-ink-secondary transition-[background-color,color,box-shadow] duration-200 hover:bg-muted data-[state=active]:bg-accent-soft data-[state=active]:text-accent data-[state=active]:shadow-sm sm:flex-none sm:px-4 sm:text-sm"
             >
               Integración ArcGIS ({jobsQuery.data?.items?.length ?? 0})
             </Tabs.Trigger>
           </Tabs.List>
 
-          <Tabs.Content value="accounts">
+          <Tabs.Content value="accounts" className="geo-section-enter">
             <AdminCollectorAccounts key={token} token={token} selectedCollectorId={collectorId} onSelectCollector={setCollectorId}
               onClearSelection={() => setCollectorId(null)} onNavigationLock={setAccountsLocked} onInspectEstablishment={setInspectId} />
           </Tabs.Content>
 
-          <Tabs.Content value="records" forceMount hidden={adminSection !== 'records'} className="space-y-4 data-[state=inactive]:hidden">
+          <Tabs.Content value="records" forceMount hidden={adminSection !== 'records'} className="geo-section-enter space-y-4 data-[state=inactive]:hidden">
             {/* Operational KPIs */}
-            <section aria-label="Indicadores operativos" className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border-subtle bg-border-subtle lg:grid-cols-4">
+            <section aria-label="Indicadores operativos" className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border-subtle bg-border-subtle shadow-panel lg:grid-cols-4">
               <MetricCard
                 label="Establecimientos activos"
                 value={metricsQuery.data?.total_activos ?? 0}
@@ -339,7 +339,7 @@ export function AdminDashboard() {
 
             {/* Territory Summary Strip */}
             {(metricsQuery.data?.por_territorio?.length ?? 0) > 0 && (
-              <section className="rounded-2xl border border-border-subtle bg-surface p-4">
+              <section className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-panel">
                 <h2 className="section-underline mb-3 font-display text-sm font-semibold text-ink-primary">
                   Distribución por comuna o corregimiento
                 </h2>
@@ -400,7 +400,7 @@ export function AdminDashboard() {
               </button>
             </div>
             {/* Filters & View Switcher */}
-            <div className="grid grid-cols-1 gap-3 rounded-lg border border-border-subtle bg-surface p-3 md:grid-cols-2 lg:grid-cols-12 lg:items-end">
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-border-subtle bg-surface p-3 shadow-panel md:grid-cols-2 lg:grid-cols-12 lg:items-end">
               <div className="lg:col-span-4">
                 <label className="mb-1 block text-xs font-semibold text-ink-secondary">
                   Buscar por código, nombre o responsable
@@ -464,7 +464,7 @@ export function AdminDashboard() {
             </div>
 
             {layoutMode === 'map' ? (
-              <div className="h-[520px] overflow-hidden rounded-2xl border border-border-subtle bg-surface">
+              <div className="h-[520px] overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-panel">
                 <CartographicMap
                   establishments={mapItems}
                   pendingCount={0}
@@ -475,7 +475,7 @@ export function AdminDashboard() {
                 />
               </div>
             ) : isMobile ? (
-              <div className="divide-y divide-border-subtle border-y border-border-subtle bg-surface">
+              <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-panel">
                 {items.length === 0 ? (
                   <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center text-sm text-ink-secondary">
                     No hay establecimientos que coincidan con los filtros actuales.
@@ -529,7 +529,7 @@ export function AdminDashboard() {
                 )}
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-2xl border border-border-subtle bg-surface">
+              <div className="overflow-x-auto rounded-2xl border border-border-subtle bg-surface shadow-panel">
                 <table className="w-full border-collapse text-left text-sm">
                   <thead className="border-b border-border-subtle bg-muted text-xs font-semibold text-ink-secondary">
                     <tr>
@@ -552,7 +552,7 @@ export function AdminDashboard() {
                       </tr>
                     ) : (
                       items.map((row) => (
-                        <tr key={row.id} className="hover:bg-canvas/70">
+                        <tr key={row.id} className="transition-colors duration-150 hover:bg-accent-soft/30">
                           <td className="px-3 py-3 lg:px-4">
                             <span className="block font-mono text-xs font-semibold text-accent">
                               {row.codigo}
@@ -608,7 +608,7 @@ export function AdminDashboard() {
             )}
           </Tabs.Content>
 
-          <Tabs.Content value="arcgis" className="space-y-3">
+          <Tabs.Content value="arcgis" className="geo-section-enter space-y-3">
             <div className="flex items-start gap-2 rounded-xl border border-status-pending/30 bg-status-pending-bg p-3.5 text-xs text-status-pending">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
@@ -663,7 +663,7 @@ export function AdminDashboard() {
                 )}
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-2xl border border-border-subtle bg-surface">
+              <div className="overflow-x-auto rounded-2xl border border-border-subtle bg-surface shadow-panel">
                 <table className="w-full border-collapse text-left text-sm">
                   <thead className="border-b border-border-subtle bg-muted text-xs font-semibold text-ink-secondary">
                     <tr>

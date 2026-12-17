@@ -301,14 +301,14 @@ export function AdminDetailDrawer({
   )?.id;
   const coverState = usePrivateInventoryPhoto(detail?.id, coverId, token);
   const coverSrc = coverId ? (coverState.status === 'ready' ? coverState.src : null) : fotoSrc;
-  const panelClass = "min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-4 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:px-6";
+  const panelClass = "geo-section-enter min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-4 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:px-6";
   const tabClass = "min-h-11 rounded-t-md border-b-2 border-transparent px-2 text-center text-sm font-semibold text-ink-secondary transition-colors data-[state=active]:border-accent data-[state=active]:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:px-4";
   const bottomPadding = { paddingBottom: 'max(16px, var(--safe-bottom))' };
 
   return (
     <Dialog.Root open={Boolean(establishmentId)} onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[1550] bg-ink-primary/45" />
+        <Dialog.Overlay className="geo-overlay-enter fixed inset-0 z-[1550] bg-ink-primary/45 backdrop-blur-[2px]" />
         <Dialog.Content
           onOpenAutoFocus={() => {
             if (document.activeElement instanceof HTMLElement) returnFocusRef.current = document.activeElement;
@@ -325,7 +325,7 @@ export function AdminDetailDrawer({
               trigger.focus({ preventScroll: true });
             }
           }}
-          className="fixed inset-0 z-[1570] flex h-[100dvh] w-full flex-col overflow-hidden bg-surface shadow-float md:m-auto md:h-[min(90dvh,900px)] md:w-[calc(100%_-_3rem)] md:max-w-6xl md:rounded-2xl"
+          className="geo-dialog-enter fixed inset-0 z-[1570] flex h-[100dvh] w-full flex-col overflow-hidden bg-surface shadow-panel-lift md:m-auto md:h-[min(90dvh,900px)] md:w-[calc(100%_-_3rem)] md:max-w-6xl md:rounded-2xl"
         >
           <header className="shrink-0 border-b border-border-subtle bg-surface px-4 pb-3 sm:flex sm:items-center sm:justify-between sm:gap-5 sm:px-6 sm:pb-4"
             style={{ paddingTop: 'max(8px, var(--safe-top))' }}>
@@ -338,7 +338,7 @@ export function AdminDetailDrawer({
             <div className="flex min-w-0 items-center gap-3 sm:pt-1">
               {detail && (
                 coverSrc ? (
-                  <img src={coverSrc} alt={coverId ? 'Portada privada del establecimiento' : `Fotografía ${detail.nombre}`}
+                  <img src={coverSrc} alt={coverId ? 'Portada del establecimiento' : `Fotografía ${detail.nombre}`}
                     className="h-14 w-14 shrink-0 rounded-lg bg-muted object-cover sm:h-16 sm:w-16" />
                 ) : (
                   <div className="grid h-14 w-14 shrink-0 place-items-center rounded-lg bg-muted text-ink-muted sm:h-16 sm:w-16">
@@ -766,7 +766,7 @@ function FichaACInspectionSection({ detail, token, onViewCollector }: {
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       {/* Autoría vs Responsable + Identificación */}
-      <section aria-label="Inspección autorizada Ficha A" className="min-w-0 space-y-4 rounded-xl border border-border-subtle px-4 py-3.5 text-sm">
+      <section aria-label="Inspección autorizada Ficha A" className="min-w-0 space-y-4 rounded-xl border border-border-subtle bg-surface px-4 py-3.5 text-sm shadow-panel">
         <h3 className="text-base font-semibold text-ink-primary">Datos del establecimiento</h3>
 
         <div className="grid gap-4 border-t border-border-subtle pt-3 sm:grid-cols-2">
@@ -848,7 +848,7 @@ function FichaACInspectionSection({ detail, token, onViewCollector }: {
       </section>
 
       {/* Anexo C - Priorización completa */}
-      <section aria-label="Priorización Anexo C" className="min-w-0 space-y-3 rounded-xl border border-border-subtle px-4 py-3.5 text-xs">
+      <section aria-label="Priorización Anexo C" className="min-w-0 space-y-3 rounded-xl border border-border-subtle bg-surface px-4 py-3.5 text-xs shadow-panel">
         <h3 className="text-base font-semibold text-ink-primary">Priorización técnica (Anexo C)</h3>
         {latestEval ? (
           <EvaluationCard title="Evaluación vigente" evaluation={latestEval} />
