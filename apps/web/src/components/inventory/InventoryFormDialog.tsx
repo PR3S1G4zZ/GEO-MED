@@ -117,6 +117,15 @@ interface PhotoPreview extends InventoryEditPhotoInput {
 type PrioritizationDraft = Record<InventoryPrioritizationCriterion, string>;
 type ObservationDraft = Record<InventoryPrioritizationCriterion, string>;
 
+const INVENTORY_CATEGORIES: readonly string[] = [
+  'Patrimonio cultural',
+  'Recreación',
+  'Gastronomía',
+  'Deporte',
+  'Naturaleza',
+];
+const OTHER_CATEGORY = '__other__';
+
 interface GeneralFormValues {
   sector_codigo: InventorySectorCode | '';
   ruta: string;
@@ -843,6 +852,7 @@ export function InventoryFormDialog({
   const sectionRefs = useRef<Partial<Record<BlockSectionId, HTMLElement | null>>>({});
 
   const [values, setValues] = useState<GeneralFormValues>(EMPTY_GENERAL);
+  const [choosingOtherCategory, setChoosingOtherCategory] = useState(false);
   const [operacion, setOperacion] = useState<OperacionFormState>(() => createEmptyOperacion());
   const [servicios, setServicios] = useState<ServiciosFormState>(() => createEmptyServicios());
   const [accesibilidad, setAccesibilidad] = useState<AccesibilidadFormState>(() =>
@@ -912,6 +922,7 @@ export function InventoryFormDialog({
     let cancelled = false;
     if (!open) {
       setValues(EMPTY_GENERAL);
+      setChoosingOtherCategory(false);
       setOperacion(createEmptyOperacion());
       setServicios(createEmptyServicios());
       setAccesibilidad(createEmptyAccesibilidad());
@@ -934,6 +945,7 @@ export function InventoryFormDialog({
 
     const source = initialRecord ?? initialDraft;
     setValues(source ? hydrateGeneral(source) : EMPTY_GENERAL);
+    setChoosingOtherCategory(false);
     setOperacion(source ? hydrateOperacion(source) : createEmptyOperacion());
     setServicios(source ? hydrateServicios(source) : createEmptyServicios());
     setAccesibilidad(source ? hydrateAccesibilidad(source) : createEmptyAccesibilidad());
@@ -1594,6 +1606,9 @@ export function InventoryFormDialog({
         opt.subruta === values.subruta
     );
 
+  const customCategory = choosingOtherCategory ||
+    (Boolean(values.categoria) && !INVENTORY_CATEGORIES.includes(values.categoria));
+
   const isLegacyCustomTipo =
     Boolean(values.tipo) &&
     !(INVENTORY_RECORD_TYPES as readonly string[]).includes(values.tipo);
@@ -1866,14 +1881,37 @@ export function InventoryFormDialog({
                     <label className={labelClassName} htmlFor="inventory-category">
                       Categoría
                     </label>
-                    <input
+                    <select
                       id="inventory-category"
-                      value={values.categoria}
-                      onChange={(event) => setValue('categoria', event.target.value)}
-                      maxLength={255}
+                      value={customCategory ? OTHER_CATEGORY : values.categoria}
+                      onChange={(event) => {
+                        const nextCategory = event.target.value;
+                        const isOther = nextCategory === OTHER_CATEGORY;
+                        setChoosingOtherCategory(isOther);
+                        setValue('categoria', isOther ? '' : nextCategory);
+                      }}
                       className={fieldClassName}
-                      placeholder="Ej. Patrimonio cultural, recreación, gastronomía"
-                    />
+                    >
+                      <option value="">Selecciona una categoría</option>
+                      {INVENTORY_CATEGORIES.map((category) => (
+                        <option key={category} value={category}>{category}</option>
+                      ))}
+                      <option value={OTHER_CATEGORY}>Otra</option>
+                    </select>
+                    {customCategory && (
+                      <div className="mt-2">
+                        <label className={labelClassName} htmlFor="inventory-category-other">
+                          Especifica la categoría
+                        </label>
+                        <input
+                          id="inventory-category-other"
+                          value={values.categoria}
+                          onChange={(event) => setValue('categoria', event.target.value)}
+                          maxLength={255}
+                          className={fieldClassName}
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div>

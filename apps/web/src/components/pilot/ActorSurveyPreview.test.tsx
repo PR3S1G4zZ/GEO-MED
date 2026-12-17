@@ -145,6 +145,15 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     expect(screen.getByLabelText('Sugerencias')).toBeInTheDocument();
   });
 
+  it('conserva las preguntas abiertas sin el rótulo Anexo B ni ejemplos ficticios dentro de los campos', () => {
+    renderSurvey({ capture: true });
+    expect(screen.getByRole('heading', { name: /^Preguntas abiertas$/ })).toBeVisible();
+    expect(screen.queryByText(/campos opcionales para texto ficticio/i)).not.toBeInTheDocument();
+    for (const label of ['¿Qué fue lo mejor del recorrido?', '¿Qué mejoraría?', 'Sugerencias']) {
+      expect(screen.getByLabelText(label)).not.toHaveAttribute('placeholder');
+    }
+  });
+
   it('mantiene separado el promedio de las ocho dimensiones frente a valoración global y recomendación', async () => {
     const user = userEvent.setup();
     renderSurvey();

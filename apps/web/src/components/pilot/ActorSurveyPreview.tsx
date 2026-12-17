@@ -590,11 +590,8 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
             >
               <div className="mb-4">
                 <h2 id="pilot-feedback-heading" className="font-display text-lg font-semibold">
-                  Preguntas abiertas (Anexo B)
+                  Preguntas abiertas
                 </h2>
-                <p className="mt-1 text-sm text-ink-secondary">
-                  Campos opcionales para texto ficticio; no escribas nombres, teléfonos ni datos reales.
-                </p>
               </div>
               <div className="grid gap-4 sm:grid-cols-3">
                 <label className="block">
@@ -608,7 +605,6 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                       setBestPart(event.target.value);
                       setReviewRequested(false);
                     }}
-                    placeholder="Texto ficticio sobre fortalezas del recorrido..."
                     className="w-full resize-y rounded-xl border border-border-strong bg-surface p-3 text-base placeholder:text-ink-muted focus:border-brand-blue"
                   />
                 </label>
@@ -623,7 +619,6 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                       setWhatToImprove(event.target.value);
                       setReviewRequested(false);
                     }}
-                    placeholder="Texto ficticio sobre oportunidades de mejora..."
                     className="w-full resize-y rounded-xl border border-border-strong bg-surface p-3 text-base placeholder:text-ink-muted focus:border-brand-blue"
                   />
                 </label>
@@ -638,7 +633,6 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                       setSuggestions(event.target.value);
                       setReviewRequested(false);
                     }}
-                    placeholder="Sugerencia ficticia adicional..."
                     className="w-full resize-y rounded-xl border border-border-strong bg-surface p-3 text-base placeholder:text-ink-muted focus:border-brand-blue"
                   />
                 </label>

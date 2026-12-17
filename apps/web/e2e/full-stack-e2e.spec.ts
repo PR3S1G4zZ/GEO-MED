@@ -47,8 +47,9 @@ async function completeActorSurvey(page: Page, dialog: Locator, number: string) 
   for (const dimension of dimensions) {
     await survey.getByRole('radio', { name: `${dimension}: 4 de 5`, exact: true }).locator('xpath=..').click();
   }
-  await survey.getByRole('checkbox', { name: /tratamiento de datos de prueba/i }).check();
   const pad = survey.getByTestId('signature-canvas');
+  await expect(pad).toHaveCount(0);
+  await survey.getByRole('checkbox', { name: /tratamiento de datos de prueba/i }).check();
   await pad.scrollIntoViewIfNeeded();
   const box = (await pad.boundingBox())!;
   await page.mouse.move(box.x + 25, box.y + 50);
@@ -227,7 +228,10 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await dialog.getByLabel(/^Ruta \/ subruta/).selectOption('SEC-CUL');
     await dialog.getByLabel(/^Tipo de registro/).selectOption('Escenario');
     await dialog.getByRole('textbox', { name: 'Nombre', exact: true }).fill('Casa Cultural Ficticia Santa Elena E2E');
-    await dialog.getByLabel(/^Categoría/).fill('Patrimonio vivo y teatro comunitario');
+    const category = dialog.getByRole('combobox', { name: 'Categoría' });
+    await expect(category.getByRole('option').last()).toHaveText('Otra');
+    await category.selectOption({ label: 'Otra' });
+    await dialog.getByLabel('Especifica la categoría').fill('Patrimonio vivo y teatro comunitario');
     await dialog.getByLabel(/^Descripción/).fill('Punto ficticio completo para validar ficha única A+C.');
 
     // Block 2: Ubicación + independent Dirección & GPS

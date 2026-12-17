@@ -331,6 +331,27 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   }, 60_000);
 
+  it('permite escoger una categoría o escribir Otra y guarda el texto, no la opción del menú', async () => {
+    const user = userEvent.setup();
+    const { onSaveDraft } = renderDialog();
+    const category = screen.getByRole('combobox', { name: 'Categoría' });
+    expect(within(category).getAllByRole('option').at(-1)).toHaveTextContent('Otra');
+    await user.selectOptions(category, screen.getByRole('option', { name: 'Gastronomía' }));
+    expect(category).toHaveValue('Gastronomía');
+    expect(screen.queryByLabelText('Especifica la categoría')).not.toBeInTheDocument();
+    await user.selectOptions(category, screen.getByRole('option', { name: 'Otra' }));
+    await user.type(screen.getByLabelText('Especifica la categoría'), 'Oficios tradicionales');
+    await user.type(screen.getByRole('textbox', { name: 'Nombre', exact: true }), 'Taller de prueba');
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    await waitFor(() => expect(onSaveDraft.mock.calls[0]?.[0].categoria).toBe('Oficios tradicionales'));
+  });
+
+  it('muestra la categoría anterior sin cambiarla por Otra', async () => {
+    await act(async () => { renderDialog({ initialRecord: makeEditableRecord() }); });
+    expect(screen.getByRole('combobox', { name: 'Categoría' })).toHaveDisplayValue('Otra');
+    expect(screen.getByLabelText('Especifica la categoría')).toHaveValue('Cultural');
+  });
+
   it('mantiene dirección y GPS independientes y preserva el borrador cuando el GPS falla', async () => {
     const user = userEvent.setup({ delay: null });
     const { onSaveDraft } = renderDialog();
