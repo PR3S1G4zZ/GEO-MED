@@ -220,8 +220,8 @@ func TestPostgresInventoryCommitEditAndPrivatePhotoTransactions(t *testing.T) {
 		t.Fatalf("inventory commit should assign a sector code once, code=%q idempotent=%v", created.Codigo, idempotent)
 	}
 	photos, err := repo.ListInventoryPhotos(ctx, establishmentID)
-	if err != nil || len(photos) != 2 || photos[0].ID != photoIDs[0] || !photos[0].EsPrivado {
-		t.Fatalf("inventory commit should persist private photo UUIDs in order: photos=%+v err=%v", photos, err)
+	if err != nil || len(photos) != 2 || photos[0].ID != photoIDs[0] || photos[0].EsPrivado || !photos[1].EsPrivado {
+		t.Fatalf("inventory commit should persist photo UUIDs in order with only the cover public: photos=%+v err=%v", photos, err)
 	}
 	createdDetail, _, err := repo.GetAdminByID(ctx, establishmentID)
 	if err != nil || createdDetail.CreadoPor == nil || *createdDetail.CreadoPor != actorID || createdDetail.CreadoPorNombre != "Recolector de integración" {

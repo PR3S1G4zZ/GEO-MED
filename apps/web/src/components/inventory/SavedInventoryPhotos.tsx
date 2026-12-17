@@ -51,7 +51,7 @@ export function SavedInventoryPhotos({ recordId, token, photos }: { recordId: st
   if (!photos?.length) return null;
   const ordered = [...photos].sort((a, b) => a.orden - b.orden);
   return (
-    <section aria-label="Fotografías privadas de la ficha" className="space-y-2">
+    <section aria-label="Fotografías de la ficha" className="space-y-2">
       <h4 className="text-sm font-semibold text-ink-primary">Fotos del punto</h4>
       <ul className="grid grid-cols-2 gap-2">
         {ordered.map(({ id: photoId }, index) => <SavedPhoto key={photoId} id={recordId} photoId={photoId} token={token} index={index} />)}

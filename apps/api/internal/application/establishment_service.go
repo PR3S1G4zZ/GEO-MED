@@ -28,6 +28,10 @@ func ToPublicProjection(e domain.Establecimiento) domain.PublicEstablecimiento {
 		u := fmt.Sprintf("/api/v1/files/public/%s", e.MiniaturaArchivoID.String())
 		miniURL = &u
 	}
+	if e.PortadaFotoID != nil {
+		u := fmt.Sprintf("/api/v1/establishments/%s/cover/%s", e.ID, e.PortadaFotoID)
+		fotoURL, miniURL = &u, &u
+	}
 	tipo, ruta, subruta := e.Tipo, e.Ruta, e.Subruta
 	if e.Ficha != nil {
 		if tipo == "" {

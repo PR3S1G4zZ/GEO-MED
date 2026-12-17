@@ -142,6 +142,7 @@ type Establecimiento struct {
 	Prioritization      *PrioritizationResult `json:"-"`
 	FotografiaArchivoID *uuid.UUID            `json:"-"`
 	MiniaturaArchivoID  *uuid.UUID            `json:"-"`
+	PortadaFotoID       *uuid.UUID            `json:"-"`
 	FirmaArchivoID      *uuid.UUID            `json:"-"`
 }
 

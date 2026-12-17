@@ -3172,6 +3172,7 @@ export function InventoryFormDialog({
                             <p className="mt-1 text-xs text-ink-secondary">
                               Orden {index + 1} de {photos.length}
                             </p>
+                            {index === 0 && <p className="mt-0.5 text-xs font-semibold text-accent">Se publica en el mapa</p>}
                           </div>
                         </div>
 

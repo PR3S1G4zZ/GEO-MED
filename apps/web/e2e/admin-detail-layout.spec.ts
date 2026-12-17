@@ -87,7 +87,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(modal.getByText('Referencia de prueba')).toBeVisible();
     await expect(modal.getByRole('heading', { name: 'Operación' })).toHaveCount(0);
     await expect(modal.getByRole('heading', { name: 'Servicios' })).toHaveCount(0);
-    await expect(modal.getByRole('img', { name: 'Portada privada del establecimiento' })).toBeVisible();
+    await expect(modal.getByRole('img', { name: 'Portada del establecimiento' })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath(`detalle-${viewport.width}.png`) });
     expect(photoRequests).toEqual([{ path: `/api/v1/inventory/${primary}/photos/${photo}`, authorization: 'Bearer admin-layout-test-only' }]);
     await modal.getByRole('tab', { name: 'Evidencias' }).click();

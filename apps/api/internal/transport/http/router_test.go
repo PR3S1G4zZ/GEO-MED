@@ -470,8 +470,8 @@ func TestInventorySyncScoringPhotosPrivacyAndAdminPermissions(t *testing.T) {
 	if committed.Establishment.Prioritization.PuntajeTotal != 70 || committed.Establishment.Prioritization.Clasificacion != "incluida" {
 		t.Fatalf("unexpected server prioritization result: %+v", committed.Establishment.Prioritization)
 	}
-	if len(committed.Establishment.Fotografias) != 2 || committed.Establishment.Fotografias[0].ID != photoIDs[0] || !committed.Establishment.Fotografias[0].EsPrivado {
-		t.Fatalf("expected two private committed photos, got %+v", committed.Establishment.Fotografias)
+	if len(committed.Establishment.Fotografias) != 2 || committed.Establishment.Fotografias[0].ID != photoIDs[0] || committed.Establishment.Fotografias[0].EsPrivado || !committed.Establishment.Fotografias[1].EsPrivado {
+		t.Fatalf("expected a public cover and a private second photo, got %+v", committed.Establishment.Fotografias)
 	}
 
 	stored, err := repo.GetByID(t.Context(), id)
@@ -499,6 +499,32 @@ func TestInventorySyncScoringPhotosPrivacyAndAdminPermissions(t *testing.T) {
 		if publicRec.Code != http.StatusOK || strings.Contains(publicRec.Body.String(), "contacto reservado") || strings.Contains(publicRec.Body.String(), "Dirección privada") || strings.Contains(publicRec.Body.String(), "fotografias") {
 			t.Fatalf("public response leaked private inventory fields (%d): %s", publicRec.Code, publicRec.Body.String())
 		}
+	}
+	// Solo la portada se publica, con una URL propia y sin exponer la galería.
+	var publicList struct {
+		Items []struct {
+			ID           uuid.UUID `json:"id"`
+			MiniaturaURL *string   `json:"miniatura_url"`
+		} `json:"items"`
+	}
+	listRec := httptest.NewRecorder()
+	h.ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/v1/establishments", nil))
+	if err := json.Unmarshal(listRec.Body.Bytes(), &publicList); err != nil {
+		t.Fatal(err)
+	}
+	coverPath := "/api/v1/establishments/" + id.String() + "/cover/" + photoIDs[0].String()
+	if len(publicList.Items) != 1 || publicList.Items[0].MiniaturaURL == nil || *publicList.Items[0].MiniaturaURL != coverPath {
+		t.Fatalf("public list should expose only the cover URL, got %s", listRec.Body.String())
+	}
+	coverRec := httptest.NewRecorder()
+	h.ServeHTTP(coverRec, httptest.NewRequest(http.MethodGet, coverPath, nil))
+	if coverRec.Code != http.StatusOK || coverRec.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatalf("anonymous visitors should read the cover, got %d %v", coverRec.Code, coverRec.Header())
+	}
+	secondRec := httptest.NewRecorder()
+	h.ServeHTTP(secondRec, httptest.NewRequest(http.MethodGet, "/api/v1/establishments/"+id.String()+"/cover/"+photoIDs[1].String(), nil))
+	if secondRec.Code != http.StatusNotFound {
+		t.Fatalf("a non-cover photo must stay private, got %d", secondRec.Code)
 	}
 	publicPhotoReq := httptest.NewRequest(http.MethodGet, "/api/v1/files/public/"+photoIDs[0].String(), nil)
 	publicPhotoRec := httptest.NewRecorder()

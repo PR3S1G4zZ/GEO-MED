@@ -171,12 +171,13 @@ func (r *Repository) ListPublic(ctx context.Context, filter domain.Establishment
 			ST_X(e.ubicacion), ST_Y(e.ubicacion), e.precision_gps,
 			e.fecha_captura, e.fecha_sincronizacion, e.estado,
 			COALESCE(e.sector_codigo, ''), COALESCE(e.tipo, ''), COALESCE(e.ruta, ''), COALESCE(e.subruta, ''),
-			af.id, am.id
+			af.id, am.id, pf.id
 		FROM establecimientos e
 		JOIN comunas_corregimientos c ON c.codigo = e.comuna_codigo
 		LEFT JOIN barrios b ON b.codigo = e.barrio_codigo
 		LEFT JOIN archivos af ON af.establecimiento_id = e.id AND af.tipo = 'fotografia'
 		LEFT JOIN archivos am ON am.establecimiento_id = e.id AND am.tipo = 'miniatura'
+		LEFT JOIN establecimiento_fotografias pf ON pf.establecimiento_id = e.id AND NOT pf.es_privado
 		WHERE %s
 		ORDER BY e.codigo ASC
 		LIMIT $%d OFFSET $%d
@@ -199,7 +200,7 @@ func (r *Repository) ListPublic(ctx context.Context, filter domain.Establishment
 			&e.Longitud, &e.Latitud, &e.PrecisionGPS,
 			&e.FechaCaptura, &e.FechaSincronizacion, &e.Estado,
 			&e.SectorCodigo, &e.Tipo, &e.Ruta, &e.Subruta,
-			&e.FotografiaArchivoID, &e.MiniaturaArchivoID,
+			&e.FotografiaArchivoID, &e.MiniaturaArchivoID, &e.PortadaFotoID,
 		); err != nil {
 			return nil, 0, err
 		}
@@ -218,12 +219,13 @@ func (r *Repository) GetPublicByID(ctx context.Context, id uuid.UUID) (*domain.E
 			ST_X(e.ubicacion), ST_Y(e.ubicacion), e.precision_gps,
 			e.fecha_captura, e.fecha_sincronizacion, e.estado,
 			COALESCE(e.sector_codigo, ''), COALESCE(e.tipo, ''), COALESCE(e.ruta, ''), COALESCE(e.subruta, ''),
-			af.id, am.id
+			af.id, am.id, pf.id
 		FROM establecimientos e
 		JOIN comunas_corregimientos c ON c.codigo = e.comuna_codigo
 		LEFT JOIN barrios b ON b.codigo = e.barrio_codigo
 		LEFT JOIN archivos af ON af.establecimiento_id = e.id AND af.tipo = 'fotografia'
 		LEFT JOIN archivos am ON am.establecimiento_id = e.id AND am.tipo = 'miniatura'
+		LEFT JOIN establecimiento_fotografias pf ON pf.establecimiento_id = e.id AND NOT pf.es_privado
 		WHERE e.id = $1 AND e.estado = 'activo'
 	`, id).Scan(
 		&e.ID, &e.Codigo, &e.Nombre,
@@ -232,7 +234,7 @@ func (r *Repository) GetPublicByID(ctx context.Context, id uuid.UUID) (*domain.E
 		&e.Longitud, &e.Latitud, &e.PrecisionGPS,
 		&e.FechaCaptura, &e.FechaSincronizacion, &e.Estado,
 		&e.SectorCodigo, &e.Tipo, &e.Ruta, &e.Subruta,
-		&e.FotografiaArchivoID, &e.MiniaturaArchivoID,
+		&e.FotografiaArchivoID, &e.MiniaturaArchivoID, &e.PortadaFotoID,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

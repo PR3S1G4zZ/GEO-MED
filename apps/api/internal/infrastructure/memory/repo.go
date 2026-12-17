@@ -134,9 +134,20 @@ func (m *Repo) ListPublic(_ context.Context, filter domain.EstablishmentFilter) 
 				continue
 			}
 		}
-		out = append(out, *e)
+		copyEst := *e
+		copyEst.PortadaFotoID = m.coverPhotoIDUnlocked(e.ID)
+		out = append(out, copyEst)
 	}
 	return out, len(out), nil
+}
+
+func (m *Repo) coverPhotoIDUnlocked(id uuid.UUID) *uuid.UUID {
+	for _, photo := range m.listInventoryPhotosUnlocked(id) {
+		if !photo.EsPrivado {
+			return &photo.ID
+		}
+	}
+	return nil
 }
 
 func (m *Repo) GetPublicByID(_ context.Context, id uuid.UUID) (*domain.Establecimiento, error) {
@@ -148,6 +159,7 @@ func (m *Repo) GetPublicByID(_ context.Context, id uuid.UUID) (*domain.Estableci
 	}
 	copyEst := *e
 	copyEst.Responsable = ""
+	copyEst.PortadaFotoID = m.coverPhotoIDUnlocked(id)
 	return &copyEst, nil
 }
 
@@ -449,6 +461,7 @@ func (m *Repo) GetInventoryPhoto(_ context.Context, establecimientoID, photoID u
 		return nil, domain.ErrNotFound
 	}
 	copyPhoto := photo
+	copyPhoto.EsPrivado = photo.Orden != 1
 	copyPhoto.CreadoPor = cloneUUID(photo.CreadoPor)
 	return &copyPhoto, nil
 }
@@ -458,6 +471,7 @@ func (m *Repo) listInventoryPhotosUnlocked(establecimientoID uuid.UUID) []domain
 	for _, photo := range m.inventoryPhotos {
 		if photo.EstablecimientoID == establecimientoID && photo.EliminadaEn == nil {
 			copyPhoto := photo
+			copyPhoto.EsPrivado = photo.Orden != 1
 			copyPhoto.CreadoPor = cloneUUID(photo.CreadoPor)
 			copyPhoto.EliminadaPor = cloneUUID(photo.EliminadaPor)
 			photos = append(photos, copyPhoto)
@@ -728,6 +742,7 @@ func (m *Repo) SaveInventoryPhoto(_ context.Context, id uuid.UUID, photo domain.
 	if existing, exists := m.inventoryPhotos[photo.ID]; exists {
 		if existing.EstablecimientoID == id && existing.EliminadaEn == nil && strings.EqualFold(existing.SHA256, photo.SHA256) {
 			copyPhoto := existing
+			copyPhoto.EsPrivado = existing.Orden != 1
 			return &copyPhoto, nil
 		}
 		return nil, domain.ErrConflict
@@ -747,6 +762,7 @@ func (m *Repo) SaveInventoryPhoto(_ context.Context, id uuid.UUID, photo domain.
 		return nil, domain.ErrPhotoLimit
 	}
 	photo.Orden = order
+	photo.EsPrivado = order != 1
 	photo.CreadoPor = cloneUUID(&actorID)
 	photo.EliminadaEn, photo.EliminadaPor = nil, nil
 	m.inventoryPhotos[photo.ID] = photo

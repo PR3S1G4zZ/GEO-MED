@@ -236,7 +236,7 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
     expect(screen.getByText('Observación histórica previa')).toBeInTheDocument();
   });
 
-  it('muestra la portada y carga todas las fotografías privadas al abrir Evidencias', async () => {
+  it('muestra la portada y carga todas las fotografías al abrir Evidencias', async () => {
     const detail = {
       id: 'ficha-1', codigo: 'DEP-001', nombre: 'Punto de prueba', estado: 'activo',
       fotografias: [{ id: 'foto-2', orden: 2 }, { id: 'foto-1', orden: 1 }],
@@ -251,10 +251,10 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
     vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: makeUrl, revokeObjectURL: revokeUrl }));
     try {
       const { unmount } = render(<AdminDetailDrawer establishmentId={detail.id} token="adm-jwt" onClose={vi.fn()} onUpdated={vi.fn(async () => {})} />);
-      expect(await screen.findByRole('img', { name: 'Portada privada del establecimiento' })).toBeVisible();
+      expect(await screen.findByRole('img', { name: 'Portada del establecimiento' })).toBeVisible();
       await userEvent.click(screen.getByRole('tab', { name: 'Evidencias' }));
       expect(await screen.findByRole('img', { name: 'Foto 1' })).toHaveAttribute('src', 'blob:galeria-privada');
-      expect(screen.getByText('Portada privada')).toBeVisible();
+      expect(screen.getByText('Portada pública')).toBeVisible();
       expect(fetchPhoto).toHaveBeenCalledTimes(2);
       expect(fetchPhoto).toHaveBeenCalledWith('ficha-1', 'foto-1', 'adm-jwt');
       expect(fetchPhoto).toHaveBeenCalledWith('ficha-1', 'foto-2', 'adm-jwt');
@@ -267,7 +267,7 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
     }
   });
 
-  it('cambia la portada privada de una ficha inactiva sin cambiar su estado', async () => {
+  it('cambia la portada de una ficha inactiva sin cambiar su estado', async () => {
     const detail = {
       id: 'ficha-orden', codigo: 'DEP-002', nombre: 'Registro inactivo', estado: 'inactivo', sector_codigo: 'DEP',
       fotografias: [{ id: 'portada', orden: 1 }, { id: 'segunda', orden: 2 }],

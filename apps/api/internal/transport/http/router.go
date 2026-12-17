@@ -91,6 +91,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 		// Public exploration endpoints (strictly omit responsable, consent, signature)
 		api.Get("/establishments", handleListPublic(deps.Establishments))
 		api.Get("/establishments/{id}/public", handleGetPublic(deps.Establishments))
+		api.Get("/establishments/{id}/cover/{photoId}", handleGetPublicCover(deps.Repo, deps.Storage))
 		api.Get("/files/public/{archivoId}", handleGetPublicFile(deps.Repo, deps.Storage))
 
 		// Signed or administrator-authenticated private signature download
@@ -592,6 +593,34 @@ func handleGetPublicFile(repo domain.GeospatialRepository, store domain.FileStor
 	}
 }
 
+func handleGetPublicCover(repo domain.GeospatialRepository, store domain.FileStorage) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador UUID inválido")
+			return
+		}
+		photoID, err := uuid.Parse(chi.URLParam(r, "photoId"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador de fotografía inválido")
+			return
+		}
+		// Solo los establecimientos activos exponen su portada.
+		if _, err := repo.GetPublicByID(r.Context(), id); err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		photo, err := repo.GetInventoryPhoto(r.Context(), id, photoID)
+		if err == nil && photo.EsPrivado {
+			err = domain.ErrNotFound
+		}
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		streamFile(w, r, store, &domain.Archivo{StorageKey: photo.StorageKey, MimeType: photo.MimeType})
+	}
+}
 func handleGetPrivateFile(auth *application.AuthService, repo domain.GeospatialRepository, store domain.FileStorage) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(chi.URLParam(r, "archivoId"))

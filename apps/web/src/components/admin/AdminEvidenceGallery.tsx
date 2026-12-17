@@ -50,7 +50,7 @@ function PrivatePhoto({ establishmentId, token, photoId, index, portada = false,
 
   return (
     <li className="min-w-0 space-y-1">
-      <p className="text-xs font-semibold text-ink-secondary">{portada ? 'Portada privada' : `Foto ${index}`}</p>
+      <p className="text-xs font-semibold text-ink-secondary">{portada ? 'Portada pública' : `Foto ${index}`}</p>
       {available ? (
         <img
           src={state.src}
@@ -136,7 +136,7 @@ export function AdminEvidenceGallery({ establishmentId, token, photos, coverStat
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <span className="text-xs text-ink-secondary">{ordered.length} {ordered.length === 1 ? 'foto privada' : 'fotos privadas'}</span>
+        <span className="text-xs text-ink-secondary">{ordered.length} {ordered.length === 1 ? 'foto' : 'fotos'}</span>
         {onPhotosUpdated && (
           <button type="button" aria-expanded={editing} aria-controls={editing ? id : undefined}
             onClick={() => { setEditing(!editing); setReplacement(null); setError(''); }} className={buttonClass} disabled={locked}>
