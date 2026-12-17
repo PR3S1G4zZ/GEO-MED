@@ -226,6 +226,27 @@ async function seedSyntheticPendingLegacyRecord(page: Page) {
 }
 
 test.describe('Navegación del inventario territorial', () => {
+  test('muestra la portada autorizada en el marcador y no solicita una URL privada', async ({ page }) => {
+    const approvedCover = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jAioAAAAASUVORK5CYII=';
+    const privateCover = '/api/v1/files/private/portada-sintetica';
+    const requests: string[] = [];
+    page.on('request', (request) => requests.push(new URL(request.url()).pathname));
+    await stubNetwork(page, [
+      { ...publicInventoryFixture(INVENTORY_ID, 'Portada autorizada', 'Subruta alfa'), foto_portada_url: approvedCover },
+      { ...publicInventoryFixture(PUBLIC_INVENTORY_B_ID, 'Portada privada', 'Subruta beta'), miniatura_url: privateCover },
+    ]);
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+    const visibleMarker = page.locator(`[data-inventory-marker-id="${INVENTORY_ID}"]`);
+    const restrictedMarker = page.locator(`[data-inventory-marker-id="${PUBLIC_INVENTORY_B_ID}"]`);
+    await expect(visibleMarker.locator('img')).toHaveAttribute('src', approvedCover);
+    await expect.poll(() => visibleMarker.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
+    await expect(restrictedMarker.locator('svg')).toHaveCount(1);
+    await expect(restrictedMarker.locator('img')).toHaveCount(0);
+    await expect(restrictedMarker.getByText('F', { exact: true })).toHaveCount(0);
+    expect(requests).not.toContain(privateCover);
+  });
+
   test('muestra el inventario remoto por ruta y subruta sin sesión ni campos privados', async ({ page }) => {
     const publicItems = [
       publicInventoryFixture(INVENTORY_ID, 'Cancha remota pública alfa', 'Subruta pública alfa'),
