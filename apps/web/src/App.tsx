@@ -715,6 +715,9 @@ export function App() {
         open={syncDrawerOpen}
         onOpenChange={setSyncDrawerOpen}
         records={visibleLocalRecords}
+        collectorAccess={authSession?.user.rol === 'recolector'
+          ? { userId: authSession.user.id, token: authSession.token }
+          : undefined}
         isOnline={isOnline}
         isSyncing={isSyncing}
         isAuthenticated={Boolean(authSession?.token)}

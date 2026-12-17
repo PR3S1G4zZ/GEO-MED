@@ -1,3 +1,4 @@
+import { CollectorRecords } from './CollectorRecords';
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
@@ -17,6 +18,7 @@ interface SyncQueueDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   records: LocalEstablishmentRecord[];
+  collectorAccess?: { userId: string; token: string };
   isOnline: boolean;
   isSyncing: boolean;
   isAuthenticated: boolean;
@@ -32,6 +34,7 @@ export function SyncQueueDrawer({
   open,
   onOpenChange,
   records,
+  collectorAccess,
   isOnline,
   isSyncing,
   isAuthenticated,
@@ -61,7 +64,11 @@ export function SyncQueueDrawer({
   }, [open]);
 
   const [recordFilter, setRecordFilter] = useState<'all' | 'draft' | 'pending'>('all');
-  const visibleRecords = records.filter((record) =>
+  const [remoteIds, setRemoteIds] = useState<Set<string>>(() => new Set());
+  const deviceRecords = collectorAccess && isOnline && recordFilter === 'all'
+    ? records.filter((row) => row.sync_state !== 'synced' || !remoteIds.has(row.id.toLowerCase()))
+    : records;
+  const visibleRecords = deviceRecords.filter((record) =>
     recordFilter === 'all' ||
     (recordFilter === 'draft' ? record.sync_state === 'draft' : ['pending', 'failed', 'syncing'].includes(record.sync_state))
   );
@@ -83,7 +90,7 @@ export function SyncQueueDrawer({
                 Mis registros
               </Dialog.Title>
               <Dialog.Description className="mt-1 text-[13px] text-ink-secondary">
-                Registros guardados en este dispositivo.
+                {collectorAccess ? 'Fichas sincronizadas y registros de este dispositivo.' : 'Registros guardados en este dispositivo.'}
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
@@ -151,8 +158,13 @@ export function SyncQueueDrawer({
                   onClick={() => setRecordFilter(value)}>{label}</button>
               ))}
             </div>
+            {open && collectorAccess && recordFilter === 'all' && (
+              isOnline
+                ? <CollectorRecords key={collectorAccess.userId} token={collectorAccess.token} onRowsChange={setRemoteIds} />
+                : <p className="text-xs text-ink-secondary">Conéctate para consultar tus fichas sincronizadas en otros dispositivos.</p>
+            )}
             {/* Records List */}
-            {records.length === 0 ? (
+            {deviceRecords.length === 0 ? (
               <div className="py-3">
                 <p className="text-sm font-semibold text-ink-primary">
                   No hay registros en este dispositivo

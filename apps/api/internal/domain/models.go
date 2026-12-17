@@ -61,13 +61,14 @@ type Role string
 
 // User represents an authenticated system account.
 type User struct {
-	ID           uuid.UUID `json:"id"`
-	Email        string    `json:"email"`
-	Nombre       string    `json:"nombre"`
-	PasswordHash string    `json:"-"`
-	Rol          string    `json:"rol"`
-	Activo       bool      `json:"activo"`
-	CreadoEn     time.Time `json:"creado_en"`
+	ID             uuid.UUID `json:"id"`
+	Email          string    `json:"email"`
+	Nombre         string    `json:"nombre"`
+	PasswordHash   string    `json:"-"`
+	SessionVersion int64     `json:"-"`
+	Rol            string    `json:"rol"`
+	Activo         bool      `json:"activo"`
+	CreadoEn       time.Time `json:"creado_en"`
 }
 
 // ComunaCorregimiento represents an official urban comuna or rural corregimiento in Medellín.

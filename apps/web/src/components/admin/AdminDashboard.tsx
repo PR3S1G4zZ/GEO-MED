@@ -1,3 +1,4 @@
+import { AdminCollectorAccounts } from './AdminCollectorAccounts';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Tabs from '@radix-ui/react-tabs';
@@ -98,6 +99,7 @@ export function AdminDashboard() {
   const setLoginModalOpen = useAppStore((s) => s.setLoginModalOpen);
 
   const [search, setSearch] = useState('');
+  const [showAccounts, setShowAccounts] = useState(false);
   const [comuna, setComuna] = useState('');
   const [barrio, setBarrio] = useState('');
   const [estadoFilter, setEstadoFilter] = useState('');
@@ -207,6 +209,8 @@ export function AdminDashboard() {
     ]);
   };
 
+  if (showAccounts) return <AdminCollectorAccounts token={token} onBack={() => setShowAccounts(false)} />;
+
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-ink-primary">
       {/* Top Bar */}
@@ -235,6 +239,9 @@ export function AdminDashboard() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="min-h-11 rounded-full border border-border-strong bg-surface px-4 text-sm font-semibold" onClick={() => setShowAccounts(true)}>
+              Usuarios
+            </button>
             <button
               type="button"
               disabled={exporting}

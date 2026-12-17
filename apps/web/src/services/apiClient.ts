@@ -25,6 +25,15 @@ export type CommittedActorSurvey = Omit<InventoryActorSurvey, 'firma_data_url'> 
   tiene_firma: boolean;
 };
 
+export interface CollectorInventoryRow {
+  id: string;
+  codigo: string;
+  nombre: string;
+  estado: string;
+  sector_codigo: string;
+  fecha_captura: string;
+}
+
 export class ApiError extends Error {
   status: number;
   code?: string;
@@ -233,11 +242,20 @@ export const apiClient = {
     });
   },
 
-  async fetchInventoryDetail(id: string, token: string): Promise<InventoryPrivateDetailResponse> {
+  async fetchInventoryDetail(id: string, token: string, signal?: AbortSignal): Promise<InventoryPrivateDetailResponse> {
     return requestJSON(`/inventory/${encodeURIComponent(id)}`, {
       method: 'GET',
       token,
+      signal,
+      cache: 'no-store',
     });
+  },
+
+  async fetchCollectorInventory(token: string, offset: number, signal?: AbortSignal): Promise<{
+    items: CollectorInventoryRow[];
+    next_offset: number | null;
+  }> {
+    return requestJSON(`/inventory/mine?limit=30&offset=${offset}`, { token, signal, cache: 'no-store' });
   },
 
   async fetchCommittedActorSurvey(id: string, token: string, signal?: AbortSignal): Promise<CommittedActorSurvey> {

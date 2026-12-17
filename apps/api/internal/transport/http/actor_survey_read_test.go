@@ -2,6 +2,7 @@ package http_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"image"
@@ -38,10 +39,26 @@ func (s withActorSurvey) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func TestCommittedActorSurveyReadOnlyEvidence(t *testing.T) {
-	h, _ := setupTestServer(t, 1001, true)
+	h, repo := setupTestServer(t, 1001, true)
 	owner := loginAs(t, h, "recolector.demo@medellin.local", "Recolector2026!")
 	admin := loginAs(t, h, "admin.demo@medellin.local", "AdminGeo2026!")
-	other := signedTestToken(t, uuid.New(), domain.RoleRecolector)
+	otherID := uuid.New()
+	// The account-management implementation additionally checks persisted session accounts.
+	// Exercise record-level authorization with a real second collector when available.
+	if creator, ok := any(repo).(interface {
+		CreateCollector(context.Context, uuid.UUID, domain.User) (*domain.User, error)
+	}); ok {
+		actor, err := repo.FindByEmail(t.Context(), "admin.demo@medellin.local")
+		if err != nil {
+			t.Fatal(err)
+		}
+		account, err := creator.CreateCollector(t.Context(), actor.ID, domain.User{Email: "other-survey@example.invalid", Nombre: "Otra cuenta"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		otherID = account.ID
+	}
+	other := signedTestToken(t, otherID, domain.RoleRecolector)
 	img := image.NewRGBA(image.Rect(0, 0, 20, 20))
 	for i := 2; i < 16; i++ {
 		img.SetRGBA(i, i, color.RGBA{A: 255})

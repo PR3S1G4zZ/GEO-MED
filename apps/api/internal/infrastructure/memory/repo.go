@@ -30,6 +30,7 @@ type Repo struct {
 	comunas         []domain.ComunaCorregimiento
 	barrios         []domain.Barrio
 	users           map[string]*domain.User
+	collectorAudits []collectorAuditEntry
 	estByID         map[uuid.UUID]*domain.Establecimiento
 	consents        map[uuid.UUID]*domain.Consentimiento
 	files           map[uuid.UUID]*domain.Archivo

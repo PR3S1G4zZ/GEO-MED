@@ -2,6 +2,7 @@ package http_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/medellin-pilot/establecimientos-api/internal/application"
 	"github.com/medellin-pilot/establecimientos-api/internal/config"
+	"github.com/medellin-pilot/establecimientos-api/internal/domain"
 	"github.com/medellin-pilot/establecimientos-api/internal/infrastructure/arcgis"
 	"github.com/medellin-pilot/establecimientos-api/internal/infrastructure/memory"
 	"github.com/medellin-pilot/establecimientos-api/internal/infrastructure/storage"
@@ -619,7 +621,15 @@ func TestInventoryOwnerAdminEditsAndPhotoTransactions(t *testing.T) {
 	h, repo := setupTestServer(t, 1001)
 	ownerToken := loginAs(t, h, "recolector.demo@medellin.local", "Recolector2026!")
 	adminToken := loginAs(t, h, "admin.demo@medellin.local", "AdminGeo2026!")
-	otherCollector := signedTestToken(t, uuid.New(), "recolector")
+	adminAccount, err := repo.FindByEmail(context.Background(), "admin.demo@medellin.local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherAccount, err := repo.CreateCollector(context.Background(), adminAccount.ID, domain.User{Email: "other@example.invalid", Nombre: "Otra cuenta"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherCollector := signedTestToken(t, otherAccount.ID, "recolector")
 	id := uuid.New()
 	committed, raw, photoIDs := syncInventoryFull(t, h, ownerToken, id, "SEC-CUL", 3.5, 5)
 	if committed.StatusCode != http.StatusCreated {

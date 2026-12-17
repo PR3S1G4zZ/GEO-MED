@@ -83,6 +83,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 			surveyGroup.Get("/inventory/{id}/actor-survey", handleReadActorSurvey(deps.Repo, false))
 			surveyGroup.Get("/inventory/{id}/actor-survey/signature", handleReadActorSurvey(deps.Repo, true))
 		})
+		api.Group(func(myInventory chi.Router) {
+			myInventory.Use(actorSurveyNoStore, RequireAuth(deps.Auth), RequireRole(domain.RoleRecolector))
+			myInventory.Get("/inventory/mine", handleCollectorInventory(deps.Repo))
+		})
+
 		// Public exploration endpoints (strictly omit responsable, consent, signature)
 		api.Get("/establishments", handleListPublic(deps.Establishments))
 		api.Get("/establishments/{id}/public", handleGetPublic(deps.Establishments))
@@ -136,6 +141,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 			// Strict Administrator-only routes
 			authGroup.Route("/admin", func(adminGroup chi.Router) {
 				adminGroup.Use(RequireRole(domain.RoleAdministrador))
+				if accounts, ok := deps.Repo.(domain.CollectorAccountRepository); ok {
+					registerCollectorAccounts(adminGroup, application.NewCollectorAccounts(accounts))
+				}
 				adminGroup.Get("/metrics", handleAdminMetrics(deps.Admin))
 				adminGroup.Get("/establishments", handleAdminList(deps.Establishments))
 				adminGroup.Get("/establishments/{id}", handleAdminDetail(deps.Establishments))
@@ -596,7 +604,7 @@ func handleGetPrivateFile(auth *application.AuthService, repo domain.GeospatialR
 		if exp != "" && sig != "" && auth.VerifyPrivateFileSignature(id, exp, sig) {
 			authorized = true
 		} else if header := r.Header.Get("Authorization"); strings.HasPrefix(header, "Bearer ") {
-			claims, err := auth.VerifyToken(strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
+			claims, err := auth.VerifyActiveToken(r.Context(), strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
 			if err != nil {
 				writeError(w, http.StatusUnauthorized, "INVALID_TOKEN", "Autenticación requerida")
 				return

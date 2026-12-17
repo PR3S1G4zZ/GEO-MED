@@ -408,6 +408,27 @@ func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T)
 	if err := pool.QueryRow(ctx, `SELECT datos->>'numero_documento', promedio::double precision, firma_png, datos ? 'firma_data_url' FROM encuestas_actor_privadas WHERE establecimiento_id=$1`, establishmentID).Scan(&doc, &mean, &signatureStored, &includesInlineSignature); err != nil || doc != privateDocument || mean != 3.5 || !bytes.Equal(signatureStored, signature.Bytes()) || includesInlineSignature {
 		t.Fatalf("encuesta privada no persistida correctamente: %v", err)
 	}
+	if _, err := pool.Exec(ctx, `UPDATE establecimientos SET estado='inactivo' WHERE id=$1`, establishmentID); err != nil {
+		t.Fatal(err)
+	}
+	ownList, _, err := repo.ListCollectorInventory(ctx, actorID, 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundInactive := false
+	for _, row := range ownList {
+		if row.ID == establishmentID && row.Estado == "inactivo" {
+			foundInactive = true
+		}
+	}
+	otherList, _, err := repo.ListCollectorInventory(ctx, uuid.New(), 100, 0)
+	if !foundInactive || len(otherList) != 0 || err != nil {
+		t.Fatalf("private own-list ownership/state failed: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE establecimientos SET estado='activo' WHERE id=$1`, establishmentID); err != nil {
+		t.Fatal(err)
+	}
+
 	metadata, err := repo.ReadCommittedActorSurvey(ctx, establishmentID)
 	if err != nil || metadata.NumeroDocumento != privateDocument || metadata.Promedio != 3.5 || !metadata.TieneFirma || metadata.FirmaDataURL != "" {
 		t.Fatalf("private metadata view invalid: %v", err)

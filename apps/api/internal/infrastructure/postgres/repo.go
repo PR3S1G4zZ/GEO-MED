@@ -97,10 +97,10 @@ func (r *Repository) ValidateTerritory(ctx context.Context, comunaCodigo string,
 func (r *Repository) FindByEmail(ctx context.Context, email string) (*domain.User, error) {
 	var u domain.User
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, email, nombre, password_hash, rol_codigo, activo, creado_en
+		SELECT id, email, nombre, password_hash, rol_codigo, activo, creado_en, sesion_version
 		FROM usuarios
 		WHERE LOWER(email) = LOWER($1)
-	`, email).Scan(&u.ID, &u.Email, &u.Nombre, &u.PasswordHash, &u.Rol, &u.Activo, &u.CreadoEn)
+	`, email).Scan(&u.ID, &u.Email, &u.Nombre, &u.PasswordHash, &u.Rol, &u.Activo, &u.CreadoEn, &u.SessionVersion)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrNotFound
@@ -113,10 +113,10 @@ func (r *Repository) FindByEmail(ctx context.Context, email string) (*domain.Use
 func (r *Repository) FindByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
 	var u domain.User
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, email, nombre, password_hash, rol_codigo, activo, creado_en
+		SELECT id, email, nombre, password_hash, rol_codigo, activo, creado_en, sesion_version
 		FROM usuarios
 		WHERE id = $1
-	`, id).Scan(&u.ID, &u.Email, &u.Nombre, &u.PasswordHash, &u.Rol, &u.Activo, &u.CreadoEn)
+	`, id).Scan(&u.ID, &u.Email, &u.Nombre, &u.PasswordHash, &u.Rol, &u.Activo, &u.CreadoEn, &u.SessionVersion)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrNotFound
