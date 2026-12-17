@@ -142,7 +142,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 			authGroup.Route("/admin", func(adminGroup chi.Router) {
 				adminGroup.Use(RequireRole(domain.RoleAdministrador))
 				if accounts, ok := deps.Repo.(domain.CollectorAccountRepository); ok {
-					registerCollectorAccounts(adminGroup, application.NewCollectorAccounts(accounts))
+					collectorAccounts := application.NewCollectorAccounts(accounts)
+					registerCollectorAccounts(adminGroup, collectorAccounts)
+					adminGroup.Get("/users/{id}/establishments", handleAdminCollectorInventory(deps.Repo, collectorAccounts))
 				}
 				adminGroup.Get("/metrics", handleAdminMetrics(deps.Admin))
 				adminGroup.Get("/establishments", handleAdminList(deps.Establishments))

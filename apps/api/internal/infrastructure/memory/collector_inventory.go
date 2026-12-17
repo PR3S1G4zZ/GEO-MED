@@ -33,3 +33,15 @@ func (m *Repo) ListCollectorInventory(_ context.Context, actor uuid.UUID, limit,
 	}
 	return rows, false, nil
 }
+
+func (m *Repo) CountCollectorInventory(_ context.Context, actor uuid.UUID) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	total := 0
+	for _, e := range m.estByID {
+		if sameActor(e.CreadoPor, &actor) {
+			total++
+		}
+	}
+	return total, nil
+}

@@ -75,4 +75,41 @@ func TestCollectorInventoryMineIncludesInactiveOwnRowsOnly(t *testing.T) {
 	if len(seen) != 2 || seen[ownActive.String()] != "activo" || seen[ownInactive.String()] != "inactivo" {
 		t.Fatalf("wrong owner/state projection: %v", seen)
 	}
+	const collectorID = "00000000-0000-4000-8000-000000000001"
+	accountsPath := "/admin/users/" + collectorID + "/establishments"
+	get(accountsPath, "", http.StatusUnauthorized)
+	get(accountsPath, owner, http.StatusForbidden)
+	get(accountsPath+"?limit=101", admin, http.StatusBadRequest)
+	get("/admin/users/not-a-uuid/establishments", admin, http.StatusBadRequest)
+	get("/admin/users/"+uuid.NewString()+"/establishments", admin, http.StatusNotFound)
+	get("/admin/users/00000000-0000-4000-8000-000000000002/establishments", admin, http.StatusNotFound)
+	endpoints := []string{"0", "1", "2"}
+	seen = map[string]string{}
+	for i, offset := range endpoints {
+		r := get(accountsPath+"?limit=1&offset="+offset, admin, http.StatusOK)
+		var page struct {
+			Items []map[string]any
+			Total int
+		}
+		if err := json.Unmarshal(r.Body.Bytes(), &page); err != nil || page.Total != 2 || page.Items == nil || i < 2 && len(page.Items) != 1 || i == 2 && len(page.Items) != 0 {
+			t.Fatalf("invalid admin page %d: %s", i, r.Body.String())
+		}
+		if r.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("admin list cacheable")
+		}
+		for _, row := range page.Items {
+			seen[row["id"].(string)] = row["estado"].(string)
+			for k := range row {
+				switch k {
+				case "id", "codigo", "nombre", "estado", "sector_codigo", "fecha_captura":
+				default:
+					t.Fatalf("unexpected admin list field %s", k)
+				}
+			}
+		}
+	}
+	if len(seen) != 2 || seen[ownActive.String()] != "activo" || seen[ownInactive.String()] != "inactivo" {
+		t.Fatalf("invalid admin owner selection: %v", seen)
+	}
+
 }

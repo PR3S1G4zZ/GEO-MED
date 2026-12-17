@@ -33,3 +33,9 @@ func (r *Repository) ListCollectorInventory(ctx context.Context, actor uuid.UUID
 	}
 	return items, false, nil
 }
+
+func (r *Repository) CountCollectorInventory(ctx context.Context, actor uuid.UUID) (int, error) {
+	var total int
+	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM establecimientos WHERE creado_por = $1`, actor).Scan(&total)
+	return total, err
+}
