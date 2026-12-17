@@ -614,7 +614,7 @@ export function AdminDetailDrawer({
                       <img
                         src={fotoSrc}
                         alt={`Fotografía ${detail.nombre}`}
-                        className="mt-2 h-36 w-full rounded-lg object-cover"
+                        className="mt-2 aspect-[4/3] w-full rounded-lg bg-muted object-cover"
                       />
                     ) : !detail.fotografias?.length ? (
                       <p className="rounded-lg bg-muted px-3 py-2 text-sm text-ink-secondary">Sin fotografía registrada.</p>

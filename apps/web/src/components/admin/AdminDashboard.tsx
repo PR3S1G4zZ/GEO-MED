@@ -248,7 +248,7 @@ export function AdminDashboard() {
         className="border-b border-border-subtle bg-surface px-4 pb-4 shadow-panel md:px-6"
         style={{ paddingTop: 'max(12px, var(--safe-top))' }}
       >
-        <div className="mx-auto flex max-w-7xl items-start justify-between gap-3 sm:items-center">
+        <div className="mx-auto flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-4">
             <button
               type="button"
@@ -269,7 +269,7 @@ export function AdminDashboard() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3 sm:border-t-0 sm:pt-0">
             <button
               type="button"
               onClick={() => setPasswordModalOpen(true)}

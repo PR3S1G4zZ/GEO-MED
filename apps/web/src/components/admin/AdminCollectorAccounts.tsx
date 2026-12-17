@@ -279,7 +279,7 @@ export function AdminCollectorAccounts({
                     <div className="flex flex-wrap items-center gap-2"><p className="text-sm font-medium">Estado del acceso</p><AccountState active={editing.activo} /></div>
                     <div className="flex flex-wrap gap-2">
                       {editing.activo && <button type="button" className={button} disabled={busy} onClick={() => { setError(''); setAction({ kind: 'confirm', action: 'reset', account: editing }); }}>Restablecer acceso</button>}
-                      <button type="button" className={button} disabled={busy} onClick={() => { setError(''); setAction({ kind: 'confirm', action: editing.activo ? 'deactivate' : 'activate', account: editing }); }}>{editing.activo ? 'Desactivar cuenta' : 'Activar cuenta'}</button>
+                      <button type="button" className={editing.activo ? `${button} !border-status-error/40 !text-status-error hover:!bg-status-error-bg` : button} disabled={busy} onClick={() => { setError(''); setAction({ kind: 'confirm', action: editing.activo ? 'deactivate' : 'activate', account: editing }); }}>{editing.activo ? 'Desactivar cuenta' : 'Activar cuenta'}</button>
                     </div>
                   </div>
                 )}

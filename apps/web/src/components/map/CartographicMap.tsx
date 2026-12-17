@@ -642,6 +642,8 @@ export function CartographicMap({
 
           <AccountMenu />
 
+          <span aria-hidden="true" className="mx-0.5 h-6 w-px shrink-0 bg-border-subtle" />
+
           <button
             type="button"
             onClick={() => setCreateModalOpen(true)}

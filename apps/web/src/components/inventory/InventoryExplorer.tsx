@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Camera, MapPin, Search, SlidersHorizontal } from 'lucide-react';
+import { Camera, ChevronDown, MapPin, Search, SlidersHorizontal } from 'lucide-react';
 import {
   INVENTORY_SECTOR_CODES,
   INVENTORY_SECTOR_LABELS,
@@ -257,6 +257,8 @@ export function InventoryExplorer({ records, selectedId = null, onSelect, onCent
     setMinimumScore('');
     setSortBy('default');
   };
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activeFilterCount = [sectorFilter, routeFilter, subrouteFilter, comunaFilter, minimumScore, sortBy !== 'default' ? sortBy : ''].filter(Boolean).length;
   const hasFilters = Boolean(
     query || sectorFilter || routeFilter || subrouteFilter || comunaFilter || minimumScore || sortBy !== 'default'
   );
@@ -277,6 +279,17 @@ export function InventoryExplorer({ records, selectedId = null, onSelect, onCent
             <label className="sr-only" htmlFor="inventory-search">Buscar fichas por nombre, ruta o dirección</label>
             <input id="inventory-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Nombre, código, ruta o dirección" className="min-h-11 w-full rounded-xl border border-border-strong bg-canvas pl-9 pr-3 text-base text-ink-primary placeholder:text-ink-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue md:text-sm" />
           </div>
+          <button
+            type="button"
+            onClick={() => setFiltersOpen((open) => !open)}
+            aria-expanded={filtersOpen}
+            aria-controls="inventory-filters"
+            className="flex min-h-11 items-center justify-between rounded-xl border border-border-strong bg-surface px-3 text-sm font-semibold text-ink-primary sm:hidden"
+          >
+            <span>Filtros{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+            <ChevronDown className={`h-4 w-4 text-brand-blue transition-transform ${filtersOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+          <div id="inventory-filters" className={`${filtersOpen ? 'grid' : 'hidden'} gap-2 sm:col-span-2 sm:grid sm:grid-cols-2`}>
           <div>
             <label htmlFor="inventory-filter-sector" className="mb-1 block text-xs font-semibold text-ink-secondary">Sector</label>
             <select id="inventory-filter-sector" value={sectorFilter} onChange={(event) => setSectorFilter(event.target.value as InventorySectorCode | '')} className="min-h-11 w-full rounded-xl border border-border-strong bg-surface px-3 text-sm text-ink-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue">
@@ -318,6 +331,7 @@ export function InventoryExplorer({ records, selectedId = null, onSelect, onCent
               <option value="score_asc">Menor puntaje</option>
               <option value="name_asc">Nombre (A–Z)</option>
             </select>
+          </div>
           </div>
         </div>
         {hasFilters && <button type="button" onClick={clearFilters} className="mt-2 min-h-11 rounded-full px-3 text-sm font-semibold text-accent hover:bg-accent-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue">Limpiar filtros</button>}

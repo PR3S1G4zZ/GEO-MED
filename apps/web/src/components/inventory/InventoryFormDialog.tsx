@@ -1709,7 +1709,7 @@ export function InventoryFormDialog({
             <nav
               ref={sectionNavRef}
               aria-label="Secciones de la ficha A+C"
-              className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5"
+              className="mt-2 flex snap-x gap-1.5 overflow-x-auto pb-0.5 pr-8 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
               {sections.map((sec) => {
                 const isActive = activeSection === sec.id;
@@ -1719,7 +1719,7 @@ export function InventoryFormDialog({
                     type="button"
                     onClick={() => jumpToSection(sec.id)}
                     aria-current={isActive ? 'step' : undefined}
-                    className={`min-h-11 shrink-0 rounded-full border px-3 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue ${
+                    className={`min-h-11 shrink-0 snap-start rounded-full border px-3 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue ${
                       isActive
                         ? 'border-accent bg-accent-soft text-accent'
                         : 'border-border-subtle bg-surface text-ink-secondary hover:bg-muted hover:text-ink-primary'
@@ -1741,7 +1741,11 @@ export function InventoryFormDialog({
               {authorError && (
                 <div
                   role="alert"
-                  className="my-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-status-error/30 bg-status-error-bg px-3.5 py-2.5 text-xs font-semibold text-status-error"
+                  className={`my-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                    hasCurrentAuthor
+                      ? 'border-status-error/30 bg-status-error-bg text-status-error'
+                      : 'border-brand-blue/30 bg-accent-soft text-ink-primary'
+                  }`}
                 >
                   <span>{authorError}</span>
                   {!hasCurrentAuthor && onRequestLogin && (
