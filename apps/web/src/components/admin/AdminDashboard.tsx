@@ -240,11 +240,11 @@ export function AdminDashboard() {
     <div className="flex min-h-screen flex-col bg-canvas text-ink-primary">
       {/* Top Bar */}
       <header
-        className="border-b border-border-subtle bg-surface px-4 py-3 md:px-6"
+        className="border-b border-border-subtle bg-surface px-4 pb-4 md:px-6"
         style={{ paddingTop: 'max(12px, var(--safe-top))' }}
       >
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-7xl items-start justify-between gap-3 sm:items-center">
+          <div className="flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-4">
             <button
               type="button"
               onClick={() => setViewMode('explore')}
@@ -253,8 +253,9 @@ export function AdminDashboard() {
               <ArrowLeft className="h-4 w-4" />
               <span>Explorar mapa</span>
             </button>
-            <div>
-              <h1 className="font-display text-xl font-bold tracking-tight text-ink-primary">
+            <div className="min-w-0 sm:border-l sm:border-border-subtle sm:pl-4">
+              <p className="text-xs font-semibold text-accent">Administración</p>
+              <h1 className="font-display text-xl font-bold tracking-tight text-ink-primary sm:text-2xl">
                 Inventario territorial
               </h1>
               <p className="text-xs text-ink-secondary">
@@ -264,7 +265,108 @@ export function AdminDashboard() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {adminSection === 'records' && <>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthSession(null);
+                setViewMode('explore');
+              }}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-subtle bg-muted px-3.5 text-xs font-semibold text-ink-secondary hover:text-ink-primary"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Salir</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 p-4 md:p-6">
+        <Tabs.Root value={adminSection} onValueChange={changeSection} activationMode="manual" className="space-y-4">
+          <Tabs.List aria-label="Secciones administrativas" className="flex w-full items-stretch gap-1 overflow-x-auto rounded-xl border border-border-subtle bg-surface p-1 sm:w-fit">
+            <Tabs.Trigger
+              value="records"
+              disabled={accountsLocked}
+              className="min-h-11 flex-1 shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold text-ink-secondary hover:bg-muted data-[state=active]:bg-accent-soft data-[state=active]:text-accent sm:flex-none sm:px-4 sm:text-sm"
+            >
+              Establecimientos ({items.length})
+            </Tabs.Trigger>
+            <Tabs.Trigger
+              ref={accountsTabRef}
+              value="accounts"
+              className="min-h-11 flex-1 shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold text-ink-secondary hover:bg-muted data-[state=active]:bg-accent-soft data-[state=active]:text-accent sm:flex-none sm:px-4 sm:text-sm"
+            >
+              Usuarios
+            </Tabs.Trigger>
+            <Tabs.Trigger
+              value="arcgis"
+              disabled={accountsLocked}
+              className="min-h-11 flex-1 shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold text-ink-secondary hover:bg-muted data-[state=active]:bg-accent-soft data-[state=active]:text-accent sm:flex-none sm:px-4 sm:text-sm"
+            >
+              Integración ArcGIS ({jobsQuery.data?.items?.length ?? 0})
+            </Tabs.Trigger>
+          </Tabs.List>
+
+          <Tabs.Content value="accounts">
+            <AdminCollectorAccounts key={token} token={token} selectedCollectorId={collectorId} onClearSelection={() => setCollectorId(null)} onNavigationLock={setAccountsLocked} />
+          </Tabs.Content>
+
+          <Tabs.Content value="records" forceMount hidden={adminSection !== 'records'} className="space-y-4 data-[state=inactive]:hidden">
+            {/* Operational KPIs */}
+            <section aria-label="Indicadores operativos" className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border-subtle bg-border-subtle lg:grid-cols-4">
+              <MetricCard
+                label="Establecimientos activos"
+                value={metricsQuery.data?.total_activos ?? 0}
+                sub={`${metricsQuery.data?.total_inactivos ?? 0} inactivos`}
+              />
+              <MetricCard
+                label="Registros recientes (7 días)"
+                value={metricsQuery.data?.recientes_7_dias ?? 0}
+                sub="Caracterizados en campo"
+              />
+              <MetricCard
+                label="Pendientes ArcGIS"
+                value={metricsQuery.data?.pendientes_arcgis ?? 0}
+                sub="Etapa 2 en espera"
+              />
+              <MetricCard
+                label="Errores de integración"
+                value={metricsQuery.data?.errores_sync ?? 0}
+                sub="Requieren revisión"
+                highlightError={(metricsQuery.data?.errores_sync ?? 0) > 0}
+              />
+            </section>
+
+            {/* Territory Summary Strip */}
+            {(metricsQuery.data?.por_territorio?.length ?? 0) > 0 && (
+              <section className="rounded-2xl border border-border-subtle bg-surface p-4">
+                <h2 className="section-underline mb-3 font-display text-sm font-semibold text-ink-primary">
+                  Distribución por comuna o corregimiento
+                </h2>
+                <div className="flex flex-wrap gap-2">
+                  {metricsQuery.data?.por_territorio.map((t) => (
+                    <span
+                      key={t.comuna_codigo}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3 py-1 text-xs"
+                    >
+                      <span className="font-mono font-semibold text-accent">{t.comuna_codigo}</span>
+                      <span className="text-ink-primary">{t.comuna_nombre}</span>
+                      <strong className="font-mono text-ink-primary">{t.cantidad}</strong>
+                    </span>
+                  ))}
+                </div>
+              </section>
+            )}
+            {exporting && (
+              <p role="status" className="rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-xs font-semibold text-ink-secondary">
+                Preparando descarga de exportación...
+              </p>
+            )}
+            {exportError && (
+              <p role="alert" className="rounded-xl border border-status-error/30 bg-status-error-bg px-4 py-2.5 text-xs font-semibold text-status-error">
+                {exportError}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Exportaciones del inventario">
               <button
                 type="button"
                 disabled={exporting}
@@ -295,64 +397,7 @@ export function AdminDashboard() {
                 <Download className="h-3.5 w-3.5 text-brand-cyan" aria-hidden="true" />
                 <span>Exportar Esri JSON</span>
               </button>
-            </>}
-            <button
-              type="button"
-              onClick={() => {
-                setAuthSession(null);
-                setViewMode('explore');
-              }}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-subtle bg-muted px-3.5 text-xs font-semibold text-ink-secondary hover:text-ink-primary"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Salir</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 p-4 md:p-6">
-        {exporting && (
-          <p role="status" className="rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-xs font-semibold text-ink-secondary">
-            Preparando descarga de exportación...
-          </p>
-        )}
-        {exportError && (
-          <p role="alert" className="rounded-xl border border-status-error/30 bg-status-error-bg px-4 py-2.5 text-xs font-semibold text-status-error">
-            {exportError}
-          </p>
-        )}
-
-        <Tabs.Root value={adminSection} onValueChange={changeSection} activationMode="manual" className="space-y-4">
-          <Tabs.List aria-label="Secciones administrativas" className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl border border-border-subtle bg-surface p-1">
-            <Tabs.Trigger
-              value="records"
-              disabled={accountsLocked}
-              className="min-h-11 border-b-2 border-transparent px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:border-accent data-[state=active]:text-accent"
-            >
-              Establecimientos ({items.length})
-            </Tabs.Trigger>
-            <Tabs.Trigger
-              ref={accountsTabRef}
-              value="accounts"
-              className="min-h-11 border-b-2 border-transparent px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:border-accent data-[state=active]:text-accent"
-            >
-              Usuarios
-            </Tabs.Trigger>
-            <Tabs.Trigger
-              value="arcgis"
-              disabled={accountsLocked}
-              className="min-h-11 border-b-2 border-transparent px-4 py-2 text-sm font-semibold text-ink-secondary data-[state=active]:border-accent data-[state=active]:text-accent"
-            >
-              Integración ArcGIS ({jobsQuery.data?.items?.length ?? 0})
-            </Tabs.Trigger>
-          </Tabs.List>
-
-          <Tabs.Content value="accounts">
-            <AdminCollectorAccounts key={token} token={token} selectedCollectorId={collectorId} onClearSelection={() => setCollectorId(null)} onNavigationLock={setAccountsLocked} />
-          </Tabs.Content>
-
-          <Tabs.Content value="records" forceMount hidden={adminSection !== 'records'} className="space-y-4 data-[state=inactive]:hidden">
+            </div>
             {/* Filters & View Switcher */}
             <div className="grid grid-cols-1 gap-3 rounded-lg border border-border-subtle bg-surface p-3 md:grid-cols-2 lg:grid-cols-12 lg:items-end">
               <div className="lg:col-span-4">
@@ -664,54 +709,6 @@ export function AdminDashboard() {
             )}
           </Tabs.Content>
         </Tabs.Root>
-        {adminSection !== 'accounts' && <>
-        {/* Operational KPIs */}
-        <section aria-label="Indicadores operativos" className="grid grid-cols-2 md:order-first divide-x divide-border-subtle border-y border-border-subtle lg:grid-cols-4">
-          <MetricCard
-            label="Establecimientos activos"
-            value={metricsQuery.data?.total_activos ?? 0}
-            sub={`${metricsQuery.data?.total_inactivos ?? 0} inactivos`}
-          />
-          <MetricCard
-            label="Registros recientes (7 días)"
-            value={metricsQuery.data?.recientes_7_dias ?? 0}
-            sub="Caracterizados en campo"
-          />
-          <MetricCard
-            label="Pendientes ArcGIS"
-            value={metricsQuery.data?.pendientes_arcgis ?? 0}
-            sub="Etapa 2 en espera"
-          />
-          <MetricCard
-            label="Errores de integración"
-            value={metricsQuery.data?.errores_sync ?? 0}
-            sub="Requieren revisión"
-            highlightError={(metricsQuery.data?.errores_sync ?? 0) > 0}
-          />
-        </section>
-
-        {/* Territory Summary Strip */}
-        {(metricsQuery.data?.por_territorio?.length ?? 0) > 0 && (
-          <section className="rounded-2xl border border-border-subtle bg-surface p-4 md:order-first">
-            <h2 className="section-underline mb-3 font-display text-sm font-semibold text-ink-primary">
-              Distribución por comuna o corregimiento
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              {metricsQuery.data?.por_territorio.map((t) => (
-                <span
-                  key={t.comuna_codigo}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-3 py-1 text-xs"
-                >
-                  <span className="font-mono font-semibold text-accent">{t.comuna_codigo}</span>
-                  <span className="text-ink-primary">{t.comuna_nombre}</span>
-                  <strong className="font-mono text-ink-primary">{t.cantidad}</strong>
-                </span>
-              ))}
-            </div>
-          </section>
-        )}
-        </>}
-
       </main>
 
       <AdminDetailDrawer
@@ -737,7 +734,7 @@ function MetricCard({
   highlightError?: boolean;
 }) {
   return (
-    <div className="min-w-0 bg-surface px-3 py-3">
+    <div className="min-w-0 bg-surface px-3 py-3 sm:px-4 sm:py-4">
       <span className="block text-xs font-semibold text-ink-secondary">{label}</span>
       <span
         className={`mt-1 block font-display text-2xl font-bold tabular-nums ${
