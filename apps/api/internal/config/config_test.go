@@ -17,6 +17,7 @@ func TestActorSurveyTestNeverEnablesOutsideAllowedEnvironments(t *testing.T) {
 		{"Railway Develop with hardened API", "production", "Develop", "true", true},
 		{"Railway Production overrides dev default", "development", "Production", "true", false},
 		{"Railway unrecognized environment", "development", "Preview", "true", false},
+		{"Railway staging", "development", "staging", "true", true},
 		{"Develop without flag", "development", "Develop", "", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {

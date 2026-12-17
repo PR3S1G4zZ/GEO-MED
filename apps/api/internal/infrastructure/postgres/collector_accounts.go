@@ -113,6 +113,19 @@ func (r *Repository) ResetCollectorPassword(ctx context.Context, actor, id uuid.
 	return &u, nil
 }
 
+// ChangeOwnPassword guarda el hash nuevo de una cuenta activa y cierra sus demás sesiones.
+func (r *Repository) ChangeOwnPassword(ctx context.Context, id uuid.UUID, hash string) error {
+	tag, err := r.pool.Exec(ctx, `UPDATE usuarios SET password_hash=$2,sesion_version=sesion_version+1,actualizado_en=now()
+  WHERE id=$1 AND activo`, id, hash)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
 func recordCollectorAudit(ctx context.Context, tx pgx.Tx, actor, id uuid.UUID, action string) error {
 	_, err := tx.Exec(ctx, "INSERT INTO auditoria_usuarios (usuario_id,administrador_id,accion) VALUES ($1,$2,$3)", id, actor, action)
 	return err

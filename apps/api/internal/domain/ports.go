@@ -208,6 +208,12 @@ type UserRepository interface {
 	FindByID(ctx context.Context, id uuid.UUID) (*User, error)
 }
 
+// PasswordChanger lo implementan los repositorios que dejan a cada usuario
+// cambiar su propia contraseña; también sube la versión de sesión.
+type PasswordChanger interface {
+	ChangeOwnPassword(ctx context.Context, id uuid.UUID, hash string) error
+}
+
 // FileStorage abstracts binary storage (local filesystem vs. S3-compatible / Supabase Storage).
 type FileStorage interface {
 	Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) error

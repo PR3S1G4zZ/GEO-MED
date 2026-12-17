@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -24,6 +25,13 @@ type AuthClaims struct {
 	SessionVersion int64     `json:"sv,omitempty"`
 	jwt.RegisteredClaims
 }
+
+// ErrWrongPassword indica que la contraseña actual enviada no coincide.
+var ErrWrongPassword = errors.New("la contraseña actual no es correcta")
+
+// dummyHash iguala el tiempo de respuesta cuando el correo no existe, para que
+// la diferencia de tiempo no revele qué cuentas hay.
+var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("sin-cuenta"), bcrypt.DefaultCost)
 
 type AuthService struct {
 	users             domain.UserRepository
@@ -48,17 +56,22 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 	u, err := s.users.FindByEmail(ctx, domain.NormalizeText(email))
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
+			_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
 			return "", nil, domain.ErrUnauthorized
 		}
 		return "", nil, err
 	}
-	if !u.Activo {
+	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)); err != nil || !u.Activo {
 		return "", nil, domain.ErrUnauthorized
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)); err != nil {
-		return "", nil, domain.ErrUnauthorized
+	signed, err := s.issueToken(u)
+	if err != nil {
+		return "", nil, err
 	}
+	return signed, u, nil
+}
 
+func (s *AuthService) issueToken(u *domain.User) (string, error) {
 	now := time.Now().UTC()
 	claims := AuthClaims{
 		UserID:         u.ID,
@@ -72,13 +85,53 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 			ExpiresAt: jwt.NewNumericDate(now.Add(s.ttl)),
 		},
 	}
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.jwtSecret)
+}
 
-	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	signed, err := tok.SignedString(s.jwtSecret)
+// ValidatePassword exige entre 12 y 72 bytes (límite de bcrypt) y algo más que espacios.
+func ValidatePassword(password string) error {
+	if len(password) < 12 || len(password) > 72 || strings.TrimSpace(password) == "" {
+		return fmt.Errorf("%w: la contraseña nueva debe tener entre 12 y 72 caracteres", domain.ErrValidation)
+	}
+	return nil
+}
+
+// ChangePassword cambia la clave del propio usuario. Subir la versión de sesión
+// invalida los demás dispositivos; se devuelve un token nuevo para este.
+func (s *AuthService) ChangePassword(ctx context.Context, id uuid.UUID, current, next string) (string, *domain.User, error) {
+	changer, ok := s.users.(domain.PasswordChanger)
+	if !ok {
+		return "", nil, fmt.Errorf("el repositorio no permite cambiar contraseñas")
+	}
+	u, err := s.users.FindByID(ctx, id)
+	if err != nil {
+		return "", nil, domain.ErrUnauthorized
+	}
+	if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(current)) != nil || !u.Activo {
+		return "", nil, ErrWrongPassword
+	}
+	if err := ValidatePassword(next); err != nil {
+		return "", nil, err
+	}
+	if next == current {
+		return "", nil, fmt.Errorf("%w: la contraseña nueva debe ser distinta de la actual", domain.ErrValidation)
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(next), bcrypt.DefaultCost)
 	if err != nil {
 		return "", nil, err
 	}
-	return signed, u, nil
+	if err := changer.ChangeOwnPassword(ctx, id, string(hash)); err != nil {
+		return "", nil, err
+	}
+	updated, err := s.users.FindByID(ctx, id)
+	if err != nil {
+		return "", nil, err
+	}
+	signed, err := s.issueToken(updated)
+	if err != nil {
+		return "", nil, err
+	}
+	return signed, updated, nil
 }
 
 func (s *AuthService) VerifyToken(tokenStr string) (*AuthClaims, error) {

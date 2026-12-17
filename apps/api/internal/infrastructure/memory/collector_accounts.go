@@ -102,6 +102,21 @@ func (m *Repo) ResetCollectorPassword(_ context.Context, actor, id uuid.UUID, ha
 	return &copy, nil
 }
 
+func (m *Repo) ChangeOwnPassword(_ context.Context, id uuid.UUID, hash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for key, u := range m.users {
+		if u.ID == id && u.Activo {
+			next := *u
+			next.PasswordHash = hash
+			next.SessionVersion++
+			m.users[key] = &next
+			return nil
+		}
+	}
+	return domain.ErrNotFound
+}
+
 func (m *Repo) collectorByID(id uuid.UUID) *domain.User {
 	for _, u := range m.users {
 		if u.ID == id && u.Rol == domain.RoleRecolector {

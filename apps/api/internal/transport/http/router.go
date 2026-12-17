@@ -5,10 +5,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"math"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
+	"unicode"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -42,6 +47,7 @@ type RouterDeps struct {
 func NewRouter(deps RouterDeps) http.Handler {
 	r := chi.NewRouter()
 	limiter := NewRateLimiter(25, 60)
+	guard := NewLoginGuard()
 
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
@@ -73,7 +79,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			writeJSON(w, http.StatusOK, map[string]any{"status": "ready"})
 		})
 
-		api.Post("/auth/login", handleLogin(deps.Auth))
+		api.Post("/auth/login", handleLogin(deps.Auth, guard))
 
 		api.Get("/catalogs/territories", handleGetTerritories(deps.Repo))
 		api.Get("/catalogs/consent-terms/current", handleCurrentTerms)
@@ -110,6 +116,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 					"rol":    claims.Rol,
 				})
 			})
+
+			authGroup.Post("/auth/password", handleChangePassword(deps.Auth, guard))
 
 			// Sync endpoints
 			authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador)).Put(
@@ -165,26 +173,100 @@ func NewRouter(deps RouterDeps) http.Handler {
 	return r
 }
 
-func handleLogin(auth *application.AuthService) http.HandlerFunc {
+func handleLogin(auth *application.AuthService, guard *LoginGuard) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Email    string `json:"email"`
 			Password string `json:"password"`
 		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_JSON", "Cuerpo de solicitud inválido")
+			return
+		}
+		ip := clientIP(r)
+		if wait, blocked := guard.Blocked(ip, req.Email); blocked {
+			writeTooManyAttempts(w, wait)
+			return
+		}
+		if !validLoginShape(req.Email, req.Password) {
+			guard.Fail(ip, req.Email)
+			writeError(w, http.StatusBadRequest, "INVALID_CREDENTIALS_FORMAT", "Revisa el formato del correo y de la contraseña")
 			return
 		}
 		token, user, err := auth.Login(r.Context(), req.Email, req.Password)
 		if err != nil {
+			if errors.Is(err, domain.ErrUnauthorized) {
+				guard.Fail(ip, req.Email)
+			}
 			mapDomainError(w, err)
 			return
 		}
+		guard.Succeed(req.Email)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"token": token,
 			"user":  user,
 		})
 	}
+}
+
+func handleChangePassword(auth *application.AuthService, guard *LoginGuard) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Current string `json:"actual"`
+			Next    string `json:"nueva"`
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_JSON", "Cuerpo de solicitud inválido")
+			return
+		}
+		claims := ClaimsFromContext(r.Context())
+		ip, key := clientIP(r), "clave:"+claims.UserID.String()
+		if wait, blocked := guard.Blocked(ip, key); blocked {
+			writeTooManyAttempts(w, wait)
+			return
+		}
+		token, user, err := auth.ChangePassword(r.Context(), claims.UserID, req.Current, req.Next)
+		if errors.Is(err, application.ErrWrongPassword) {
+			guard.Fail(ip, key)
+			writeError(w, http.StatusUnprocessableEntity, "WRONG_PASSWORD", err.Error())
+			return
+		}
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		guard.Succeed(key)
+		writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": user})
+	}
+}
+
+// clientIP devuelve la IP que dejó middleware.RealIP. Solo es confiable si el
+// proxy delantero descarta True-Client-IP y fija X-Real-IP (ver nginx.conf).
+func clientIP(r *http.Request) string {
+	if ip, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return ip
+	}
+	return r.RemoteAddr
+}
+
+func validLoginShape(email, password string) bool {
+	email = strings.TrimSpace(email)
+	return email != "" && len(email) <= 254 && password != "" && len(password) <= 128 &&
+		!strings.ContainsFunc(email, unicode.IsControl)
+}
+
+func writeTooManyAttempts(w http.ResponseWriter, wait time.Duration) {
+	minutes := int(math.Ceil(wait.Minutes()))
+	if minutes < 1 {
+		minutes = 1
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+	writeError(w, http.StatusTooManyRequests, "TOO_MANY_ATTEMPTS",
+		fmt.Sprintf("Demasiados intentos fallidos. Intenta de nuevo en %d min.", minutes))
 }
 
 func handleGetTerritories(repo domain.GeospatialRepository) http.HandlerFunc {
