@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AdminCollectorAccounts } from './AdminCollectorAccounts';
@@ -22,6 +22,7 @@ describe('Administración de recolectores', () => {
     vi.stubGlobal('fetch', fetcher);
     render(<AdminCollectorAccounts token="admin-test" onNavigationLock={onNavigationLock} />);
     await user.click(screen.getByRole('button', { name: 'Agregar recolector' }));
+    expect(screen.getByRole('dialog', { name: 'Nuevo recolector' })).toBeVisible();
     await user.type(screen.getByLabelText('Nombre'), 'Persona Ejemplo');
     await user.type(screen.getByLabelText('Correo electrónico'), 'nuevo@example.invalid');
     await user.click(screen.getByRole('button', { name: 'Crear recolector' }));
@@ -48,16 +49,47 @@ describe('Administración de recolectores', () => {
     render(<AdminCollectorAccounts token="admin-test" />);
     expect(await screen.findByText(account.nombre)).toBeVisible();
 
-    await user.click(screen.getByRole('button', { name: 'Restablecer acceso' }));
+    await user.click(screen.getByRole('button', { name: 'Gestionar a Persona Ejemplo' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Gestionar recolector' })).getByRole('button', { name: 'Restablecer acceso' }));
     expect(fetcher.mock.calls.some(([path]) => path.endsWith('/reset-password'))).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Confirmar' }));
     expect(await screen.findByText('clave-ficticia-para-el-caso-de-prueba')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Ocultar contraseña' }));
 
-    await user.click(await screen.findByRole('button', { name: 'Desactivar' }));
+    await user.click(await screen.findByRole('button', { name: 'Gestionar a Persona Ejemplo' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Gestionar recolector' })).getByRole('button', { name: 'Desactivar cuenta' }));
     expect(fetcher.mock.calls.some(([, options]) => options?.method === 'PATCH')).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Confirmar' }));
     expect(await screen.findByText('Desactivada')).toBeVisible();
     expect(screen.queryByText('clave-ficticia-para-el-caso-de-prueba')).not.toBeInTheDocument();
+  });
+
+  it('muestra las fichas activas e inactivas por UUID de autor y mantiene la página al abrir una', async () => {
+    const user = userEvent.setup();
+    const account = { id: '00000000-0000-4000-8000-000000000042', nombre: 'Recolección QA', email: 'team@example.invalid', rol: 'recolector', activo: false };
+    const active = { id: 'activo-1', codigo: '1001', nombre: 'Punto activo', estado: 'activo', fecha_captura: '2026-12-17T00:00:00Z' };
+    const inactive = { ...active, id: 'inactivo-2', codigo: '1002', nombre: 'Punto archivado', estado: 'inactivo' };
+    const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
+      expect(options?.method).toBeUndefined();
+      if (path.includes('/establishments?')) {
+        expect(path).toContain(`/admin/users/${account.id}/establishments?`);
+        return Response.json({ items: path.includes('offset=25') ? [inactive] : [active, inactive], total: 26 });
+      }
+      return Response.json({ items: [account], has_more: false });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const inspect = vi.fn();
+    render(<AdminCollectorAccounts token="admin-test" onInspectEstablishment={inspect} />);
+    await user.click(await screen.findByRole('button', { name: 'Ver fichas de Recolección QA' }));
+    expect(await screen.findByText('26 fichas guardadas')).toBeVisible();
+    expect(screen.getByText('Punto activo')).toBeVisible();
+    expect(screen.getByText('Punto archivado')).toBeVisible();
+    expect(screen.getByText('Inactivo')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Siguiente página de fichas' }));
+    await user.click(await screen.findByRole('button', { name: 'Inspeccionar Punto archivado' }));
+    expect(inspect).toHaveBeenCalledWith('inactivo-2');
+    expect(screen.getByRole('button', { name: 'Página anterior de fichas' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Ver todos los usuarios' }));
+    expect(await screen.findByRole('button', { name: 'Ver fichas de Recolección QA' })).toBeVisible();
   });
 });

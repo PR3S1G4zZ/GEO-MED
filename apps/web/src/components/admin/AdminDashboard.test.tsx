@@ -142,6 +142,7 @@ describe('AdminDashboard (F6)', () => {
     const load = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, request) => {
       expect(request?.method).toBeUndefined();
       if (String(path).endsWith(`?id=${authorId}`)) return Response.json({ items: [account], has_more: false });
+      if (String(path).includes(`/admin/users/${authorId}/establishments?`)) return Response.json({ items: [row], total: 1 });
       return Response.json({ items: [], has_more: false });
     });
 
@@ -151,7 +152,15 @@ describe('AdminDashboard (F6)', () => {
     expect(await screen.findByText('campo@example.invalid')).toBeVisible();
     expect(screen.getByRole('tab', { name: 'Usuarios' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(load.mock.calls.every(([path]) => String(path).endsWith(`?id=${authorId}`))).toBe(true);
+    const inspectFromAccount = await screen.findByRole('button', { name: 'Inspeccionar Jardín de prueba' });
+    expect(load.mock.calls.every(([path]) => String(path).endsWith(`?id=${authorId}`) ||
+      String(path).includes(`/admin/users/${authorId}/establishments?`))).toBe(true);
+    await user.click(inspectFromAccount);
+    expect(await screen.findByRole('dialog', { name: 'Jardín de prueba' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Volver al listado' }));
+    expect(screen.getByRole('tab', { name: 'Usuarios' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('campo@example.invalid')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Inspeccionar Jardín de prueba' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Ver todos los usuarios' }));
     expect(await screen.findByText('No hay recolectores en esta página.')).toBeVisible();
   });

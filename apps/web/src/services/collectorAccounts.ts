@@ -10,10 +10,24 @@ export interface CollectorAccount {
 export type CollectorProfile = Pick<CollectorAccount, 'nombre' | 'email'>;
 export type CollectorUpdate = CollectorProfile & Pick<CollectorAccount, 'activo'>;
 
+export interface CollectorSavedPoint {
+  id: string;
+  codigo: string;
+  nombre: string;
+  estado: 'activo' | 'inactivo';
+  sector_codigo?: string | null;
+  fecha_captura: string;
+}
+
+export interface CollectorSavedPoints {
+  items: CollectorSavedPoint[];
+  total: number;
+}
+
 const base = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
-async function request<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${base}/admin/collectors${path}`, {
+async function request<T>(path: string, token: string, init: RequestInit = {}, resource = '/admin/collectors'): Promise<T> {
+  const response = await fetch(`${base}${resource}${path}`, {
     ...init,
     cache: 'no-store',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -33,6 +47,11 @@ export const collectorAccounts = {
   async find(token: string, id: string, signal: AbortSignal) {
     const { items } = await request<{ items: CollectorAccount[] }>(`?id=${encodeURIComponent(id)}`, token, { signal });
     return items.find((account) => account.id === id && account.rol === 'recolector') ?? null;
+  },
+  savedPoints(token: string, id: string, offset: number, signal: AbortSignal) {
+    return request<CollectorSavedPoints>(
+      `/${encodeURIComponent(id)}/establishments?limit=25&offset=${offset}`, token, { signal }, '/admin/users',
+    );
   },
   create(token: string, profile: CollectorProfile) {
     return request<CredentialResponse>('', token, { method: 'POST', body: JSON.stringify(profile) });

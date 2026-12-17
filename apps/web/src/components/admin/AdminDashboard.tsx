@@ -307,7 +307,8 @@ export function AdminDashboard() {
           </Tabs.List>
 
           <Tabs.Content value="accounts">
-            <AdminCollectorAccounts key={token} token={token} selectedCollectorId={collectorId} onClearSelection={() => setCollectorId(null)} onNavigationLock={setAccountsLocked} />
+            <AdminCollectorAccounts key={token} token={token} selectedCollectorId={collectorId} onSelectCollector={setCollectorId}
+              onClearSelection={() => setCollectorId(null)} onNavigationLock={setAccountsLocked} onInspectEstablishment={setInspectId} />
           </Tabs.Content>
 
           <Tabs.Content value="records" forceMount hidden={adminSection !== 'records'} className="space-y-4 data-[state=inactive]:hidden">
@@ -716,7 +717,7 @@ export function AdminDashboard() {
         token={token}
         onClose={() => setInspectId(null)}
         onUpdated={refreshAll}
-        onViewCollector={viewCollector}
+        onViewCollector={adminSection === 'records' ? viewCollector : undefined}
       />
     </div>
   );
