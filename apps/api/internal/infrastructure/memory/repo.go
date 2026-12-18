@@ -1121,6 +1121,9 @@ func (m *Repo) RetrySyncJob(_ context.Context, jobID uuid.UUID) (*domain.SyncJob
 	if !ok {
 		return nil, domain.ErrNotFound
 	}
+	if j.Estado != "fallido" && j.Estado != "pendiente" {
+		return nil, fmt.Errorf("%w: solo se reencolan trabajos fallidos o pendientes", domain.ErrConflict)
+	}
 	j.Intentos++
 	j.Estado = "pendiente"
 	j.ActualizadoEn = time.Now().UTC()

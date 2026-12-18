@@ -39,8 +39,8 @@ export function AuthLoginDialog({ open, onOpenChange }: AuthLoginDialogProps) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[1550] bg-ink-primary/45" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[1560] max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-surface shadow-float">
+        <Dialog.Overlay className="geo-overlay-enter fixed inset-0 z-[1550] bg-ink-primary/45" />
+        <Dialog.Content className="geo-dialog-enter fixed left-1/2 top-1/2 z-[1560] max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-surface shadow-float">
           <div className="h-1 w-full bg-brand-accent" aria-hidden="true" />
           <div className="p-5">
             <div className="flex items-start justify-between gap-2 section-underline pb-3">

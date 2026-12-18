@@ -244,8 +244,8 @@ export function MobileExplorerOverlay({
       {/* Mobile Territory Filter Modal */}
       <Dialog.Root open={filterOpen} onOpenChange={setFilterOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/40" />
-          <Dialog.Content className="fixed inset-x-3 top-1/2 z-[1510] max-h-[calc(100dvh-24px)] -translate-y-1/2 overflow-y-auto rounded-2xl border border-border-subtle bg-surface p-4 shadow-float">
+          <Dialog.Overlay className="geo-overlay-enter fixed inset-0 z-[1500] bg-ink-primary/40" />
+          <Dialog.Content className="geo-dialog-enter fixed inset-x-3 top-1/2 z-[1510] max-h-[calc(100dvh-24px)] -translate-y-1/2 overflow-y-auto rounded-2xl border border-border-subtle bg-surface p-4 shadow-float">
             <div className="mb-3 flex items-center justify-between section-underline">
               <Dialog.Title className="font-display text-lg font-semibold tracking-tight text-ink-primary">
                 Filtrar por territorio
@@ -296,9 +296,9 @@ export function MobileExplorerOverlay({
       {/* Mobile Navigation Drawer */}
       <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/40" />
+          <Dialog.Overlay className="geo-overlay-enter fixed inset-0 z-[1500] bg-ink-primary/40" />
           <Dialog.Content
-            className="fixed inset-y-0 left-0 z-[1510] flex w-72 max-w-[85vw] flex-col border-r border-border-subtle bg-surface shadow-float"
+            className="geo-drawer-left-enter fixed inset-y-0 left-0 z-[1510] flex w-72 max-w-[85vw] flex-col border-r border-border-subtle bg-surface shadow-float"
             style={{
               paddingBottom: 'max(16px, var(--safe-bottom))',
               paddingLeft: 'var(--safe-left)',

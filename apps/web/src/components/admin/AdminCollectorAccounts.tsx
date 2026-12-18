@@ -5,8 +5,8 @@ import { AdminCollectorSavedPoints } from './AdminCollectorSavedPoints';
 import { AdminCollectorActivity } from './AdminCollectorActivity';
 
 const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
-const button = `min-h-11 rounded-lg border border-border-strong px-3 py-2 text-sm font-semibold disabled:opacity-50 ${focus}`;
-const primary = `min-h-11 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${focus}`;
+const button = `geo-press min-h-11 rounded-lg border border-border-strong px-3 py-2 text-sm font-semibold disabled:opacity-50 ${focus}`;
+const primary = `geo-press min-h-11 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${focus}`;
 const field = `mt-1 min-h-11 w-full rounded-lg border border-border-strong bg-surface px-3 text-base ${focus}`;
 const pageSize = 30;
 
@@ -251,7 +251,7 @@ export function AdminCollectorAccounts({
 
       <Dialog.Root open={Boolean(action)} onOpenChange={(open) => { if (!open && !locked) { setError(''); setAction(null); } }}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-[1600] bg-ink-primary/45" />
+          <Dialog.Overlay className="geo-overlay-enter fixed inset-0 z-[1600] bg-ink-primary/45" />
           <Dialog.Content
             onInteractOutside={(event) => event.preventDefault()}
             onEscapeKeyDown={(event) => { if (locked) event.preventDefault(); }}
@@ -260,7 +260,7 @@ export function AdminCollectorAccounts({
               const target = opener.current?.isConnected ? opener.current : heading.current;
               target?.focus({ preventScroll: true });
             }}
-            className="fixed inset-x-0 bottom-0 z-[1601] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-surface px-4 pt-5 text-ink-primary shadow-float sm:inset-0 sm:m-auto sm:h-fit sm:w-[calc(100%_-_2rem)] sm:max-w-lg sm:rounded-2xl sm:px-6"
+            className="geo-dialog-enter fixed inset-x-0 bottom-0 z-[1601] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-surface px-4 pt-5 text-ink-primary shadow-float sm:inset-0 sm:m-auto sm:h-fit sm:w-[calc(100%_-_2rem)] sm:max-w-lg sm:rounded-2xl sm:px-6"
             style={{ paddingBottom: 'max(16px, var(--safe-bottom))' }}>
             <Dialog.Title className="font-display text-lg font-bold">{dialogTitle}</Dialog.Title>
             <Dialog.Description className="mt-1 text-sm text-ink-secondary">{dialogText}</Dialog.Description>

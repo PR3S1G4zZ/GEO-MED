@@ -79,8 +79,8 @@ export function SyncQueueDrawer({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/40" />
-        <Dialog.Content className="fixed inset-y-0 right-0 z-[1520] flex w-full max-w-md flex-col border-l border-border-subtle bg-surface shadow-float">
+        <Dialog.Overlay className="geo-overlay-enter fixed inset-0 z-[1500] bg-ink-primary/40" />
+        <Dialog.Content className="geo-drawer-right-enter fixed inset-y-0 right-0 z-[1520] flex w-full max-w-md flex-col border-l border-border-subtle bg-surface shadow-float">
           <div
             className="flex items-center justify-between gap-2 border-b border-border-subtle bg-surface px-5 py-4"
             style={{ paddingTop: 'max(16px, var(--safe-top))' }}

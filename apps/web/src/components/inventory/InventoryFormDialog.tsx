@@ -26,6 +26,8 @@ import {
   getTerritorioByCodigo,
 } from '../../data/medellinTerritories';
 import { processEstablishmentPhoto } from '../../utils/imageProcessing';
+import { readBestPosition } from '../../utils/bestPosition';
+import { MIN_GPS_ACCURACY_METERS, isWithinMedellinBounds } from '../../schemas/characterizationSchema';
 import {
   calculateInventoryPrioritization,
 } from '../../utils/inventoryPrioritization';
@@ -869,6 +871,7 @@ export function InventoryFormDialog({
   const [gps, setGps] = useState<InventoryCaptureSubmission['gps'] | null>(null);
   const [gpsStatus, setGpsStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [gpsError, setGpsError] = useState<string | null>(null);
+  const [gpsLive, setGpsLive] = useState<number | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [photoStatus, setPhotoStatus] = useState<string | null>(null);
   const [processingPhotos, setProcessingPhotos] = useState(false);
@@ -1040,6 +1043,7 @@ export function InventoryFormDialog({
   const captureGps = () => {
     setGpsStatus('loading');
     setGpsError(null);
+    setGpsLive(null);
     clearError('gps');
 
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -1048,52 +1052,44 @@ export function InventoryFormDialog({
       return;
     }
 
-    try {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const { latitude, longitude, accuracy } = position.coords;
-          if (
-            !Number.isFinite(latitude) ||
-            !Number.isFinite(longitude) ||
-            !Number.isFinite(accuracy) ||
-            latitude < -90 ||
-            latitude > 90 ||
-            longitude < -180 ||
-            longitude > 180 ||
-            accuracy < 0 ||
-            (latitude === 0 && longitude === 0)
-          ) {
-            setGpsStatus('error');
-            setGpsError(
-              'La lectura GPS no es válida. No se sobrescribieron coordenadas. Intenta de nuevo.'
-            );
-            return;
-          }
-          const readingTime =
-            Number.isFinite(position.timestamp) && position.timestamp > 0
-              ? position.timestamp
-              : Date.now();
-          setGps({
-            latitud: latitude,
-            longitud: longitude,
-            precision_gps: accuracy,
-            metodo: 'web_geolocation',
-            fecha_captura: new Date(readingTime).toISOString(),
-          });
-          setGpsStatus('success');
-        },
-        (error) => {
+    readBestPosition({ onProgress: setGpsLive }).then(
+      (position) => {
+        const { latitude, longitude, accuracy } = position.coords;
+        if (
+          !Number.isFinite(latitude) ||
+          !Number.isFinite(longitude) ||
+          !Number.isFinite(accuracy) ||
+          latitude < -90 ||
+          latitude > 90 ||
+          longitude < -180 ||
+          longitude > 180 ||
+          accuracy < 0 ||
+          (latitude === 0 && longitude === 0)
+        ) {
           setGpsStatus('error');
-          setGpsError(getGpsErrorMessage(error));
-        },
-        { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 }
-      );
-    } catch {
-      setGpsStatus('error');
-      setGpsError(
-        'No se pudo iniciar la lectura GPS. Verifica el permiso y reintenta; tu borrador permanece guardado.'
-      );
-    }
+          setGpsError(
+            'La lectura GPS no es válida. No se sobrescribieron coordenadas. Intenta de nuevo.'
+          );
+          return;
+        }
+        const readingTime =
+          Number.isFinite(position.timestamp) && position.timestamp > 0
+            ? position.timestamp
+            : Date.now();
+        setGps({
+          latitud: latitude,
+          longitud: longitude,
+          precision_gps: accuracy,
+          metodo: 'web_geolocation',
+          fecha_captura: new Date(readingTime).toISOString(),
+        });
+        setGpsStatus('success');
+      },
+      (error: GeolocationPositionError) => {
+        setGpsStatus('error');
+        setGpsError(getGpsErrorMessage(error));
+      }
+    );
   };
 
   const updateScheduleGroups = (scheduleGroups: ScheduleGroup[]) => {
@@ -1227,6 +1223,9 @@ export function InventoryFormDialog({
     if (!values.comuna_codigo) {
       nextErrors.comuna_codigo = 'Selecciona una comuna o corregimiento oficial.';
     }
+    if (values.comuna_codigo && barrios.length > 0 && !values.barrio_codigo) {
+      nextErrors.barrio_codigo = 'Selecciona el barrio oficial de la comuna.';
+    }
     if (!gps) {
       nextErrors.gps = 'Lee una ubicación GPS actual antes de guardar la ficha.';
     }
@@ -1355,7 +1354,15 @@ export function InventoryFormDialog({
       return;
     }
     const scores = validate();
-    if (!scores || !gps) return;
+    if (!scores || !gps) {
+      setSubmitError('Revisa los campos marcados en rojo antes de guardar.');
+      requestAnimationFrame(() => {
+        const invalid = scrollAreaRef.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]');
+        invalid?.scrollIntoView({ block: 'center' });
+        invalid?.focus({ preventScroll: true });
+      });
+      return;
+    }
     if (actorSurveyCapture && !initialRecord && !actorSurvey) {
       setSubmitError('Completa la encuesta del actor del punto o guarda un borrador para retomarla.');
       return;
@@ -1620,7 +1627,7 @@ export function InventoryFormDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange} modal={!externalModalOpen}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/45" />
+        <Dialog.Overlay className="geo-overlay-enter fixed inset-0 z-[1500] bg-ink-primary/45" />
         <Dialog.Content
           aria-describedby="inventory-form-description"
           onPointerDownOutside={(event) => {
@@ -1633,7 +1640,7 @@ export function InventoryFormDialog({
               event.preventDefault();
             }
           }}
-          className="fixed inset-0 z-[1520] flex flex-col bg-surface md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[92dvh] md:w-[calc(100%-32px)] md:max-w-5xl md:-translate-x-1/2 md:-translate-y-1/2 md:overflow-hidden md:rounded-2xl md:shadow-float"
+          className="geo-dialog-enter fixed inset-0 z-[1520] flex flex-col bg-surface md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[92dvh] md:w-[calc(100%-32px)] md:max-w-5xl md:-translate-x-1/2 md:-translate-y-1/2 md:overflow-hidden md:rounded-2xl md:shadow-float"
         >
           {/* Header */}
           <div
@@ -1702,7 +1709,7 @@ export function InventoryFormDialog({
               className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted"
             >
               <div
-                className="h-full rounded-full bg-accent transition-all duration-150"
+                className="h-full rounded-full bg-accent transition-[width] duration-150"
                 style={{ width: `${(completedBlocksCount / availableBlockCount) * 100}%` }}
               />
             </div>
@@ -1993,13 +2000,16 @@ export function InventoryFormDialog({
 
                   <div>
                     <label className={labelClassName} htmlFor="inventory-neighborhood">
-                      Barrio oficial
+                      Barrio oficial{barrios.length > 0 && <span aria-hidden="true"> *</span>}
                     </label>
                     <select
                       id="inventory-neighborhood"
                       value={values.barrio_codigo}
                       onChange={(event) => setValue('barrio_codigo', event.target.value)}
                       disabled={!values.comuna_codigo || barrios.length === 0}
+                      aria-required={barrios.length > 0}
+                      aria-invalid={Boolean(errors.barrio_codigo)}
+                      aria-describedby={errors.barrio_codigo ? 'inventory-neighborhood-error' : undefined}
                       className={`${fieldClassName} disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-muted`}
                     >
                       <option value="">
@@ -2015,6 +2025,15 @@ export function InventoryFormDialog({
                         </option>
                       ))}
                     </select>
+                    {errors.barrio_codigo && (
+                      <p
+                        id="inventory-neighborhood-error"
+                        role="alert"
+                        className="mt-1 text-xs font-semibold text-status-error"
+                      >
+                        {errors.barrio_codigo}
+                      </p>
+                    )}
                     {territorio?.tipo === 'corregimiento' && barrios.length === 0 && (
                       <p className={hintClassName}>
                         Los corregimientos no tienen barrios urbanos en este catálogo. El campo es
@@ -2078,7 +2097,9 @@ export function InventoryFormDialog({
                           <Crosshair className="h-4 w-4" aria-hidden="true" />
                         )}
                         {gpsStatus === 'loading'
-                          ? 'Leyendo GPS…'
+                          ? gpsLive === null
+                            ? 'Leyendo GPS…'
+                            : `Afinando GPS… ±${Math.round(gpsLive)} m`
                           : gps
                             ? 'Recapturar GPS'
                             : 'Leer ubicación GPS'}
@@ -2096,7 +2117,7 @@ export function InventoryFormDialog({
                         </dd>
                         <dt className="text-ink-secondary">Precisión leída</dt>
                         <dd className="text-right font-mono font-semibold text-ink-primary">
-                          ±{gps.precision_gps} m
+                          ±{Math.round(gps.precision_gps)} m
                         </dd>
                         <dt className="text-ink-secondary">Método</dt>
                         <dd className="text-right font-semibold text-ink-primary">
@@ -2107,6 +2128,18 @@ export function InventoryFormDialog({
                           {new Date(gps.fecha_captura).toLocaleString('es-CO')}
                         </dd>
                       </dl>
+                    )}
+                    {gps && gps.precision_gps > MIN_GPS_ACCURACY_METERS && (
+                      <p role="status" className="mt-3 text-xs font-semibold text-status-pending">
+                        La precisión supera ±{MIN_GPS_ACCURACY_METERS} m. Acércate a un lugar abierto,
+                        espera unos segundos y vuelve a leer el GPS.
+                      </p>
+                    )}
+                    {gps && !isWithinMedellinBounds(gps.latitud, gps.longitud) && (
+                      <p role="status" className="mt-3 text-xs font-semibold text-status-pending">
+                        Las coordenadas están fuera del perímetro de Medellín y sus corregimientos.
+                        Verifica la ubicación del dispositivo.
+                      </p>
                     )}
                     {(gpsError || errors.gps) && (
                       <p role="alert" className="mt-3 text-xs font-semibold text-status-error">

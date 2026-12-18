@@ -341,9 +341,11 @@ export const apiClient = {
 
   async fetchAdminEstablishments(
     token: string,
-    params?: { q?: string; comuna?: string; barrio?: string; estado?: string }
+    params?: { q?: string; comuna?: string; barrio?: string; estado?: string; limit?: number; offset?: number }
   ): Promise<{ items: AdminEstablishment[]; total: number }> {
     const search = new URLSearchParams();
+    if (params?.limit) search.set('limit', String(params.limit));
+    if (params?.offset) search.set('offset', String(params.offset));
     if (params?.q) search.set('q', params.q);
     if (params?.comuna) search.set('comuna', params.comuna);
     if (params?.barrio) search.set('barrio', params.barrio);

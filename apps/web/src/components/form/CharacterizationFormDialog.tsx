@@ -29,6 +29,7 @@ import {
   type CharacterizationFormValues,
 } from '../../schemas/characterizationSchema';
 import { SignaturePad } from './SignaturePad';
+import { readBestPosition } from '../../utils/bestPosition';
 import { GpsCaptureField, type CapturedCoordinates } from './GpsCaptureField';
 
 export interface CharacterizationSubmission {
@@ -147,7 +148,7 @@ export function CharacterizationFormDialog({
     setGpsStatus('loading');
     setGpsError(null);
 
-    navigator.geolocation.getCurrentPosition(
+    readBestPosition().then(
       (pos) => {
         const coords: CapturedCoordinates = {
           latitud: pos.coords.latitude,
@@ -164,7 +165,7 @@ export function CharacterizationFormDialog({
         setGpsStatus('success');
         form.setValue('coordinates', coords, { shouldValidate: true });
       },
-      (err) => {
+      (err: GeolocationPositionError) => {
         setGpsStatus('error');
         if (err.code === err.PERMISSION_DENIED) {
           setGpsError(
@@ -175,8 +176,7 @@ export function CharacterizationFormDialog({
         } else {
           setGpsError('No se pudo determinar la ubicación actual. Verifica tu GPS e intenta de nuevo.');
         }
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      }
     );
   };
 
@@ -362,10 +362,10 @@ export function CharacterizationFormDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/45" />
+        <Dialog.Overlay className="geo-overlay-enter fixed inset-0 z-[1500] bg-ink-primary/45" />
         <Dialog.Content
           aria-describedby="char-form-desc"
-          className="fixed inset-0 z-[1520] flex flex-col bg-surface md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[90dvh] md:w-[calc(100%-32px)] md:max-w-5xl md:-translate-x-1/2 md:-translate-y-1/2 md:overflow-hidden md:rounded-2xl md:shadow-float"
+          className="geo-dialog-enter fixed inset-0 z-[1520] flex flex-col bg-surface md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[90dvh] md:w-[calc(100%-32px)] md:max-w-5xl md:-translate-x-1/2 md:-translate-y-1/2 md:overflow-hidden md:rounded-2xl md:shadow-float"
         >
           {/* Header */}
           <div

@@ -1,5 +1,5 @@
 import { AdminCollectorAccounts } from './AdminCollectorAccounts';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Tabs from '@radix-ui/react-tabs';
 import {
@@ -30,6 +30,7 @@ import type { AdminEstablishment, PublicEstablishment } from '../../types/establ
 import type { InventoryPrivateFicha } from '../../types/sync';
 
 const NO_CAPTURADO = 'No capturado';
+const PAGE_SIZE = 100;
 
 interface AdminEstablishmentRow extends AdminEstablishment {
   creado_por?: string | null;
@@ -103,7 +104,11 @@ export function AdminDashboard() {
   const setViewMode = useAppStore((s) => s.setViewMode);
   const setLoginModalOpen = useAppStore((s) => s.setLoginModalOpen);
 
+  const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [retryingJob, setRetryingJob] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState<string | null>(null);
   const [adminSection, setAdminSection] = useState('records');
   const [collectorId, setCollectorId] = useState<string | null>(null);
   const [accountsLocked, setAccountsLocked] = useState(false);
@@ -119,6 +124,10 @@ export function AdminDashboard() {
       accountsTabRef.current?.focus({ preventScroll: true });
     }
   }, [adminSection]);
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(searchInput.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
   const [comuna, setComuna] = useState('');
   const [barrio, setBarrio] = useState('');
   const [estadoFilter, setEstadoFilter] = useState('');
@@ -126,6 +135,8 @@ export function AdminDashboard() {
   const [inspectId, setInspectId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+
+  useEffect(() => setPage(0), [search, comuna, barrio, estadoFilter]);
 
   const token = authSession?.token ?? '';
   const isAdmin = authSession?.user.rol === 'administrador';
@@ -137,13 +148,16 @@ export function AdminDashboard() {
   });
 
   const listQuery = useQuery({
-    queryKey: ['admin-establishments', token, search, comuna, barrio, estadoFilter],
+    queryKey: ['admin-establishments', token, search, comuna, barrio, estadoFilter, page],
+    placeholderData: (previous) => previous,
     queryFn: () =>
       apiClient.fetchAdminEstablishments(token, {
         q: search || undefined,
         comuna: comuna || undefined,
         barrio: barrio || undefined,
         estado: estadoFilter || undefined,
+        limit: PAGE_SIZE,
+        offset: page * PAGE_SIZE,
       }),
     enabled: isAdmin && Boolean(token),
   });
@@ -169,14 +183,14 @@ export function AdminDashboard() {
             <button
               type="button"
               onClick={() => setViewMode('explore')}
-              className="min-h-[42px] rounded-xl border border-border-strong px-4 text-sm font-semibold text-ink-primary"
+              className="geo-press min-h-[42px] rounded-xl border border-border-strong px-4 text-sm font-semibold text-ink-primary"
             >
               Volver al mapa
             </button>
             <button
               type="button"
               onClick={() => setLoginModalOpen(true)}
-              className="min-h-[42px] rounded-xl bg-accent px-4 text-sm font-semibold text-white"
+              className="geo-press min-h-[42px] rounded-xl bg-accent px-4 text-sm font-semibold text-white"
             >
               Iniciar sesión
             </button>
@@ -187,6 +201,32 @@ export function AdminDashboard() {
   }
 
   const items: AdminEstablishmentRow[] = listQuery.data?.items ?? [];
+  const total = listQuery.data?.total ?? items.length;
+  const listEmptyText = listQuery.isError
+    ? 'No se pudieron cargar los establecimientos.'
+    : listQuery.isLoading
+      ? 'Cargando establecimientos…'
+      : 'No hay establecimientos que coincidan con los filtros actuales.';
+  const jobs = jobsQuery.data?.items ?? [];
+  const jobsEmptyText = jobsQuery.isError
+    ? 'No se pudieron cargar los trabajos de integración.'
+    : jobsQuery.isLoading
+      ? 'Cargando trabajos de integración…'
+      : 'No hay trabajos de integración pendientes.';
+
+  const retryJob = async (jobId: string) => {
+    if (retryingJob) return;
+    setRetryingJob(jobId);
+    setRetryError(null);
+    try {
+      await apiClient.retrySyncJob(jobId, token);
+      await refreshAll();
+    } catch (err) {
+      setRetryError(err instanceof Error ? err.message : 'No se pudo reencolar el trabajo.');
+    } finally {
+      setRetryingJob(null);
+    }
+  };
   const mapItems: PublicEstablishment[] = items.map((i) => ({
     ...i,
     sync_state: 'synced',
@@ -197,7 +237,7 @@ export function AdminDashboard() {
     setExportError(null);
     try {
       const filters = {
-        q: search || undefined,
+        q: searchInput.trim() || undefined,
         comuna: comuna || undefined,
         barrio: barrio || undefined,
         estado: estadoFilter || undefined,
@@ -253,7 +293,7 @@ export function AdminDashboard() {
             <button
               type="button"
               onClick={() => setViewMode('explore')}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-sm font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/50 hover:text-accent"
+              className="geo-press inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-sm font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/50 hover:text-accent"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Explorar mapa</span>
@@ -273,7 +313,7 @@ export function AdminDashboard() {
             <button
               type="button"
               onClick={() => setPasswordModalOpen(true)}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-subtle px-3.5 text-xs font-semibold text-ink-secondary hover:bg-muted hover:text-ink-primary"
+              className="geo-press inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-subtle px-3.5 text-xs font-semibold text-ink-secondary hover:bg-muted hover:text-ink-primary"
             >
               <KeyRound className="h-3.5 w-3.5" />
               <span>Cambiar contraseña</span>
@@ -281,7 +321,7 @@ export function AdminDashboard() {
             <button
               type="button"
               onClick={logout}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-subtle bg-muted px-3.5 text-xs font-semibold text-ink-secondary hover:text-ink-primary"
+              className="geo-press inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-subtle bg-muted px-3.5 text-xs font-semibold text-ink-secondary hover:text-ink-primary"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>Salir</span>
@@ -298,7 +338,7 @@ export function AdminDashboard() {
               disabled={accountsLocked}
               className="min-h-11 flex-1 shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold text-ink-secondary transition-[background-color,color,box-shadow] duration-200 hover:bg-muted data-[state=active]:bg-accent-soft data-[state=active]:text-accent data-[state=active]:shadow-sm sm:flex-none sm:px-4 sm:text-sm"
             >
-              Establecimientos ({items.length})
+              Establecimientos ({total})
             </Tabs.Trigger>
             <Tabs.Trigger
               ref={accountsTabRef}
@@ -312,7 +352,7 @@ export function AdminDashboard() {
               disabled={accountsLocked}
               className="min-h-11 flex-1 shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold text-ink-secondary transition-[background-color,color,box-shadow] duration-200 hover:bg-muted data-[state=active]:bg-accent-soft data-[state=active]:text-accent data-[state=active]:shadow-sm sm:flex-none sm:px-4 sm:text-sm"
             >
-              Integración ArcGIS ({jobsQuery.data?.items?.length ?? 0})
+              Integración ArcGIS ({jobs.length})
             </Tabs.Trigger>
           </Tabs.List>
 
@@ -326,7 +366,7 @@ export function AdminDashboard() {
             <section aria-label="Indicadores operativos" className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border-subtle bg-border-subtle shadow-panel lg:grid-cols-4">
               <MetricCard
                 label="Establecimientos activos"
-                value={metricsQuery.data?.total_activos ?? 0}
+                value={metricsQuery.data?.total_activos ?? null}
                 sub={
                   (metricsQuery.data?.total_activos ?? 0) === 0 && (metricsQuery.data?.total_inactivos ?? 0) > 0
                     ? `${metricsQuery.data?.total_inactivos} inactivos: no se ven en el mapa público`
@@ -335,17 +375,17 @@ export function AdminDashboard() {
               />
               <MetricCard
                 label="Registros recientes (7 días)"
-                value={metricsQuery.data?.recientes_7_dias ?? 0}
+                value={metricsQuery.data?.recientes_7_dias ?? null}
                 sub="Caracterizados en campo"
               />
               <MetricCard
                 label="Pendientes ArcGIS"
-                value={metricsQuery.data?.pendientes_arcgis ?? 0}
+                value={metricsQuery.data?.pendientes_arcgis ?? null}
                 sub="Etapa 2 en espera"
               />
               <MetricCard
                 label="Errores de integración"
-                value={metricsQuery.data?.errores_sync ?? 0}
+                value={metricsQuery.data?.errores_sync ?? null}
                 sub="Requieren revisión"
                 highlightError={(metricsQuery.data?.errores_sync ?? 0) > 0}
               />
@@ -391,7 +431,7 @@ export function AdminDashboard() {
                 disabled={exporting}
                 aria-busy={exporting}
                 onClick={() => void handleExport('authorized-inventory')}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-accent hover:bg-accent-soft/40 disabled:opacity-60"
+                className="geo-press inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-accent hover:bg-accent-soft/40 disabled:opacity-60"
               >
                 <Download className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                 <span>Exportar inventario autorizado</span>
@@ -401,7 +441,7 @@ export function AdminDashboard() {
                 disabled={exporting}
                 aria-busy={exporting}
                 onClick={() => void handleExport('geojson')}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40 disabled:opacity-60"
+                className="geo-press inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40 disabled:opacity-60"
               >
                 <Download className="h-3.5 w-3.5 text-brand-blue" aria-hidden="true" />
                 <span>Exportar GeoJSON</span>
@@ -411,7 +451,7 @@ export function AdminDashboard() {
                 disabled={exporting}
                 aria-busy={exporting}
                 onClick={() => void handleExport('esri')}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-cyan hover:bg-accent-soft/40 disabled:opacity-60"
+                className="geo-press inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 text-xs font-semibold text-ink-primary hover:border-brand-cyan hover:bg-accent-soft/40 disabled:opacity-60"
               >
                 <Download className="h-3.5 w-3.5 text-brand-cyan" aria-hidden="true" />
                 <span>Exportar Esri JSON</span>
@@ -427,8 +467,8 @@ export function AdminDashboard() {
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-blue" />
                   <input
                     type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    value={searchInput}
+                    onChange={(e) => setSearchInput(e.target.value)}
                     placeholder="Ej. 1001 o Café..."
                     className="min-h-[42px] w-full rounded-xl border border-border-strong bg-surface pl-9 pr-3 text-base md:text-sm"
                   />
@@ -461,7 +501,8 @@ export function AdminDashboard() {
                     type="button"
                     onClick={() => setLayoutMode('table')}
                     aria-label="Vista en tabla"
-                    className={`rounded-lg p-2 ${
+                    aria-pressed={layoutMode === 'table'}
+                    className={`geo-press flex min-h-10 min-w-10 items-center justify-center rounded-lg ${
                       layoutMode === 'table' ? 'bg-surface text-accent shadow-sm' : 'text-ink-secondary'
                     }`}
                   >
@@ -471,7 +512,8 @@ export function AdminDashboard() {
                     type="button"
                     onClick={() => setLayoutMode('map')}
                     aria-label="Vista en mapa"
-                    className={`rounded-lg p-2 ${
+                    aria-pressed={layoutMode === 'map'}
+                    className={`geo-press flex min-h-10 min-w-10 items-center justify-center rounded-lg ${
                       layoutMode === 'map' ? 'bg-surface text-accent shadow-sm' : 'text-ink-secondary'
                     }`}
                   >
@@ -495,8 +537,8 @@ export function AdminDashboard() {
             ) : isMobile ? (
               <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-panel">
                 {items.length === 0 ? (
-                  <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center text-sm text-ink-secondary">
-                    No hay establecimientos que coincidan con los filtros actuales.
+                  <div role={listQuery.isError ? 'alert' : 'status'} className="rounded-2xl border border-border-subtle bg-surface p-6 text-center text-sm text-ink-secondary">
+                    {listEmptyText}
                   </div>
                 ) : (
                   items.map((row) => (
@@ -528,7 +570,7 @@ export function AdminDashboard() {
                         <button
                           type="button"
                           onClick={() => setInspectId(row.id)}
-                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong px-3 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40 hover:text-accent"
+                          className="geo-press inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong px-3 text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40 hover:text-accent"
                         >
                           <Eye className="h-3.5 w-3.5 text-brand-blue" />
                           <span>Inspeccionar evidencias</span>
@@ -557,7 +599,7 @@ export function AdminDashboard() {
                     {items.length === 0 ? (
                       <tr>
                         <td colSpan={8} className="px-4 py-8 text-center text-sm text-ink-secondary">
-                          No hay establecimientos que coincidan con los filtros actuales.
+                          {listEmptyText}
                         </td>
                       </tr>
                     ) : (
@@ -595,7 +637,7 @@ export function AdminDashboard() {
                             <button
                               type="button"
                               onClick={() => setInspectId(row.id)}
-                              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border-strong px-2.5 text-xs font-semibold text-ink-primary hover:bg-muted"
+                              className="geo-press inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border-strong px-2.5 text-xs font-semibold text-ink-primary hover:bg-muted"
                             >
                               <Eye className="h-3.5 w-3.5 text-accent" />
                               <span>Inspeccionar</span>
@@ -608,6 +650,26 @@ export function AdminDashboard() {
                 </table>
               </div>
             )}
+            {listQuery.isError && (
+              <button type="button" onClick={() => void listQuery.refetch()} className="geo-press min-h-11 rounded-full border border-border-strong px-4 text-xs font-semibold text-ink-primary hover:bg-muted">
+                Reintentar
+              </button>
+            )}
+            {total > PAGE_SIZE && (
+              <nav aria-label="Páginas de establecimientos" className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-ink-secondary tabular-nums">
+                  Mostrando {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} de {total}
+                </p>
+                <div className="flex gap-2">
+                  <button type="button" disabled={page === 0} onClick={() => setPage((n) => n - 1)} className="geo-press min-h-11 rounded-full border border-border-strong px-4 text-xs font-semibold text-ink-primary hover:bg-muted disabled:opacity-50">
+                    Anterior
+                  </button>
+                  <button type="button" disabled={(page + 1) * PAGE_SIZE >= total} onClick={() => setPage((n) => n + 1)} className="geo-press min-h-11 rounded-full border border-border-strong px-4 text-xs font-semibold text-ink-primary hover:bg-muted disabled:opacity-50">
+                    Siguiente
+                  </button>
+                </div>
+              </nav>
+            )}
           </Tabs.Content>
 
           <Tabs.Content value="arcgis" className="geo-section-enter space-y-3">
@@ -618,16 +680,21 @@ export function AdminDashboard() {
               </span>
             </div>
 
-            <JobsSummary jobs={jobsQuery.data?.items ?? []} />
+            <JobsSummary jobs={jobs} />
+            {retryError && (
+              <p role="alert" className="rounded-xl border border-status-error/30 bg-status-error-bg px-4 py-2.5 text-xs font-semibold text-status-error">
+                {retryError}
+              </p>
+            )}
 
             {isMobile ? (
               <div className="space-y-2.5">
-                {(jobsQuery.data?.items ?? []).length === 0 ? (
-                  <div className="rounded-2xl border border-border-subtle bg-surface p-6 text-center text-sm text-ink-secondary">
-                    No hay trabajos de integración pendientes.
+                {jobs.length === 0 ? (
+                  <div role={jobsQuery.isError ? 'alert' : 'status'} className="rounded-2xl border border-border-subtle bg-surface p-6 text-center text-sm text-ink-secondary">
+                    {jobsEmptyText}
                   </div>
                 ) : (
-                  (jobsQuery.data?.items ?? []).map((job) => (
+                  jobs.map((job) => (
                     <div
                       key={job.id}
                       className="space-y-2 rounded-2xl border border-border-subtle bg-surface p-3.5"
@@ -652,11 +719,10 @@ export function AdminDashboard() {
                       {canRetryJob(job) && (
                         <button
                           type="button"
-                          onClick={async () => {
-                            await apiClient.retrySyncJob(job.id, token);
-                            await refreshAll();
-                          }}
-                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40"
+                          disabled={retryingJob !== null}
+                          aria-busy={retryingJob === job.id}
+                          onClick={() => void retryJob(job.id)}
+                          className="geo-press inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong text-xs font-semibold text-ink-primary hover:border-brand-blue hover:bg-accent-soft/40 disabled:opacity-60"
                         >
                           <RefreshCw className="h-3.5 w-3.5 text-brand-blue" />
                           <span>Reencolar</span>
@@ -681,7 +747,14 @@ export function AdminDashboard() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-subtle">
-                    {(jobsQuery.data?.items ?? []).map((job) => (
+                    {jobs.length === 0 && (
+                      <tr>
+                        <td colSpan={7} role={jobsQuery.isError ? 'alert' : 'status'} className="px-4 py-8 text-center text-sm text-ink-secondary">
+                          {jobsEmptyText}
+                        </td>
+                      </tr>
+                    )}
+                    {jobs.map((job) => (
                       <tr key={job.id}>
                         <td className="px-4 py-3 font-mono text-xs font-semibold text-accent">
                           {job.establecimiento_codigo}
@@ -697,11 +770,10 @@ export function AdminDashboard() {
                           {canRetryJob(job) ? (
                             <button
                               type="button"
-                              onClick={async () => {
-                                await apiClient.retrySyncJob(job.id, token);
-                                await refreshAll();
-                              }}
-                              className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-border-strong px-3 text-xs font-semibold hover:border-brand-blue hover:bg-accent-soft/40"
+                              disabled={retryingJob !== null}
+                              aria-busy={retryingJob === job.id}
+                              onClick={() => void retryJob(job.id)}
+                              className="geo-press inline-flex min-h-[36px] items-center gap-1 rounded-full border border-border-strong px-3 text-xs font-semibold hover:border-brand-blue hover:bg-accent-soft/40 disabled:opacity-60"
                             >
                               <RefreshCw className="h-3.5 w-3.5 text-brand-blue" />
                               <span>Reencolar</span>
@@ -793,7 +865,7 @@ function MetricCard({
   highlightError = false,
 }: {
   label: string;
-  value: number;
+  value: number | null;
   sub: string;
   highlightError?: boolean;
 }) {
@@ -805,7 +877,7 @@ function MetricCard({
           highlightError ? 'text-status-error' : 'text-ink-primary'
         }`}
       >
-        {value}
+        {value ?? '—'}
       </span>
       <span className="mt-0.5 block text-xs text-ink-muted">{sub}</span>
     </div>
