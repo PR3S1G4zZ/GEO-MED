@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { OptionChecklist } from './OptionChecklist';
 import { ActorSurveyConsentExample, ActorSurveyPreview } from '../pilot/ActorSurveyPreview';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import {
@@ -349,6 +350,34 @@ function createEmptyAccesibilidad(): AccesibilidadFormState {
     guianza_ingles: { estado: 'por_verificar', observacion: '' },
   };
 }
+
+const SEGURIDAD_OPTIONS = [
+  'Botiquín de primeros auxilios',
+  'Señalización de emergencia',
+  'Ruta de evacuación y punto de encuentro',
+  'Extintores',
+  'Iluminación adecuada',
+  'Personal capacitado en primeros auxilios',
+  'Vigilancia o control de acceso',
+  'Seguro o póliza de responsabilidad',
+] as const;
+
+const RESIDUOS_OPTIONS = [
+  'Separación de residuos en la fuente',
+  'Puntos ecológicos',
+  'Compostaje o aprovechamiento de orgánicos',
+  'Uso eficiente del agua',
+  'Uso eficiente de la energía',
+  'Reducción de plásticos de un solo uso',
+  'Educación ambiental a visitantes',
+] as const;
+
+const RESTRICCIONES_OPTIONS = [
+  'Reserva forestal o zona protegida',
+  'Uso de suelo rural',
+  'Capacidad de carga limitada',
+  'Protección patrimonial',
+] as const;
 
 function createEmptySeguridadSostenibilidad(): SeguridadSostenibilidadFormState {
   return {
@@ -2844,94 +2873,74 @@ export function InventoryFormDialog({
                     7. Seguridad y sostenibilidad
                   </h2>
                   <p className={hintClassName}>
-                    Registra medidas de seguridad observadas, manejo ambiental y restricciones
-                    territoriales o patrimoniales.
+                    Marca las opciones que apliquen. Si no marcas nada en restricciones, queda por
+                    verificar.
                   </p>
                 </div>
-                <div className="space-y-4">
-                  <div>
-                    <label className={labelClassName} htmlFor="seg-medidas">
-                      Medidas de seguridad
-                    </label>
-                    <textarea
-                      id="seg-medidas"
-                      value={seguridadSost.medidas_seguridad}
-                      onChange={(event) =>
+                <div className="space-y-5">
+                  <OptionChecklist
+                    legend="Medidas de seguridad"
+                    idPrefix="seg-medidas"
+                    options={SEGURIDAD_OPTIONS}
+                    value={seguridadSost.medidas_seguridad}
+                    onChange={(medidas_seguridad) =>
+                      setSeguridadSost((current) => ({ ...current, medidas_seguridad }))
+                    }
+                    otherPlaceholder="Otra medida de seguridad"
+                  />
+                  <OptionChecklist
+                    legend="Manejo ambiental y de residuos"
+                    idPrefix="sos-manejo"
+                    options={RESIDUOS_OPTIONS}
+                    value={seguridadSost.manejo_ambiental_residuos}
+                    onChange={(manejo_ambiental_residuos) =>
+                      setSeguridadSost((current) => ({ ...current, manejo_ambiental_residuos }))
+                    }
+                    otherPlaceholder="Otra práctica ambiental"
+                  />
+                  <div className="space-y-2">
+                    <OptionChecklist
+                      legend="Restricciones territoriales o patrimoniales"
+                      idPrefix="sos-restricciones"
+                      options={RESTRICCIONES_OPTIONS}
+                      value={
+                        seguridadSost.restricciones_aplica === 'aplica'
+                          ? seguridadSost.restricciones_detalle
+                          : ''
+                      }
+                      disabled={seguridadSost.restricciones_aplica === 'no_aplica'}
+                      onChange={(restricciones_detalle) =>
                         setSeguridadSost((current) => ({
                           ...current,
-                          medidas_seguridad: event.target.value,
+                          restricciones_detalle,
+                          restricciones_aplica: restricciones_detalle.trim() ? 'aplica' : 'por_verificar',
                         }))
                       }
-                      rows={3}
-                      maxLength={2000}
-                      className={`${fieldClassName} min-h-24 resize-y`}
-                      placeholder="Botiquín, señalización de emergencia, iluminación o condiciones del entorno"
+                      otherPlaceholder="Otra restricción"
                     />
-                  </div>
-                  <div>
-                    <label className={labelClassName} htmlFor="sos-manejo">
-                      Manejo ambiental y de residuos
-                    </label>
-                    <textarea
-                      id="sos-manejo"
-                      value={seguridadSost.manejo_ambiental_residuos}
-                      onChange={(event) =>
-                        setSeguridadSost((current) => ({
-                          ...current,
-                          manejo_ambiental_residuos: event.target.value,
-                        }))
-                      }
-                      rows={3}
-                      maxLength={2000}
-                      className={`${fieldClassName} min-h-24 resize-y`}
-                      placeholder="Puntos ecológicos, uso eficiente de agua/energía o prácticas sostenibles"
-                    />
-                  </div>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div>
-                      <label className={labelClassName} htmlFor="sos-restricciones-aplica">
-                        Restricciones territoriales o patrimoniales
-                      </label>
-                      <select
-                        id="sos-restricciones-aplica"
-                        value={seguridadSost.restricciones_aplica}
-                        onChange={(event) => {
-                          const val = event.target.value as InventoryRestriccionesEstado;
+                    <label
+                      htmlFor="sos-restricciones-no-aplica"
+                      className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition ${
+                        seguridadSost.restricciones_aplica === 'no_aplica'
+                          ? 'border-accent bg-accent-soft text-accent'
+                          : 'border-border-strong bg-surface text-ink-primary hover:bg-muted'
+                      }`}
+                    >
+                      <input
+                        id="sos-restricciones-no-aplica"
+                        type="checkbox"
+                        checked={seguridadSost.restricciones_aplica === 'no_aplica'}
+                        onChange={(event) =>
                           setSeguridadSost((current) => ({
                             ...current,
-                            restricciones_aplica: val,
-                            restricciones_detalle:
-                              val === 'aplica' ? current.restricciones_detalle : '',
-                          }));
-                        }}
-                        className={fieldClassName}
-                      >
-                        <option value="por_verificar">Por verificar</option>
-                        <option value="aplica">Aplica</option>
-                        <option value="no_aplica">No aplica</option>
-                      </select>
-                    </div>
-                    {seguridadSost.restricciones_aplica === 'aplica' && (
-                      <div>
-                        <label className={labelClassName} htmlFor="sos-restricciones-detalle">
-                          Detalle de restricciones rurales o patrimoniales
-                        </label>
-                        <textarea
-                          id="sos-restricciones-detalle"
-                          value={seguridadSost.restricciones_detalle}
-                          onChange={(event) =>
-                            setSeguridadSost((current) => ({
-                              ...current,
-                              restricciones_detalle: event.target.value,
-                            }))
-                          }
-                          rows={2}
-                          maxLength={2000}
-                          className={`${fieldClassName} min-h-20 resize-y`}
-                          placeholder="Reserva, uso de suelo rural, capacidad de carga o protección patrimonial"
-                        />
-                      </div>
-                    )}
+                            restricciones_aplica: event.target.checked ? 'no_aplica' : 'por_verificar',
+                            restricciones_detalle: '',
+                          }))
+                        }
+                        className="h-4 w-4 accent-accent"
+                      />
+                      <span>No aplica (sin restricciones)</span>
+                    </label>
                   </div>
                 </div>
               </section>

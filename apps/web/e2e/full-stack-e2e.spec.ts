@@ -296,8 +296,9 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await dialog.getByLabel(/Observación de guianza en inglés/i).fill('Disponible con reserva previa de 48h');
 
     // Block 7: Seguridad y sostenibilidad
-    await dialog.getByLabel(/Medidas de seguridad/i).fill('Extintor vigente y botiquín certificado');
-    await dialog.getByLabel(/Manejo ambiental y de residuos/i).fill('Separación en 3 puntos ecológicos');
+    await dialog.getByLabel('Extintores').check();
+    await dialog.getByLabel('Botiquín de primeros auxilios').check();
+    await dialog.getByLabel('Puntos ecológicos').check();
 
     // Block 8: Anexo C completo (49.99 -> 50 -> 69.99 -> 70, decimal coma 4,5, 0 vs vacío, observaciones)
     const criteriaLabels = [

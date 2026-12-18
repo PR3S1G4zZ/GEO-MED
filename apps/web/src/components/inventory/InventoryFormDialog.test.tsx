@@ -573,9 +573,10 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     await user.type(screen.getByLabelText(/Observación de guianza en inglés/i), 'Solicitar 48 horas antes');
 
     // Block 7: Security & Sustainability
-    await user.type(screen.getByLabelText(/Medidas de seguridad/i), 'Botiquín y extintor vigente');
-    await user.selectOptions(screen.getByLabelText(/Restricciones territoriales/i), 'aplica');
-    await user.type(screen.getByLabelText(/Detalle de restricciones/i), 'Reserva forestal protectora');
+    await user.click(screen.getByLabelText('Extintores'));
+    await user.click(screen.getByLabelText('Botiquín de primeros auxilios'));
+    await user.click(screen.getByLabelText('Reserva forestal o zona protegida'));
+    await user.click(screen.getByLabelText('Uso de suelo rural'));
 
     expect(screen.queryByLabelText(/Autorización de datos/i)).not.toBeInTheDocument();
 
@@ -597,9 +598,11 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
       estado: 'bajo_reserva',
       observacion: 'Solicitar 48 horas antes',
     });
-    expect(submitted?.seguridad_detalle).toEqual({ medidas_seguridad: 'Botiquín y extintor vigente' });
+    expect(submitted?.seguridad_detalle).toEqual({ medidas_seguridad: 'Botiquín de primeros auxilios; Extintores' });
     expect(submitted?.sostenibilidad_detalle?.restricciones_aplica).toBe('aplica');
-    expect(submitted?.sostenibilidad_detalle?.restricciones_detalle).toBe('Reserva forestal protectora');
+    expect(submitted?.sostenibilidad_detalle?.restricciones_detalle).toBe(
+      'Reserva forestal o zona protegida; Uso de suelo rural'
+    );
     expect(submitted?.acuerdos_autorizacion_detalle).toBeUndefined();
   }, 60_000);
 
@@ -921,7 +924,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     const { onUpdateRecord } = renderDialog({ initialRecord: recordWithObs });
     expect(screen.getByText('SEC-CUL-007')).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText(/Estado de RNT/i), 'no_aplica');
-    await user.clear(screen.getByLabelText(/Medidas de seguridad/i));
+    await user.clear(screen.getByLabelText('Medidas de seguridad: otro'));
     await user.clear(screen.getByLabelText(/Observación de Pertinencia con el eje de entretenimiento/i));
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 

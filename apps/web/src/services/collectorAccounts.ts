@@ -1,4 +1,4 @@
-import { ApiError } from './apiClient';
+import { ApiError, reportUnauthorized } from './apiClient';
 
 export interface CollectorAccount {
   id: string;
@@ -42,6 +42,7 @@ async function request<T>(path: string, token: string, init: RequestInit = {}, r
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
   });
   if (!response.ok) {
+    reportUnauthorized(response.status, token);
     const body = await response.json().catch(() => ({})) as { error?: string; code?: string };
     throw new ApiError(body.error || 'No se pudo gestionar esta cuenta.', response.status, body.code);
   }

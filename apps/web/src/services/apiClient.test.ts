@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from './apiClient';
+import { useAppStore } from '../store/useAppStore';
 
 const ESTABLISHMENT_ID = '11111111-1111-4111-8111-111111111111';
 const PHOTO_ID = '22222222-2222-4222-8222-222222222222';
@@ -200,5 +201,33 @@ describe('adaptador HTTP de fotos de inventario', () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('/api/v1/admin/export/inventory?comuna=90');
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer admin-token');
+  });
+});
+
+describe('rechazo 401 del servidor', () => {
+  const user = { id: 'u1', nombre: 'Ana', email: 'ana@medellin.local', rol: 'recolector' } as const;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useAppStore.setState({ authSession: null, authNotice: null, loginModalOpen: false });
+  });
+
+  it('con token cierra la sesión actual y pide iniciar sesión', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'token expirado' }), { status: 401 })));
+    useAppStore.getState().setAuthSession({ token: 'vencido', user });
+
+    await expect(apiClient.fetchInventoryDetail(ESTABLISHMENT_ID, 'vencido')).rejects.toMatchObject({ status: 401 });
+
+    expect(useAppStore.getState().authSession).toBeNull();
+    expect(useAppStore.getState().loginModalOpen).toBe(true);
+  });
+
+  it('un login con credenciales erróneas (sin token) no es una sesión vencida', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'credenciales inválidas' }), { status: 401 })));
+    useAppStore.getState().setAuthSession({ token: 'vigente', user });
+
+    await expect(apiClient.login('a@b.c', 'mala')).rejects.toMatchObject({ status: 401 });
+
+    expect(useAppStore.getState().authSession?.token).toBe('vigente');
   });
 });

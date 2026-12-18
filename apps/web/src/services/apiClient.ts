@@ -1,4 +1,5 @@
 import type { InventoryActorSurvey } from '../types/inventory';
+import { useAppStore } from '../store/useAppStore';
 import type {
   AdminEstablishment,
   AdminMetrics,
@@ -64,7 +65,7 @@ async function requestJSON<T>(
   });
 
   if (!res.ok) {
-    throw await responseApiError(res);
+    throw await responseApiError(res, token);
   }
 
   return (await res.json()) as T;
@@ -78,11 +79,17 @@ async function requestBlob(
   const mergedHeaders = new Headers(headers);
   if (token) mergedHeaders.set('Authorization', `Bearer ${token}`);
   const res = await fetch(`${API_BASE}${path}`, { ...rest, headers: mergedHeaders });
-  if (!res.ok) throw await responseApiError(res);
+  if (!res.ok) throw await responseApiError(res, token);
   return res.blob();
 }
 
-async function responseApiError(res: Response): Promise<ApiError> {
+// A 401 on a request that carried a token means that session is dead: ask for a new login.
+export function reportUnauthorized(status: number, token?: string): void {
+  if (status === 401 && token) useAppStore.getState().expireSession(undefined, token);
+}
+
+async function responseApiError(res: Response, token?: string): Promise<ApiError> {
+  reportUnauthorized(res.status, token);
   let message = `Error HTTP ${res.status}`;
   let code: string | undefined;
   try {
@@ -107,7 +114,7 @@ async function requestNoContent(
   if (token) mergedHeaders.set('Authorization', `Bearer ${token}`);
   const res = await fetch(`${API_BASE}${path}`, { ...rest, headers: mergedHeaders });
   if (res.ok) return;
-  throw await responseApiError(res);
+  throw await responseApiError(res, token);
 }
 
 export function resolveApiAssetUrl(pathOrUrl: string | null | undefined, token?: string): string | null {
@@ -418,6 +425,7 @@ async function fetchExportBlob(
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {
+    reportUnauthorized(res.status, token);
     throw new ApiError(`No se pudo exportar (${res.status})`, res.status);
   }
   return res.blob();

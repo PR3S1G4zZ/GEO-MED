@@ -149,4 +149,30 @@ describe('Persistencia local IndexedDB y Motor de Sincronización (F4)', () => {
     expect(computeBackoffMs(1)).toBe(6000);
     expect(computeBackoffMs(3)).toBe(24000);
   });
+
+  it('ante un 401 conserva la ficha con el motivo exacto y la deja lista para reintentar al iniciar sesión', async () => {
+    const id = '33333333-3333-4333-8333-333333333333';
+    await saveLocalCharacterization(makeSubmission(id), db);
+
+    const rejecting: SyncAdapter = {
+      upsertStaging: vi.fn(async () => {
+        throw new ApiError('token vencido', 401, 'UNAUTHORIZED');
+      }),
+      uploadStagedFile: vi.fn(),
+      commitStagedEstablishment: vi.fn(),
+    };
+    const before = Date.now();
+
+    await runPendingSyncQueue('jwt-viejo', { db, adapter: rejecting, forceAll: true });
+
+    const stored = await db.establishments.get(id);
+    expect(stored?.sync_state).toBe('failed');
+    expect(stored?.sync_error).toContain('sesión venció');
+    expect(stored?.sync_error).toContain('401');
+    expect(stored?.sync_error).toContain('token vencido');
+    expect(stored?.retry_count).toBe(0);
+    expect(stored?.next_retry_at).toBeLessThanOrEqual(Date.now());
+    expect(stored?.next_retry_at).toBeGreaterThanOrEqual(before);
+    expect(await db.fileBlobs.where('establecimiento_id').equals(id).count()).toBe(3);
+  });
 });
