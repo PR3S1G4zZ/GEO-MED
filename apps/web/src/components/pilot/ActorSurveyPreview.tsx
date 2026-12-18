@@ -816,7 +816,7 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
               </div>
               <div className="mt-4 h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
                 <div
-                  className="h-full rounded-full bg-accent transition-all"
+                  className="h-full rounded-full bg-accent transition-[width]"
                   style={{ width: `${(answeredCount / DIMENSIONS.length) * 100}%` }}
                 />
               </div>

@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { OptionChecklist } from './OptionChecklist';
 import { ActorSurveyConsentExample, ActorSurveyPreview } from '../pilot/ActorSurveyPreview';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import {
@@ -26,6 +27,8 @@ import {
   getTerritorioByCodigo,
 } from '../../data/medellinTerritories';
 import { processEstablishmentPhoto } from '../../utils/imageProcessing';
+import { readBestPosition } from '../../utils/bestPosition';
+import { MIN_GPS_ACCURACY_METERS, isWithinMedellinBounds } from '../../schemas/characterizationSchema';
 import {
   calculateInventoryPrioritization,
 } from '../../utils/inventoryPrioritization';
@@ -347,6 +350,34 @@ function createEmptyAccesibilidad(): AccesibilidadFormState {
     guianza_ingles: { estado: 'por_verificar', observacion: '' },
   };
 }
+
+const SEGURIDAD_OPTIONS = [
+  'Botiquín de primeros auxilios',
+  'Señalización de emergencia',
+  'Ruta de evacuación y punto de encuentro',
+  'Extintores',
+  'Iluminación adecuada',
+  'Personal capacitado en primeros auxilios',
+  'Vigilancia o control de acceso',
+  'Seguro o póliza de responsabilidad',
+] as const;
+
+const RESIDUOS_OPTIONS = [
+  'Separación de residuos en la fuente',
+  'Puntos ecológicos',
+  'Compostaje o aprovechamiento de orgánicos',
+  'Uso eficiente del agua',
+  'Uso eficiente de la energía',
+  'Reducción de plásticos de un solo uso',
+  'Educación ambiental a visitantes',
+] as const;
+
+const RESTRICCIONES_OPTIONS = [
+  'Reserva forestal o zona protegida',
+  'Uso de suelo rural',
+  'Capacidad de carga limitada',
+  'Protección patrimonial',
+] as const;
 
 function createEmptySeguridadSostenibilidad(): SeguridadSostenibilidadFormState {
   return {
@@ -869,6 +900,7 @@ export function InventoryFormDialog({
   const [gps, setGps] = useState<InventoryCaptureSubmission['gps'] | null>(null);
   const [gpsStatus, setGpsStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [gpsError, setGpsError] = useState<string | null>(null);
+  const [gpsLive, setGpsLive] = useState<number | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [photoStatus, setPhotoStatus] = useState<string | null>(null);
   const [processingPhotos, setProcessingPhotos] = useState(false);
@@ -1040,6 +1072,7 @@ export function InventoryFormDialog({
   const captureGps = () => {
     setGpsStatus('loading');
     setGpsError(null);
+    setGpsLive(null);
     clearError('gps');
 
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -1048,52 +1081,44 @@ export function InventoryFormDialog({
       return;
     }
 
-    try {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const { latitude, longitude, accuracy } = position.coords;
-          if (
-            !Number.isFinite(latitude) ||
-            !Number.isFinite(longitude) ||
-            !Number.isFinite(accuracy) ||
-            latitude < -90 ||
-            latitude > 90 ||
-            longitude < -180 ||
-            longitude > 180 ||
-            accuracy < 0 ||
-            (latitude === 0 && longitude === 0)
-          ) {
-            setGpsStatus('error');
-            setGpsError(
-              'La lectura GPS no es válida. No se sobrescribieron coordenadas. Intenta de nuevo.'
-            );
-            return;
-          }
-          const readingTime =
-            Number.isFinite(position.timestamp) && position.timestamp > 0
-              ? position.timestamp
-              : Date.now();
-          setGps({
-            latitud: latitude,
-            longitud: longitude,
-            precision_gps: accuracy,
-            metodo: 'web_geolocation',
-            fecha_captura: new Date(readingTime).toISOString(),
-          });
-          setGpsStatus('success');
-        },
-        (error) => {
+    readBestPosition({ onProgress: setGpsLive }).then(
+      (position) => {
+        const { latitude, longitude, accuracy } = position.coords;
+        if (
+          !Number.isFinite(latitude) ||
+          !Number.isFinite(longitude) ||
+          !Number.isFinite(accuracy) ||
+          latitude < -90 ||
+          latitude > 90 ||
+          longitude < -180 ||
+          longitude > 180 ||
+          accuracy < 0 ||
+          (latitude === 0 && longitude === 0)
+        ) {
           setGpsStatus('error');
-          setGpsError(getGpsErrorMessage(error));
-        },
-        { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 }
-      );
-    } catch {
-      setGpsStatus('error');
-      setGpsError(
-        'No se pudo iniciar la lectura GPS. Verifica el permiso y reintenta; tu borrador permanece guardado.'
-      );
-    }
+          setGpsError(
+            'La lectura GPS no es válida. No se sobrescribieron coordenadas. Intenta de nuevo.'
+          );
+          return;
+        }
+        const readingTime =
+          Number.isFinite(position.timestamp) && position.timestamp > 0
+            ? position.timestamp
+            : Date.now();
+        setGps({
+          latitud: latitude,
+          longitud: longitude,
+          precision_gps: accuracy,
+          metodo: 'web_geolocation',
+          fecha_captura: new Date(readingTime).toISOString(),
+        });
+        setGpsStatus('success');
+      },
+      (error: GeolocationPositionError) => {
+        setGpsStatus('error');
+        setGpsError(getGpsErrorMessage(error));
+      }
+    );
   };
 
   const updateScheduleGroups = (scheduleGroups: ScheduleGroup[]) => {
@@ -1227,6 +1252,9 @@ export function InventoryFormDialog({
     if (!values.comuna_codigo) {
       nextErrors.comuna_codigo = 'Selecciona una comuna o corregimiento oficial.';
     }
+    if (values.comuna_codigo && barrios.length > 0 && !values.barrio_codigo) {
+      nextErrors.barrio_codigo = 'Selecciona el barrio oficial de la comuna.';
+    }
     if (!gps) {
       nextErrors.gps = 'Lee una ubicación GPS actual antes de guardar la ficha.';
     }
@@ -1355,7 +1383,15 @@ export function InventoryFormDialog({
       return;
     }
     const scores = validate();
-    if (!scores || !gps) return;
+    if (!scores || !gps) {
+      setSubmitError('Revisa los campos marcados en rojo antes de guardar.');
+      requestAnimationFrame(() => {
+        const invalid = scrollAreaRef.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]');
+        invalid?.scrollIntoView({ block: 'center' });
+        invalid?.focus({ preventScroll: true });
+      });
+      return;
+    }
     if (actorSurveyCapture && !initialRecord && !actorSurvey) {
       setSubmitError('Completa la encuesta del actor del punto o guarda un borrador para retomarla.');
       return;
@@ -1620,7 +1656,7 @@ export function InventoryFormDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange} modal={!externalModalOpen}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/45" />
+        <Dialog.Overlay className="geo-overlay-enter fixed inset-0 z-[1500] bg-ink-primary/45" />
         <Dialog.Content
           aria-describedby="inventory-form-description"
           onPointerDownOutside={(event) => {
@@ -1633,7 +1669,7 @@ export function InventoryFormDialog({
               event.preventDefault();
             }
           }}
-          className="fixed inset-0 z-[1520] flex flex-col bg-surface md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[92dvh] md:w-[calc(100%-32px)] md:max-w-5xl md:-translate-x-1/2 md:-translate-y-1/2 md:overflow-hidden md:rounded-2xl md:shadow-float"
+          className="geo-dialog-enter fixed inset-0 z-[1520] flex flex-col bg-surface md:inset-auto md:left-1/2 md:top-1/2 md:max-h-[92dvh] md:w-[calc(100%-32px)] md:max-w-5xl md:-translate-x-1/2 md:-translate-y-1/2 md:overflow-hidden md:rounded-2xl md:shadow-float"
         >
           {/* Header */}
           <div
@@ -1702,14 +1738,14 @@ export function InventoryFormDialog({
               className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted"
             >
               <div
-                className="h-full rounded-full bg-accent transition-all duration-150"
+                className="h-full rounded-full bg-accent transition-[width] duration-150"
                 style={{ width: `${(completedBlocksCount / availableBlockCount) * 100}%` }}
               />
             </div>
             <nav
               ref={sectionNavRef}
               aria-label="Secciones de la ficha A+C"
-              className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5"
+              className="mt-2 flex snap-x gap-1.5 overflow-x-auto pb-0.5 pr-8 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
               {sections.map((sec) => {
                 const isActive = activeSection === sec.id;
@@ -1719,7 +1755,7 @@ export function InventoryFormDialog({
                     type="button"
                     onClick={() => jumpToSection(sec.id)}
                     aria-current={isActive ? 'step' : undefined}
-                    className={`min-h-11 shrink-0 rounded-full border px-3 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue ${
+                    className={`min-h-11 shrink-0 snap-start rounded-full border px-3 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue ${
                       isActive
                         ? 'border-accent bg-accent-soft text-accent'
                         : 'border-border-subtle bg-surface text-ink-secondary hover:bg-muted hover:text-ink-primary'
@@ -1741,7 +1777,11 @@ export function InventoryFormDialog({
               {authorError && (
                 <div
                   role="alert"
-                  className="my-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-status-error/30 bg-status-error-bg px-3.5 py-2.5 text-xs font-semibold text-status-error"
+                  className={`my-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                    hasCurrentAuthor
+                      ? 'border-status-error/30 bg-status-error-bg text-status-error'
+                      : 'border-brand-blue/30 bg-accent-soft text-ink-primary'
+                  }`}
                 >
                   <span>{authorError}</span>
                   {!hasCurrentAuthor && onRequestLogin && (
@@ -1989,13 +2029,16 @@ export function InventoryFormDialog({
 
                   <div>
                     <label className={labelClassName} htmlFor="inventory-neighborhood">
-                      Barrio oficial
+                      Barrio oficial{barrios.length > 0 && <span aria-hidden="true"> *</span>}
                     </label>
                     <select
                       id="inventory-neighborhood"
                       value={values.barrio_codigo}
                       onChange={(event) => setValue('barrio_codigo', event.target.value)}
                       disabled={!values.comuna_codigo || barrios.length === 0}
+                      aria-required={barrios.length > 0}
+                      aria-invalid={Boolean(errors.barrio_codigo)}
+                      aria-describedby={errors.barrio_codigo ? 'inventory-neighborhood-error' : undefined}
                       className={`${fieldClassName} disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-muted`}
                     >
                       <option value="">
@@ -2011,6 +2054,15 @@ export function InventoryFormDialog({
                         </option>
                       ))}
                     </select>
+                    {errors.barrio_codigo && (
+                      <p
+                        id="inventory-neighborhood-error"
+                        role="alert"
+                        className="mt-1 text-xs font-semibold text-status-error"
+                      >
+                        {errors.barrio_codigo}
+                      </p>
+                    )}
                     {territorio?.tipo === 'corregimiento' && barrios.length === 0 && (
                       <p className={hintClassName}>
                         Los corregimientos no tienen barrios urbanos en este catálogo. El campo es
@@ -2074,7 +2126,9 @@ export function InventoryFormDialog({
                           <Crosshair className="h-4 w-4" aria-hidden="true" />
                         )}
                         {gpsStatus === 'loading'
-                          ? 'Leyendo GPS…'
+                          ? gpsLive === null
+                            ? 'Leyendo GPS…'
+                            : `Afinando GPS… ±${Math.round(gpsLive)} m`
                           : gps
                             ? 'Recapturar GPS'
                             : 'Leer ubicación GPS'}
@@ -2092,7 +2146,7 @@ export function InventoryFormDialog({
                         </dd>
                         <dt className="text-ink-secondary">Precisión leída</dt>
                         <dd className="text-right font-mono font-semibold text-ink-primary">
-                          ±{gps.precision_gps} m
+                          ±{Math.round(gps.precision_gps)} m
                         </dd>
                         <dt className="text-ink-secondary">Método</dt>
                         <dd className="text-right font-semibold text-ink-primary">
@@ -2103,6 +2157,18 @@ export function InventoryFormDialog({
                           {new Date(gps.fecha_captura).toLocaleString('es-CO')}
                         </dd>
                       </dl>
+                    )}
+                    {gps && gps.precision_gps > MIN_GPS_ACCURACY_METERS && (
+                      <p role="status" className="mt-3 text-xs font-semibold text-status-pending">
+                        La precisión supera ±{MIN_GPS_ACCURACY_METERS} m. Acércate a un lugar abierto,
+                        espera unos segundos y vuelve a leer el GPS.
+                      </p>
+                    )}
+                    {gps && !isWithinMedellinBounds(gps.latitud, gps.longitud) && (
+                      <p role="status" className="mt-3 text-xs font-semibold text-status-pending">
+                        Las coordenadas están fuera del perímetro de Medellín y sus corregimientos.
+                        Verifica la ubicación del dispositivo.
+                      </p>
                     )}
                     {(gpsError || errors.gps) && (
                       <p role="alert" className="mt-3 text-xs font-semibold text-status-error">
@@ -2807,94 +2873,74 @@ export function InventoryFormDialog({
                     7. Seguridad y sostenibilidad
                   </h2>
                   <p className={hintClassName}>
-                    Registra medidas de seguridad observadas, manejo ambiental y restricciones
-                    territoriales o patrimoniales.
+                    Marca las opciones que apliquen. Si no marcas nada en restricciones, queda por
+                    verificar.
                   </p>
                 </div>
-                <div className="space-y-4">
-                  <div>
-                    <label className={labelClassName} htmlFor="seg-medidas">
-                      Medidas de seguridad
-                    </label>
-                    <textarea
-                      id="seg-medidas"
-                      value={seguridadSost.medidas_seguridad}
-                      onChange={(event) =>
+                <div className="space-y-5">
+                  <OptionChecklist
+                    legend="Medidas de seguridad"
+                    idPrefix="seg-medidas"
+                    options={SEGURIDAD_OPTIONS}
+                    value={seguridadSost.medidas_seguridad}
+                    onChange={(medidas_seguridad) =>
+                      setSeguridadSost((current) => ({ ...current, medidas_seguridad }))
+                    }
+                    otherPlaceholder="Otra medida de seguridad"
+                  />
+                  <OptionChecklist
+                    legend="Manejo ambiental y de residuos"
+                    idPrefix="sos-manejo"
+                    options={RESIDUOS_OPTIONS}
+                    value={seguridadSost.manejo_ambiental_residuos}
+                    onChange={(manejo_ambiental_residuos) =>
+                      setSeguridadSost((current) => ({ ...current, manejo_ambiental_residuos }))
+                    }
+                    otherPlaceholder="Otra práctica ambiental"
+                  />
+                  <div className="space-y-2">
+                    <OptionChecklist
+                      legend="Restricciones territoriales o patrimoniales"
+                      idPrefix="sos-restricciones"
+                      options={RESTRICCIONES_OPTIONS}
+                      value={
+                        seguridadSost.restricciones_aplica === 'aplica'
+                          ? seguridadSost.restricciones_detalle
+                          : ''
+                      }
+                      disabled={seguridadSost.restricciones_aplica === 'no_aplica'}
+                      onChange={(restricciones_detalle) =>
                         setSeguridadSost((current) => ({
                           ...current,
-                          medidas_seguridad: event.target.value,
+                          restricciones_detalle,
+                          restricciones_aplica: restricciones_detalle.trim() ? 'aplica' : 'por_verificar',
                         }))
                       }
-                      rows={3}
-                      maxLength={2000}
-                      className={`${fieldClassName} min-h-24 resize-y`}
-                      placeholder="Botiquín, señalización de emergencia, iluminación o condiciones del entorno"
+                      otherPlaceholder="Otra restricción"
                     />
-                  </div>
-                  <div>
-                    <label className={labelClassName} htmlFor="sos-manejo">
-                      Manejo ambiental y de residuos
-                    </label>
-                    <textarea
-                      id="sos-manejo"
-                      value={seguridadSost.manejo_ambiental_residuos}
-                      onChange={(event) =>
-                        setSeguridadSost((current) => ({
-                          ...current,
-                          manejo_ambiental_residuos: event.target.value,
-                        }))
-                      }
-                      rows={3}
-                      maxLength={2000}
-                      className={`${fieldClassName} min-h-24 resize-y`}
-                      placeholder="Puntos ecológicos, uso eficiente de agua/energía o prácticas sostenibles"
-                    />
-                  </div>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div>
-                      <label className={labelClassName} htmlFor="sos-restricciones-aplica">
-                        Restricciones territoriales o patrimoniales
-                      </label>
-                      <select
-                        id="sos-restricciones-aplica"
-                        value={seguridadSost.restricciones_aplica}
-                        onChange={(event) => {
-                          const val = event.target.value as InventoryRestriccionesEstado;
+                    <label
+                      htmlFor="sos-restricciones-no-aplica"
+                      className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition ${
+                        seguridadSost.restricciones_aplica === 'no_aplica'
+                          ? 'border-accent bg-accent-soft text-accent'
+                          : 'border-border-strong bg-surface text-ink-primary hover:bg-muted'
+                      }`}
+                    >
+                      <input
+                        id="sos-restricciones-no-aplica"
+                        type="checkbox"
+                        checked={seguridadSost.restricciones_aplica === 'no_aplica'}
+                        onChange={(event) =>
                           setSeguridadSost((current) => ({
                             ...current,
-                            restricciones_aplica: val,
-                            restricciones_detalle:
-                              val === 'aplica' ? current.restricciones_detalle : '',
-                          }));
-                        }}
-                        className={fieldClassName}
-                      >
-                        <option value="por_verificar">Por verificar</option>
-                        <option value="aplica">Aplica</option>
-                        <option value="no_aplica">No aplica</option>
-                      </select>
-                    </div>
-                    {seguridadSost.restricciones_aplica === 'aplica' && (
-                      <div>
-                        <label className={labelClassName} htmlFor="sos-restricciones-detalle">
-                          Detalle de restricciones rurales o patrimoniales
-                        </label>
-                        <textarea
-                          id="sos-restricciones-detalle"
-                          value={seguridadSost.restricciones_detalle}
-                          onChange={(event) =>
-                            setSeguridadSost((current) => ({
-                              ...current,
-                              restricciones_detalle: event.target.value,
-                            }))
-                          }
-                          rows={2}
-                          maxLength={2000}
-                          className={`${fieldClassName} min-h-20 resize-y`}
-                          placeholder="Reserva, uso de suelo rural, capacidad de carga o protección patrimonial"
-                        />
-                      </div>
-                    )}
+                            restricciones_aplica: event.target.checked ? 'no_aplica' : 'por_verificar',
+                            restricciones_detalle: '',
+                          }))
+                        }
+                        className="h-4 w-4 accent-accent"
+                      />
+                      <span>No aplica (sin restricciones)</span>
+                    </label>
                   </div>
                 </div>
               </section>

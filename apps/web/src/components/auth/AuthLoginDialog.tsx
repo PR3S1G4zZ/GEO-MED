@@ -11,6 +11,8 @@ interface AuthLoginDialogProps {
 
 export function AuthLoginDialog({ open, onOpenChange }: AuthLoginDialogProps) {
   const setAuthSession = useAppStore((s) => s.setAuthSession);
+  const authNotice = useAppStore((s) => s.authNotice);
+  const clearAuthNotice = useAppStore((s) => s.clearAuthNotice);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -36,11 +38,16 @@ export function AuthLoginDialog({ open, onOpenChange }: AuthLoginDialogProps) {
     }
   };
 
+  const handleOpenChange = (next: boolean) => {
+    if (!next) clearAuthNotice();
+    onOpenChange(next);
+  };
+
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root open={open} onOpenChange={handleOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[1550] bg-ink-primary/45" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[1560] max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-surface shadow-float">
+        <Dialog.Overlay className="geo-overlay-enter fixed inset-0 z-[1550] bg-ink-primary/45" />
+        <Dialog.Content className="geo-dialog-enter fixed left-1/2 top-1/2 z-[1560] max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-surface shadow-float">
           <div className="h-1 w-full bg-brand-accent" aria-hidden="true" />
           <div className="p-5">
             <div className="flex items-start justify-between gap-2 section-underline pb-3">
@@ -62,6 +69,12 @@ export function AuthLoginDialog({ open, onOpenChange }: AuthLoginDialogProps) {
                 </button>
               </Dialog.Close>
             </div>
+
+          {authNotice && (
+            <p role="alert" className="mt-4 rounded-lg bg-status-pending-bg px-3 py-2 text-xs font-semibold text-status-pending">
+              {authNotice}
+            </p>
+          )}
 
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             <div>

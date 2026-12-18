@@ -14,6 +14,7 @@ import { buildClusterIndex, computeVisibleLabelIds } from './markerCollision';
 import { useTerritorialBoundaries } from './useTerritorialBoundaries';
 import { useAppStore } from '../../store/useAppStore';
 import { AccountMenu } from '../auth/AccountMenu';
+import { readBestPosition } from '../../utils/bestPosition';
 
 const MEDELLIN_CENTER: [number, number] = [6.235, -75.565];
 
@@ -588,7 +589,7 @@ export function CartographicMap({
     }
     setLocating(true);
     setGpsNotice(null);
-    navigator.geolocation.getCurrentPosition(
+    readBestPosition({ maxWaitMs: 12_000 }).then(
       (pos) => {
         setLocating(false);
         const loc = {
@@ -599,15 +600,14 @@ export function CartographicMap({
         setUserLocation(loc);
         mapRef.current?.flyTo([loc.lat, loc.lng], 16, { duration: 0.45 });
       },
-      (err) => {
+      (err: GeolocationPositionError) => {
         setLocating(false);
         setGpsNotice(
           err.code === err.PERMISSION_DENIED
             ? 'Permiso de ubicación denegado.'
             : 'No fue posible obtener la ubicación actual.'
         );
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+      }
     );
   };
 
@@ -641,6 +641,8 @@ export function CartographicMap({
           )}
 
           <AccountMenu />
+
+          <span aria-hidden="true" className="mx-0.5 h-6 w-px shrink-0 bg-border-subtle" />
 
           <button
             type="button"
@@ -718,7 +720,7 @@ export function CartographicMap({
             type="button"
             onClick={() => mapRef.current?.zoomIn()}
             aria-label="Acercar mapa"
-            className="flex h-11 w-11 items-center justify-center border-b border-border-subtle text-ink-primary transition hover:bg-accent-soft hover:text-accent"
+            className="geo-press flex h-11 w-11 items-center justify-center border-b border-border-subtle text-ink-primary hover:bg-accent-soft hover:text-accent"
           >
             <Plus className="h-5 w-5" />
           </button>
@@ -726,7 +728,7 @@ export function CartographicMap({
             type="button"
             onClick={() => mapRef.current?.zoomOut()}
             aria-label="Alejar mapa"
-            className="flex h-11 w-11 items-center justify-center text-ink-primary transition hover:bg-accent-soft hover:text-accent"
+            className="geo-press flex h-11 w-11 items-center justify-center text-ink-primary hover:bg-accent-soft hover:text-accent"
           >
             <Minus className="h-5 w-5" />
           </button>

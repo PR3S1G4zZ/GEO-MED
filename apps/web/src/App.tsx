@@ -17,6 +17,7 @@ import {
 import { loadLocalInventoryExplorerRecords } from './services/inventoryRecords';
 import { loadInventoryEditSubmission } from './services/inventoryEditLoader';
 import { useAppStore, type AuthSession } from './store/useAppStore';
+import { isTokenExpired } from './utils/session';
 import { useIsMobile } from './hooks/useIsMobile';
 import { CartographicMap } from './components/map/CartographicMap';
 import { useBoundaryData } from './components/map/useTerritorialBoundaries';
@@ -117,10 +118,32 @@ export function App() {
     []
   );
 
+  // Unsent records stay listed with no session or under another account, so nothing captured on
+  // this device looks lost; drafts, synced rows and every action stay limited to their owner.
   const visibleLocalRecords = useMemo(
-    () => localRecords.filter((record) => canAccessLocalRecord(record, authSession)),
+    () =>
+      localRecords.filter(
+        (record) =>
+          ['pending', 'failed', 'syncing'].includes(record.sync_state) ||
+          canAccessLocalRecord(record, authSession)
+      ),
     [localRecords, authSession]
   );
+
+  useEffect(() => {
+    const token = authSession?.token;
+    if (!token) return undefined;
+    const check = () => {
+      if (isTokenExpired(token)) useAppStore.getState().expireSession(undefined, token);
+    };
+    check();
+    const timer = window.setInterval(check, 30_000);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [authSession?.token]);
 
   const localMapRecords = useLiveQuery(
     () => loadLocalEstablishmentsForMap(),
@@ -719,6 +742,7 @@ export function App() {
         open={syncDrawerOpen}
         onOpenChange={setSyncDrawerOpen}
         records={visibleLocalRecords}
+        canManage={(record) => canAccessLocalRecord(record, authSession)}
         collectorAccess={authSession?.user.rol === 'recolector'
           ? { userId: authSession.user.id, token: authSession.token }
           : undefined}

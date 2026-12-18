@@ -32,6 +32,7 @@ import type {
   LegacyEstablishmentStagingPayload,
 } from '../types/sync';
 import { useAppStore } from '../store/useAppStore';
+import { SESSION_EXPIRED_MESSAGE } from '../utils/session';
 import {
   calculateInventoryPrioritization,
   inventoryPrioritizationResultsMatch,
@@ -1351,13 +1352,7 @@ export async function syncOneRecord(
     await markSynced(db, est.id, commitRes.establishment.codigo);
     return true;
   } catch (err) {
-    const message =
-      err instanceof ApiError
-        ? `${err.message}${err.code ? ` (${err.code})` : ''}`
-        : err instanceof Error
-          ? err.message
-          : 'Error de red durante la sincronización.';
-    await markFailed(db, est, message);
+    await markFailed(db, est, syncErrorMessage(err, 'Error de red durante la sincronización.'), isUnauthorized(err));
     return false;
   }
 }
@@ -1486,13 +1481,12 @@ async function syncInventoryRecord(
     );
     return true;
   } catch (err) {
-    const message =
-      err instanceof ApiError
-        ? `${err.message}${err.code ? ` (${err.code})` : ''}`
-        : err instanceof Error
-          ? err.message
-          : 'Error de red durante la sincronización.';
-    await markFailed(db, establishment, message);
+    await markFailed(
+      db,
+      establishment,
+      syncErrorMessage(err, 'Error de red durante la sincronización.'),
+      isUnauthorized(err)
+    );
     return false;
   }
 }
@@ -1578,13 +1572,12 @@ async function syncInventoryEditRecord(
     );
     return true;
   } catch (err) {
-    const message =
-      err instanceof ApiError
-        ? `${err.message}${err.code ? ` (${err.code})` : ''}`
-        : err instanceof Error
-          ? err.message
-          : 'Error de red durante la sincronización de la edición.';
-    await markFailed(db, establishment, message);
+    await markFailed(
+      db,
+      establishment,
+      syncErrorMessage(err, 'Error de red durante la sincronización de la edición.'),
+      isUnauthorized(err)
+    );
     return false;
   }
 }
@@ -1680,13 +1673,28 @@ async function markSynced(
   });
 }
 
+function isUnauthorized(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 401;
+}
+
+// Keeps the server's own reason so the exact rejection stays visible on the record.
+function syncErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    if (err.status === 401) return `${SESSION_EXPIRED_MESSAGE} (rechazo del servidor 401: ${err.message})`;
+    return `${err.message}${err.code ? ` (${err.code})` : ''}`;
+  }
+  return err instanceof Error ? err.message : fallback;
+}
+
 async function markFailed(
   db: GeoLocalDatabase,
   est: LocalEstablishmentRecord,
-  errorMessage: string
+  errorMessage: string,
+  retryAfterLogin = false
 ): Promise<void> {
-  const attempts = (est.retry_count ?? 0) + 1;
-  const nextRetry = Date.now() + computeBackoffMs(attempts);
+  // An expired session says nothing about the record: don't back off, retry as soon as the user logs in.
+  const attempts = retryAfterLogin ? (est.retry_count ?? 0) : (est.retry_count ?? 0) + 1;
+  const nextRetry = retryAfterLogin ? Date.now() : Date.now() + computeBackoffMs(attempts);
   const nowIso = new Date().toISOString();
   await db.transaction('rw', db.establishments, db.syncQueue, async () => {
     await db.establishments.update(est.id, {

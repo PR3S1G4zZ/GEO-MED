@@ -60,5 +60,7 @@ export default {
       },
     },
   },
+  // hover: solo en dispositivos con puntero real; en táctil se quedaba pegado tras tocar.
+  future: { hoverOnlyWhenSupported: true },
   plugins: [],
 };
