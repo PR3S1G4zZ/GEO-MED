@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PwaUpdateNotice, SAFE_MOMENT_POLL_MS, UPDATE_CHECK_INTERVAL_MS } from './PwaUpdateNotice';
+import { answerServiceWorkerProbes, PwaUpdateNotice, SAFE_MOMENT_POLL_MS, SW_PROBE_TYPE, UPDATE_CHECK_INTERVAL_MS } from './PwaUpdateNotice';
 
 const syncState = vi.hoisted(() => ({ running: false }));
 vi.mock('../../services/syncEngine', () => ({ isSyncRunning: () => syncState.running }));
@@ -130,5 +130,29 @@ describe('PwaUpdateNotice', () => {
     act(() => { window.dispatchEvent(new Event('focus')); });
     // Visibility and focus arrive together; only one request goes out.
     expect(registration.update).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('answerServiceWorkerProbes', () => {
+  it('responde al service worker nuevo que esta pestaña se actualiza sola', () => {
+    const { workers } = installWorkers();
+    answerServiceWorkerProbes();
+    const channel = new MessageChannel();
+    const reply = vi.fn();
+    channel.port1.onmessage = reply;
+    const send = vi.spyOn(channel.port2, 'postMessage');
+    workers.dispatchEvent(new MessageEvent('message', { data: { type: SW_PROBE_TYPE }, ports: [channel.port2] }));
+    expect(send).toHaveBeenCalledWith({ handlesUpdates: true });
+    channel.port1.close();
+  });
+
+  it('ignora otros mensajes', () => {
+    const { workers } = installWorkers();
+    answerServiceWorkerProbes();
+    const channel = new MessageChannel();
+    const send = vi.spyOn(channel.port2, 'postMessage');
+    workers.dispatchEvent(new MessageEvent('message', { data: { type: 'OTRO' }, ports: [channel.port2] }));
+    expect(send).not.toHaveBeenCalled();
+    channel.port1.close();
   });
 });

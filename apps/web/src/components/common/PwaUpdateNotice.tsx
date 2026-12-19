@@ -8,6 +8,26 @@ export const UPDATE_CHECK_INTERVAL_MS = 60_000;
 /** While an update waits for a safe moment, how often the tab looks for one. */
 export const SAFE_MOMENT_POLL_MS = 2_000;
 
+/** Message that public/sw-takeover.js sends to every open tab before taking over. */
+export const SW_PROBE_TYPE = 'GEO_SW_PROBE';
+
+/**
+ * Tells a new service worker that this tab applies updates by itself, at a safe
+ * moment. Tabs that do not answer run older code and get reloaded by the worker.
+ * Call it before rendering so the answer is ready while the page is still loading.
+ */
+export function answerServiceWorkerProbes(): void {
+  if (!('serviceWorker' in navigator)) return;
+  const workers = navigator.serviceWorker;
+  workers.addEventListener('message', (event: MessageEvent) => {
+    if (event.data?.type === SW_PROBE_TYPE && event.ports[0]) {
+      event.ports[0].postMessage({ handlesUpdates: true });
+    }
+  });
+  // Deliver worker messages now instead of waiting for DOMContentLoaded.
+  workers.startMessages?.();
+}
+
 type PendingUpdate =
   | { kind: 'waiting'; worker: ServiceWorker }
   // Another tab already activated the new version; this tab still runs the old code.

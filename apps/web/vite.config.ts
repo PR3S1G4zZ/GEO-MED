@@ -45,6 +45,8 @@ export default defineConfig({
       workbox: {
         clientsClaim: true,
         skipWaiting: false,
+        // Reloads tabs still running a version that cannot update itself.
+        importScripts: ['sw-takeover.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}', 'territorio/*.geojson'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
