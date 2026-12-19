@@ -91,7 +91,8 @@ export function App() {
   const closingPolicy = useQuery({
     queryKey: ['inventory-closing-policy'],
     queryFn: ({ signal }) => apiClient.fetchInventoryClosingPolicy(signal),
-    enabled: inventoryFormOpen && !inventoryInitialRecord,
+    enabled: inventoryFormOpen && !inventoryInitialRecord && isOnline,
+    refetchOnReconnect: true,
     retry: false,
     staleTime: 0,
     gcTime: 60 * 60 * 1000,

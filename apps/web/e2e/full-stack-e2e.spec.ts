@@ -311,9 +311,7 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     for (let i = 0; i < criteriaLabels.length; i++) {
       await dialog.getByLabel(criteriaLabels[i]!).fill(finalScores[i]!);
     }
-    await dialog.getByText('Agregar observación de Pertinencia con el eje de entretenimiento', { exact: true }).click();
     await dialog.getByLabel(/Observación de Pertinencia con el eje de entretenimiento/i).fill('Alta coherencia temática en Santa Elena');
-    await dialog.getByText('Agregar observación de Potencial de promoción y comercialización', { exact: true }).click();
     await dialog.getByLabel(/Observación de Potencial de promoción y comercialización/i).fill('Observación C privada de promoción');
 
     // Capture Desktop 1440x900 screenshot of complete Ficha A+C with fictitious data
