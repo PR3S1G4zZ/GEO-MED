@@ -125,7 +125,6 @@ export function InventoryDetailPanel({ record, onClose, onCenterMap, onEdit, pri
                 {record.codigo}
               </span>
             )}
-            {result && <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">{formatNumber(result.puntaje_total)}/100 · {classificationLabel(result.clasificacion)}</span>}
           </div>
           <div className="mt-3 empty:hidden">
             <GoogleMapsLink latitude={record.gps?.latitud} longitude={record.gps?.longitud} />
@@ -398,14 +397,6 @@ function formatRestrictionsState(value?: InventoryRestriccionesEstado | null): s
     case 'no_aplica': return 'No aplica';
     case 'por_verificar': return 'Por verificar';
     default: return NO_CAPTURADO;
-  }
-}
-
-function classificationLabel(classification: string): string {
-  switch (classification) {
-    case 'incluida': return 'Incluida';
-    case 'complementaria': return 'Complementaria';
-    default: return 'Inventario';
   }
 }
 

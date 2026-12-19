@@ -639,7 +639,6 @@ export function App() {
         <CartographicMap
           establishments={filteredEstablishments}
           pendingCount={pendingCount}
-          demoMode={demoModeEnabled}
           comunaCodigo={comunaFilter}
           barrioCodigo={veredaFilter || barrioFilter}
           inventoryRecords={deduplicatedInventoryMapRecords}

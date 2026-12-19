@@ -8,7 +8,6 @@ import {
   type InventoryResumableDraft,
 } from './InventoryFormDialog';
 import { useAppStore } from '../../store/useAppStore';
-import { calculateInventoryPrioritization } from '../../utils/inventoryPrioritization';
 import { processEstablishmentPhoto } from '../../utils/imageProcessing';
 
 vi.mock('../../utils/imageProcessing', () => ({
@@ -157,27 +156,6 @@ async function completeRequiredFields(user: ReturnType<typeof userEvent.setup>) 
     target: { value: 'Casa cultural de prueba' },
   });
   await user.selectOptions(screen.getByLabelText(/^Comuna o corregimiento/), '90');
-  fireEvent.change(screen.getByLabelText(/Pertinencia con el eje de entretenimiento, de 0 a 5/), {
-    target: { value: '0' },
-  });
-  fireEvent.change(screen.getByLabelText(/Accesibilidad física y comunicacional, de 0 a 5/), {
-    target: { value: '1,5' },
-  });
-  fireEvent.change(screen.getByLabelText(/Sostenibilidad y protección del patrimonio, de 0 a 5/), {
-    target: { value: '2.5' },
-  });
-  fireEvent.change(screen.getByLabelText(/Calidad y seguridad del servicio, de 0 a 5/), {
-    target: { value: '3' },
-  });
-  fireEvent.change(screen.getByLabelText(/Conectividad y viabilidad logística, de 0 a 5/), {
-    target: { value: '4' },
-  });
-  fireEvent.change(screen.getByLabelText(/Articulación con actores y comunidad, de 0 a 5/), {
-    target: { value: '5' },
-  });
-  fireEvent.change(screen.getByLabelText(/Potencial de promoción y comercialización, de 0 a 5/), {
-    target: { value: '0' },
-  });
   fireEvent.change(screen.getByLabelText('Dirección o referencia de acceso'), {
     target: { value: 'Referencia de acceso sintética para prueba' },
   });
@@ -202,7 +180,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     deliverGpsReading = mockGpsSuccess();
   });
 
-  it('mantiene diseño cívico sobrio sin gradientes ni SignaturePad, con barra de progreso y salto rápido a los diez bloques de captura', () => {
+  it('mantiene diseño cívico sobrio sin gradientes ni SignaturePad, con barra de progreso y salto rápido a los nueve bloques de captura', () => {
     const { baseElement } = renderDialog({ actorSurveyCapture: true });
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(`Diligenciado por: ${testAuthor.nombre}`)).toBeVisible();
@@ -215,10 +193,10 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
 
     const nav = screen.getByRole('navigation', { name: /Secciones de la ficha/i });
     expect(within(nav).getByRole('button', { name: /1\. Identificación/i })).toBeInTheDocument();
-    expect(within(nav).getByRole('button', { name: /8\. Priorización/i })).toBeInTheDocument();
-    expect(within(nav).getByRole('button', { name: /9\. Fotos/i })).toBeInTheDocument();
-    expect(within(nav).getByRole('button', { name: '10. Encuesta del actor' })).toBeInTheDocument();
-    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '10');
+    expect(within(nav).queryByRole('button', { name: /Priorización/i })).not.toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: /8\. Fotos/i })).toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: '9. Encuesta del actor' })).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '9');
     expect(within(nav).queryByRole('button', { name: /Acuerdos/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Guardar ficha' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeInTheDocument();
@@ -241,7 +219,6 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
       } });
       const notes = [
         [/Observación de movilidad reducida/i, 'Rampa al costado'],
-        [/Observación de Pertinencia con el eje de entretenimiento/i, 'Buena alineación cultural'],
       ] as const;
       for (const [name, value] of notes) {
         const field = screen.getByLabelText(name);
@@ -249,7 +226,6 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
         expect(field.closest('details')).toHaveAttribute('open');
       }
       expect(screen.getByLabelText(/Observación de señalización/i).closest('details')).not.toHaveAttribute('open');
-      expect(screen.getByLabelText(/Observación de Accesibilidad física y comunicacional/i).closest('details')).not.toHaveAttribute('open');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -318,15 +294,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(submitted?.direccion).toBe('Referencia de acceso sintética para prueba');
     expect(submitted?.capturado_por_id).toBe(testAuthor.id);
     expect(submitted?.capturado_por_nombre).toBe(testAuthor.nombre);
-    expect(submitted?.priorizacion).toEqual({
-      pertinencia: 0,
-      accesibilidad: 1.5,
-      sostenibilidad: 2.5,
-      calidad_seguridad: 3,
-      logistica: 4,
-      articulacion: 5,
-      promocion: 0,
-    });
+    expect(submitted).not.toHaveProperty('priorizacion');
     expect(submitted?.fotografias).toHaveLength(1);
     expect(submitted?.fotografias[0]?.blob).toBe(image);
     expect(submitted).not.toHaveProperty('firmaBlob');
@@ -625,71 +593,13 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     });
   });
 
-  it('acorta el encabezado y el acceso a priorización sin quitar el título completo de la sección', () => {
+  it('ya no muestra la matriz de priorización: se diligencia desde Administración', () => {
     renderDialog();
-    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/^Caracterización territorial y priorización técnica/);
-    expect(screen.getByRole('button', { name: /^8\. Priorización$/ })).toBeVisible();
-    expect(screen.getByRole('heading', { name: /8\. Matriz de criterios de selección y priorización de experiencias \(Anexo C\)/ })).toBeVisible();
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/^Caracterización territorial · Medellín/);
+    expect(screen.queryByRole('button', { name: /Priorización/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Matriz de criterios/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Resultado preliminar en vivo/i)).not.toBeInTheDocument();
   });
-
-  it('usa Anexo C completo sin mostrar pesos, con observaciones opcionales, estado Sin diligenciar y clasificación sin redondeo', async () => {
-    const user = userEvent.setup({ delay: null });
-    renderDialog();
-
-    expect(screen.getAllByText('Sin diligenciar').length).toBeGreaterThanOrEqual(7);
-    const annex = screen.getByRole('region', { name: /Matriz de criterios de selección y priorización de experiencias \(Anexo C\)/i });
-    expect(annex).not.toHaveTextContent(/\d\s*%|Subtotal:/);
-    expect(screen.getByText(/Sin clasificación final hasta completar los 7 criterios/i)).toBeInTheDocument();
-
-    await user.type(screen.getByLabelText(/Pertinencia con el eje de entretenimiento, de 0 a 5/), '0');
-    await user.type(screen.getByLabelText(/Accesibilidad física y comunicacional, de 0 a 5/), '0');
-    await user.type(screen.getByLabelText(/Sostenibilidad y protección del patrimonio, de 0 a 5/), '0');
-    await user.type(screen.getByLabelText(/Calidad y seguridad del servicio, de 0 a 5/), '0');
-    await user.type(screen.getByLabelText(/Conectividad y viabilidad logística, de 0 a 5/), '0');
-    await user.type(screen.getByLabelText(/Articulación con actores y comunidad, de 0 a 5/), '0');
-    await user.type(screen.getByLabelText(/Potencial de promoción y comercialización, de 0 a 5/), '0');
-
-    const liveResult = screen.getByText('Solo inventario').closest('[aria-live="polite"]');
-    expect(liveResult).toHaveTextContent(/0\s*\/\s*100/);
-    expect(liveResult).toHaveTextContent(/Resultado definitivo calculado en el servidor/i);
-
-    // Optional observation field exists on each criterion without making it mandatory
-    await user.type(
-      screen.getByLabelText(/Observación de Pertinencia con el eje de entretenimiento/i),
-      'Nota opcional'
-    );
-
-    await user.clear(screen.getByLabelText(/Pertinencia con el eje de entretenimiento, de 0 a 5/));
-    await user.type(screen.getByLabelText(/Pertinencia con el eje de entretenimiento, de 0 a 5/), '3,5');
-    const expected = calculateInventoryPrioritization({
-      pertinencia: 3.5,
-      accesibilidad: 0,
-      sostenibilidad: 0,
-      calidad_seguridad: 0,
-      logistica: 0,
-      articulacion: 0,
-      promocion: 0,
-    });
-    const updatedLiveResult = screen.getByText('Solo inventario').closest('[aria-live="polite"]');
-    expect(updatedLiveResult?.textContent).toContain(
-      expected.puntaje_total.toLocaleString('es-CO', { maximumFractionDigits: 12 })
-    );
-  }, 30_000);
-
-  it('rechaza puntuaciones superiores a cinco antes de guardar', async () => {
-    const user = userEvent.setup({ delay: null });
-    const { onSubmitRecord } = renderDialog();
-    await completeRequiredFields(user);
-    const accessibility = screen.getByLabelText(/Accesibilidad física y comunicacional, de 0 a 5/);
-    await user.clear(accessibility);
-    await user.type(accessibility, '5,1');
-    await user.click(screen.getByRole('button', { name: 'Guardar ficha' }));
-
-    expect(
-      await screen.findByText(/Accesibilidad física y comunicacional: ingresa un número entre 0 y 5/)
-    ).toBeInTheDocument();
-    expect(onSubmitRecord).not.toHaveBeenCalled();
-  }, 30_000);
 
   it('permite abrir sin sesión con botón Iniciar sesión inline y bloquea guardar hasta autenticar', async () => {
     const user = userEvent.setup({ delay: null });
@@ -731,7 +641,6 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
       formalidad_estado: 'formalizado',
       rnt_estado: 'tiene_rnt',
       rnt: 'RNT-777',
-      priorizacion_observaciones: { pertinencia: 'Obs previa' },
       capturado_por_id: testAuthor.id,
       capturado_por_nombre: testAuthor.nombre,
       sync_state: 'draft',
@@ -740,9 +649,6 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     const { onSaveDraft: onSaveDraft2 } = renderDialog({ initialDraft: resumable });
     expect(screen.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Borrador retomado');
     expect(screen.getByLabelText(/Número de RNT/i)).toHaveValue('RNT-777');
-    expect(screen.getByLabelText(/Observación de Pertinencia con el eje de entretenimiento/i)).toHaveValue(
-      'Obs previa'
-    );
     await user.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     await waitFor(() => expect(onSaveDraft2).toHaveBeenCalledTimes(1));
     expect(onSaveDraft2.mock.calls[0]?.[0].id).toBe(draftId);
@@ -925,7 +831,6 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(screen.getByText('SEC-CUL-007')).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText(/Estado de RNT/i), 'no_aplica');
     await user.clear(screen.getByLabelText('Medidas de seguridad: otro'));
-    await user.clear(screen.getByLabelText(/Observación de Pertinencia con el eje de entretenimiento/i));
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     await waitFor(() => expect(onUpdateRecord).toHaveBeenCalledTimes(1));
@@ -933,7 +838,8 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(updated?.rnt_estado).toBe('no_aplica');
     expect(updated?.rnt).toBeUndefined();
     expect(updated?.seguridad_detalle).toBeUndefined();
-    expect(updated?.priorizacion_observaciones).toEqual({});
+    expect(updated).not.toHaveProperty('priorizacion');
+    expect(updated).not.toHaveProperty('priorizacion_observaciones');
   });
 
   it('limita la captura a cinco fotografías', async () => {
@@ -956,23 +862,23 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
 it('ofrece la encuesta del actor al final de la ficha sin guardarla al revisar', async () => {
   const user = userEvent.setup();
   const { onSubmitRecord, onSaveDraft } = renderDialog();
-  await user.click(screen.getByText('Probar encuesta', { exact: true }));
+  await user.click(screen.getByText('Diligenciar encuesta', { exact: true }));
   const survey = within(screen.getByRole('region', { name: 'Encuesta del actor del punto' }));
   expect(await survey.findByLabelText('Tipo de actor')).toBeInTheDocument();
   expect(survey.getByLabelText('Tipo de documento')).toBeInTheDocument();
   expect(survey.getByLabelText('Número de documento')).toBeInTheDocument();
   expect(survey.getByLabelText('Nombre completo')).toBeInTheDocument();
-  await user.click(survey.getByRole('button', { name: 'Revisar respuesta simulada' }));
+  await user.click(survey.getByRole('button', { name: 'Revisar respuesta' }));
   expect(onSubmitRecord).not.toHaveBeenCalled();
   expect(onSaveDraft).not.toHaveBeenCalled();
 });
 
-it('muestra el paso 10 sin permitir datos personales cuando la encuesta no está habilitada', async () => {
+it('muestra el paso 9 sin permitir datos personales cuando la encuesta no está habilitada', async () => {
   const user = userEvent.setup();
   renderDialog({ actorSurveyCapture: false, actorSurveyPreview: false });
   const survey = screen.getByRole('region', { name: 'Encuesta del actor del punto' });
-  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '9');
-  const step = screen.getByRole('button', { name: '10. Encuesta del actor' });
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '8');
+  const step = screen.getByRole('button', { name: '9. Encuesta del actor' });
   await user.click(step);
   expect(step).toHaveAttribute('aria-current', 'step');
   expect(within(survey).getByText(/todavía no está habilitada/i)).toBeVisible();

@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -39,12 +38,7 @@ type CommittedActorSurvey struct {
 const actorSignaturePrefix = "data:image/png;base64,"
 const MaxActorSignatureBytes = 64 * 1024
 
-var syntheticActorDocument = regexp.MustCompile(`^QA-[0-9]{3,12}$`)
-
-// IsSyntheticActorDocument is only an input gate; test users must never enter real names or signatures.
-func IsSyntheticActorDocument(value string) bool {
-	return syntheticActorDocument.MatchString(strings.TrimSpace(value))
-}
+var actorDocumentNumber = regexp.MustCompile(`^[0-9]{3,12}$`)
 
 // ValidateActorSurvey normalizes text and returns the authoritative mean and PNG.
 func ValidateActorSurvey(s *ActorSurvey) (float64, []byte, error) {
@@ -73,15 +67,7 @@ func ValidateActorSurvey(s *ActorSurvey) (float64, []byte, error) {
 	default:
 		return invalid("tipo_documento")
 	}
-	hasAlnum := false
-	for _, r := range s.NumeroDocumento {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			hasAlnum = true
-		} else if r != '-' && r != '.' && r != ' ' {
-			return invalid("numero_documento")
-		}
-	}
-	if !hasAlnum {
+	if !actorDocumentNumber.MatchString(s.NumeroDocumento) {
 		return invalid("numero_documento")
 	}
 	if !s.AutorizaDatos {

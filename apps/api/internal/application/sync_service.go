@@ -53,7 +53,7 @@ func (s *SyncService) UpsertStaging(
 		if err != nil {
 			return nil, err
 		}
-		prioritization = &result
+		prioritization = result
 	} else {
 		if len([]rune(payload.Nombre)) < 2 || len([]rune(payload.Nombre)) > 255 {
 			return nil, fmt.Errorf("%w: nombre del establecimiento inválido", domain.ErrValidation)

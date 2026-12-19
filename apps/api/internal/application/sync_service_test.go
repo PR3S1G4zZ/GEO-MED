@@ -325,6 +325,14 @@ func TestInventoryStagingValidatesStructuredACFieldsAndObservations(t *testing.T
 		t.Fatalf("expected valid AC staging payload to succeed, got %v", err)
 	}
 
+	withoutScores := basePayload()
+	withoutScores.Priorizacion = nil
+	withoutScores.VersionFormula = ""
+	res, err := service.UpsertStaging(ctx, withoutScores, &user.ID, domain.RoleRecolector)
+	if err != nil || res.Priorizacion != nil {
+		t.Fatalf("expected staging without prioritization to succeed with no result, got %v %v", res, err)
+	}
+
 	badOvernight := basePayload()
 	badOvernight.OperacionDetalle.Dias[0].Turnos[0] = domain.TurnoHorario{Inicio: "20:00", Fin: "04:00"}
 	if _, err := service.UpsertStaging(ctx, badOvernight, &user.ID, domain.RoleRecolector); !errors.Is(err, domain.ErrValidation) {

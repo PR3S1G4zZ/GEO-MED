@@ -343,7 +343,7 @@ func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T)
 		t.Fatal(err)
 	}
 	no := false
-	const privateDocument = "QA-000006"
+	const privateDocument = "1000006"
 	payload := domain.SyncStagingPayload{
 		EncuestaActor:     &domain.ActorSurvey{TipoActor: "Guía de prueba", TipoDocumento: "PA", NumeroDocumento: privateDocument, Nombre: "Persona ficticia", Respuestas: []int{1, 2, 3, 4, 5, 5, 4, 4}, ValoracionGlobal: 4, Recomendacion: 3, AutorizaDatos: true, AutorizaImagen: &no, FirmaDataURL: "data:image/png;base64," + base64.StdEncoding.EncodeToString(signature.Bytes())},
 		EstablecimientoID: establishmentID, Nombre: "Inventario AC PostGIS",

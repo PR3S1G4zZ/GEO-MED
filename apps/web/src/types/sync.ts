@@ -52,9 +52,9 @@ export interface InventoryStagingPayload {
   /** Duplicated from gps.fecha_captura for the existing public projection. */
   fecha_captura: string;
   sector_codigo: InventorySectorCode;
-  priorizacion: InventoryPrioritizationScores;
+  priorizacion?: InventoryPrioritizationScores;
   priorizacion_observaciones?: InventoryPrioritizationObservations;
-  version_formula: 'v1';
+  version_formula?: 'v1';
   fotografias: InventoryPhotoManifestItem[];
   ruta?: string;
   subruta?: string;

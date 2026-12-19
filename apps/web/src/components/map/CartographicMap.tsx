@@ -292,7 +292,6 @@ export function getInventoryMapCoordinates(record: InventoryViewerItem): [number
 export interface CartographicMapProps {
   establishments: PublicEstablishment[];
   pendingCount: number;
-  demoMode: boolean;
   comunaCodigo: string;
   barrioCodigo: string;
   hasBottomSheet?: boolean;
@@ -304,7 +303,6 @@ export interface CartographicMapProps {
 export function CartographicMap({
   establishments,
   pendingCount,
-  demoMode,
   comunaCodigo,
   barrioCodigo,
   hasBottomSheet = true,
@@ -622,13 +620,6 @@ export function CartographicMap({
       {/* Top-Right Desktop/Tablet Action Bar */}
       <div className="pointer-events-none absolute left-4 right-4 top-4 z-[900] hidden justify-end md:flex">
         <div role="group" aria-label="Acciones del mapa" className="pointer-events-auto flex min-w-0 flex-wrap items-center justify-end gap-1 rounded-xl border border-border-subtle bg-surface p-1 shadow-sm">
-          {demoMode && (
-            <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold text-ink-secondary">
-              <Layers className="h-3.5 w-3.5 text-brand-cyan" />
-              <span>Demo</span>
-            </span>
-          )}
-
           {pendingCount > 0 && (
             <button
               type="button"

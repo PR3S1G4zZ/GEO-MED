@@ -261,7 +261,9 @@ export async function saveLocalInventoryCharacterization(
     coverHash,
     submission.fotografias
   );
-  const localResult = calculateInventoryPrioritization(submission.priorizacion);
+  const localResult = submission.priorizacion
+    ? calculateInventoryPrioritization(submission.priorizacion)
+    : null;
   const gps = submission.gps;
   const record: LocalEstablishmentRecord = {
     id: submission.id,
@@ -289,8 +291,9 @@ export async function saveLocalInventoryCharacterization(
     updated_at: now,
     es_inventario: true,
     sector_codigo: submission.sector_codigo,
-    priorizacion: submission.priorizacion,
-    version_formula: INVENTORY_FORMULA_VERSION,
+    ...(submission.priorizacion
+      ? { priorizacion: submission.priorizacion, version_formula: INVENTORY_FORMULA_VERSION }
+      : {}),
     priorizacion_resultado: localResult,
     capturado_por_id: submission.capturado_por_id,
     capturado_por_nombre: submission.capturado_por_nombre.trim(),
@@ -460,7 +463,6 @@ export async function saveLocalInventoryEdit(
 
   const now = new Date().toISOString();
   const nextRetryAt = Date.now();
-  const localResult = calculateInventoryPrioritization(submission.priorizacion);
   const photoFiles: LocalFileBlobRecord[] = [];
   const photoUploadIds: string[] = [];
   const photoReplacements: Record<string, string> = {};
@@ -518,9 +520,6 @@ export async function saveLocalInventoryEdit(
     updated_at: now,
     es_inventario: true,
     sector_codigo: existing?.sector_codigo ?? submission.sector_codigo,
-    priorizacion: submission.priorizacion,
-    version_formula: INVENTORY_FORMULA_VERSION,
-    priorizacion_resultado: localResult,
     capturado_por_id: capturedById,
     capturado_por_nombre: capturedByName,
     ultimo_editor_por_id: submission.editor.id,
@@ -569,7 +568,7 @@ function validateInventoryCaptureSubmission(submission: InventoryCaptureSubmissi
   if (submission.version_formula && submission.version_formula !== INVENTORY_FORMULA_VERSION) {
     throw new Error(`La versión de fórmula ${submission.version_formula} no está soportada por este cliente.`);
   }
-  calculateInventoryPrioritization(submission.priorizacion);
+  if (submission.priorizacion) calculateInventoryPrioritization(submission.priorizacion);
   validateInventoryPhotoInputs(submission.fotografias, true);
 }
 
@@ -994,11 +993,11 @@ async function hashBlob(blob: Blob): Promise<string> {
 
 interface InventoryStagingData {
   sector_codigo: (typeof INVENTORY_SECTOR_CODES)[number];
-  priorizacion: InventoryPrioritizationScores;
+  priorizacion?: InventoryPrioritizationScores;
   version_formula: typeof INVENTORY_FORMULA_VERSION;
   manifest: InventoryPhotoManifestItem[];
   photosById: Map<string, LocalFileBlobRecord>;
-  localResult: InventoryPrioritizationResult;
+  localResult?: InventoryPrioritizationResult;
 }
 
 async function loadInventoryStagingData(
@@ -1021,7 +1020,8 @@ async function loadInventoryStagingData(
   if (!cover.foto_id || cover.orden !== 1) {
     throw new Error('Falta la identidad estable de la foto portada para sincronizar la galería.');
   }
-  if (!isCompletePrioritization(establishment.priorizacion)) {
+  const scores = establishment.priorizacion ?? undefined;
+  if (scores && !isCompletePrioritization(scores)) {
     throw new Error('La ficha no tiene los siete criterios de priorización completos.');
   }
   const version_formula = establishment.version_formula ?? INVENTORY_FORMULA_VERSION;
@@ -1064,11 +1064,11 @@ async function loadInventoryStagingData(
 
   return {
     sector_codigo: establishment.sector_codigo,
-    priorizacion: establishment.priorizacion,
+    priorizacion: scores,
     version_formula,
     manifest,
     photosById,
-    localResult: calculateInventoryPrioritization(establishment.priorizacion),
+    localResult: scores ? calculateInventoryPrioritization(scores) : undefined,
   };
 }
 
@@ -1076,7 +1076,7 @@ async function fetchInventoryPrioritizationResult(
   establishmentId: string,
   expectedCode: string,
   token: string,
-  inventory: InventoryStagingData,
+  inventory: Required<Pick<InventoryStagingData, 'priorizacion' | 'localResult'>>,
   adapter: SyncAdapter
 ): Promise<{
   submittedResult: InventoryPrioritizationResult;
@@ -1386,8 +1386,9 @@ async function syncInventoryRecord(
       gps,
       fecha_captura: gps.fecha_captura,
       sector_codigo: inventory.sector_codigo,
-      priorizacion: inventory.priorizacion,
-      version_formula: inventory.version_formula,
+      ...(inventory.priorizacion
+        ? { priorizacion: inventory.priorizacion, version_formula: inventory.version_formula }
+        : {}),
       fotografias: inventory.manifest,
       ...(establishment.encuesta_actor ? { encuesta_actor: establishment.encuesta_actor } : {}),
       ...inventoryPayloadTextFields(establishment),
@@ -1398,11 +1399,15 @@ async function syncInventoryRecord(
       if (!stagingRes.codigo || ['PEND', 'BORR'].includes(stagingRes.codigo)) {
         throw new Error('El servidor marcó la ficha como sincronizada sin devolver su código definitivo.');
       }
+      if (!inventory.priorizacion || !inventory.localResult) {
+        await markSynced(db, establishment.id, stagingRes.codigo);
+        return true;
+      }
       const serverState = await fetchInventoryPrioritizationResult(
         establishment.id,
         stagingRes.codigo,
         token,
-        inventory,
+        { priorizacion: inventory.priorizacion, localResult: inventory.localResult },
         adapter
       );
       if (
@@ -1424,16 +1429,18 @@ async function syncInventoryRecord(
     }
 
     const authoritativeResult = stagingRes.priorizacion_resultado;
-    if (!authoritativeResult) {
-      throw new Error('El servidor no devolvió el resultado autoritativo de priorización v1.');
-    }
-    await db.establishments.update(establishment.id, {
-      priorizacion_resultado: authoritativeResult,
-    });
-    if (!inventoryPrioritizationResultsMatch(inventory.localResult, authoritativeResult)) {
-      throw new Error(
-        `El resultado de priorización local (${inventory.localResult.puntaje_total}) no coincide con el del servidor (${authoritativeResult.puntaje_total}); el registro sigue guardado y no se finalizó la sincronización.`
-      );
+    if (inventory.localResult) {
+      if (!authoritativeResult) {
+        throw new Error('El servidor no devolvió el resultado autoritativo de priorización v1.');
+      }
+      await db.establishments.update(establishment.id, {
+        priorizacion_resultado: authoritativeResult,
+      });
+      if (!inventoryPrioritizationResultsMatch(inventory.localResult, authoritativeResult)) {
+        throw new Error(
+          `El resultado de priorización local (${inventory.localResult.puntaje_total}) no coincide con el del servidor (${authoritativeResult.puntaje_total}); el registro sigue guardado y no se finalizó la sincronización.`
+        );
+      }
     }
 
     if (!Array.isArray(stagingRes.missing_photos)) {
@@ -1470,14 +1477,16 @@ async function syncInventoryRecord(
       throw new Error('El commit no devolvió un código definitivo para la ficha.');
     }
     const committedResult = commitRes.establishment.priorizacion ?? authoritativeResult;
-    if (!inventoryPrioritizationResultsMatch(inventory.localResult, committedResult)) {
-      throw new Error('La priorización del commit no coincide con la fórmula local v1.');
+    if (inventory.localResult) {
+      if (!committedResult || !inventoryPrioritizationResultsMatch(inventory.localResult, committedResult)) {
+        throw new Error('La priorización del commit no coincide con la fórmula local v1.');
+      }
     }
     await markSynced(
       db,
       establishment.id,
       commitRes.establishment.codigo,
-      committedResult
+      inventory.localResult ? committedResult : undefined
     );
     return true;
   } catch (err) {
@@ -1564,12 +1573,7 @@ async function syncInventoryEditRecord(
       queue.photo_order_ids ?? inventory.manifest.map((photo) => photo.id),
       token
     );
-    await markSynced(
-      db,
-      establishment.id,
-      response.establishment.codigo,
-      inventory.localResult
-    );
+    await markSynced(db, establishment.id, response.establishment.codigo);
     return true;
   } catch (err) {
     await markFailed(
@@ -1583,15 +1587,12 @@ async function syncInventoryEditRecord(
 }
 
 function inventoryUpdatePayload(record: LocalEstablishmentRecord): InventoryUpdatePayload {
-  const scores = record.priorizacion;
   if (
     !record.tipo?.trim() ||
     !record.nombre.trim() ||
     !record.comuna_codigo ||
     !record.gps ||
-    !isValidInventoryGps(record.gps) ||
-    !scores ||
-    !isCompletePrioritization(scores)
+    !isValidInventoryGps(record.gps)
   ) {
     throw new Error('La edición no contiene los campos y datos GPS requeridos.');
   }
@@ -1601,11 +1602,7 @@ function inventoryUpdatePayload(record: LocalEstablishmentRecord): InventoryUpda
     comuna_codigo: record.comuna_codigo,
     barrio_codigo: record.barrio_codigo,
     gps: record.gps,
-    priorizacion: scores,
-    ...(record.priorizacion_observaciones !== undefined
-      ? { priorizacion_observaciones: compactObservations(record.priorizacion_observaciones) ?? {} }
-      : {}),
-    version_formula: INVENTORY_FORMULA_VERSION,
+    // The score is edited only from the admin panel; resending it from here could overwrite newer evaluations.
     ruta: record.ruta,
     subruta: record.subruta,
     descripcion: record.descripcion,

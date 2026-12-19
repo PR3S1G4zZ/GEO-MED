@@ -656,7 +656,7 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
     expect(adapter.upsertStaging).not.toHaveBeenCalled();
     expect(adapter.updateInventory).toHaveBeenCalledWith(
       ESTABLISHMENT_ID,
-      expect.objectContaining({ nombre: 'Equipamiento actualizado', gps: original.gps, priorizacion: SCORES }),
+      expect.objectContaining({ nombre: 'Equipamiento actualizado', gps: original.gps }),
       'admin-token'
     );
     const updatePayload = vi.mocked(adapter.updateInventory!).mock.calls[0]?.[1];
@@ -929,12 +929,16 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
         formalidad_estado: 'organizacion_comunitaria',
         rnt_estado: 'no_aplica',
         rnt: null,
-        priorizacion_observaciones: { pertinencia: 'Observación actualizada en edición' },
       }),
       'tok'
     );
+    // The score and its notes are edited only from the admin panel, so a ficha edit never resends them.
+    const editPayload = vi.mocked(editAdapter.updateInventory!).mock.calls[0]?.[1];
+    expect(editPayload).not.toHaveProperty('priorizacion');
+    expect(editPayload).not.toHaveProperty('priorizacion_observaciones');
+    expect(editPayload).not.toHaveProperty('version_formula');
 
-    // Clearing priorizacion_observaciones to null/empty sends explicit {} so server PATCH clears prior observations.
+    // Clearing local notes must not leak an empty map to the server either.
     await saveLocalInventoryEdit(
       {
         ...edited,
@@ -950,9 +954,9 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
       expect.objectContaining({
         rnt: null,
         seguridad_detalle: null,
-        priorizacion_observaciones: {},
       }),
       'tok'
     );
+    expect(vi.mocked(editAdapter.updateInventory!).mock.calls.at(-1)?.[1]).not.toHaveProperty('priorizacion_observaciones');
   });
 });

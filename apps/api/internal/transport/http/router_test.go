@@ -26,7 +26,7 @@ import (
 	httptransport "github.com/medellin-pilot/establecimientos-api/internal/transport/http"
 )
 
-func setupTestServer(t *testing.T, startCode int, actorSurveyTest ...bool) (http.Handler, *memory.Repo) {
+func setupTestServer(t *testing.T, startCode int) (http.Handler, *memory.Repo) {
 	t.Helper()
 	repo, err := memory.NewRepo(startCode)
 	if err != nil {
@@ -42,9 +42,6 @@ func setupTestServer(t *testing.T, startCode int, actorSurveyTest ...bool) (http
 		JWTTTLHours:        2,
 		MaxUploadBytes:     5 * 1024 * 1024,
 		CORSAllowedOrigins: []string{"http://localhost:5173"},
-	}
-	if len(actorSurveyTest) > 0 {
-		cfg.ActorSurveyTest = actorSurveyTest[0]
 	}
 	auth := application.NewAuthService(repo, cfg.JWTSecret, cfg.FileSigningSecret, 2)
 	syncSvc := application.NewSyncService(repo, store, cfg.MaxUploadBytes)
@@ -1432,31 +1429,5 @@ func TestInventoryFichaACRoundTripPrivacyValidationAndAuthorizedExport(t *testin
 	lastObs := afterClear.Establishment.Priorizaciones[len(afterClear.Establishment.Priorizaciones)-1].Observaciones
 	if len(afterClear.Establishment.Priorizaciones) != 7 || len(lastObs) != 0 {
 		t.Fatalf("expected admin PATCH null to append 7th row clearing observations, got %+v", afterClear.Establishment.Priorizaciones)
-	}
-}
-
-func TestActorSurveyTestGate(t *testing.T) {
-	for _, tc := range []struct {
-		label    string
-		enabled  bool
-		document string
-		status   int
-	}{
-		{"default off", false, "QA-000999", http.StatusForbidden},
-		{"real document denied", true, "123456789", http.StatusForbidden},
-		{"only synthetic reaches validation", true, "QA-000999", http.StatusUnprocessableEntity},
-	} {
-		t.Run(tc.label, func(t *testing.T) {
-			h, _ := setupTestServer(t, 1001, tc.enabled)
-			tok := loginAs(t, h, "recolector.demo@medellin.local", "Recolector2026!")
-			payload, _ := json.Marshal(map[string]any{"encuesta_actor": map[string]any{"numero_documento": tc.document}})
-			req := httptest.NewRequest(http.MethodPut, "/api/v1/sync/establishments/"+uuid.NewString()+"/staging", bytes.NewReader(payload))
-			req.Header.Set("Authorization", "Bearer "+tok)
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, req)
-			if rec.Code != tc.status || strings.Contains(rec.Body.String(), tc.document) {
-				t.Fatalf("gate status=%d, expected=%d", rec.Code, tc.status)
-			}
-		})
 	}
 }

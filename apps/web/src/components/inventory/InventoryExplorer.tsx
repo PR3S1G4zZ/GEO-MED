@@ -4,7 +4,6 @@ import {
   INVENTORY_SECTOR_CODES,
   INVENTORY_SECTOR_LABELS,
   type InventoryAccesibilidadDetalle,
-  type InventoryClassification,
   type InventoryGpsCapture,
   type InventoryOperacionDetalle,
   type InventoryPrioritizationDraftScores,
@@ -358,7 +357,6 @@ export function InventoryExplorer({ records, selectedId = null, onSelect, onCent
 }
 
 function InventoryCard({ record, selected, onSelect, onCenterMap }: { record: InventoryViewerItem; selected: boolean; onSelect: () => void; onCenterMap?: () => void }) {
-  const result = record.priorizacion_resultado;
   const routeSummary = [record.ruta, record.subruta].filter(Boolean).join(' · ');
   const sectorLabel = record.sector_codigo ? INVENTORY_SECTOR_LABELS[record.sector_codigo] : 'Sin ruta asignada';
   const showCodeBadge =
@@ -386,7 +384,6 @@ function InventoryCard({ record, selected, onSelect, onCenterMap }: { record: In
             {record.codigo}
           </span>
         )}
-        {result && <span className="rounded-full bg-accent-soft px-2.5 py-1 text-[11px] font-semibold text-accent">{result.puntaje_total.toLocaleString('es-CO', { maximumFractionDigits: 12 })}/100 · {classificationLabel(result.clasificacion)}</span>}
         {onCenterMap && record.gps && Number.isFinite(record.gps.latitud) && Number.isFinite(record.gps.longitud) && <button type="button" onClick={onCenterMap} className="ml-auto inline-flex min-h-11 items-center gap-1 rounded-full px-3 text-xs font-semibold text-accent hover:bg-accent-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue"><MapPin className="h-3.5 w-3.5" aria-hidden="true" />Ver en mapa</button>}
       </div>
     </article>
@@ -410,12 +407,4 @@ export function InventoryCoverPhoto({ blob, url, alt }: { blob: Blob | null; url
       {src || url ? <img src={src ?? url ?? undefined} alt={alt} loading="lazy" className="h-full w-full object-cover" /> : <span className="flex flex-col items-center gap-1 text-ink-muted"><Camera className="h-5 w-5" aria-hidden="true" /><span className="text-[9px]">Sin portada disponible</span></span>}
     </span>
   );
-}
-
-function classificationLabel(classification: InventoryClassification): string {
-  switch (classification) {
-    case 'incluida': return 'Incluida';
-    case 'complementaria': return 'Complementaria';
-    default: return 'Inventario';
-  }
 }
