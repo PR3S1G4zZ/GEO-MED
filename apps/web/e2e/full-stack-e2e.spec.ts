@@ -479,7 +479,8 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await page.reload({ waitUntil: 'domcontentloaded' });
     await loginThroughDialog(page, 'admin.demo@medellin.local', 'AdminGeo2026!');
 
-    await page.getByRole('button', { name: /Administración/i }).click();
+    await page.getByRole('button', { name: 'Administrador Piloto', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Panel de administración' }).click();
     await expect(page.getByText('Casa Cultural Ficticia Santa Elena E2E')).toBeVisible();
     await expect(page.getByText('Taller Histórico La Floresta E2E')).toBeVisible();
 
@@ -487,16 +488,19 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await page.locator('tr', { hasText: 'Casa Cultural Ficticia Santa Elena E2E' }).getByRole('button', { name: /Inspeccionar/i }).click();
     const drawer = page.getByRole('dialog');
     await expect(drawer.getByRole('region', { name: 'Inspección autorizada Ficha A' }).getByText('Marta Posada Ficticia')).toBeVisible();
-    await expect(drawer.getByText('Observación C privada de promoción', { exact: true })).toBeVisible();
+    await expect(drawer.locator('span').getByText('Observación C privada de promoción', { exact: true })).toBeVisible();
     await expect(drawer.getByText('Disponible con reserva previa de 48h', { exact: true })).toBeVisible();
     await expect(drawer.getByText('Depende de la actividad', { exact: true })).toBeVisible();
     await expect(drawer.getByText('08:00–12:00, 14:00–18:00', { exact: true })).toHaveCount(5);
     await expect(drawer.getByText('09:00–13:00', { exact: true })).toBeVisible();
+    await drawer.getByRole('tab', { name: 'Evidencias' }).click();
+    await drawer.getByRole('button', { name: 'Ver firma del cierre' }).click();
+    await expect(drawer.getByAltText('Firma de las autorizaciones del punto')).toBeVisible();
     await drawer.getByRole('button', { name: 'Volver al listado' }).click();
 
-    // Inspect historical establishment -> signature PNG loads for admin ONLY + "No capturado" for missing A fields
+    // Inspect historical establishment -> signature PNG loads for admin ONLY and no route assigned
     await page.locator('tr', { hasText: 'Taller Histórico La Floresta E2E' }).getByRole('button', { name: /Inspeccionar/i }).click();
-    await expect(drawer.getByText('No capturado').first()).toBeVisible();
+    await expect(drawer.getByText('Sin ruta asignada', { exact: true }).first()).toBeVisible();
     await drawer.getByRole('tab', { name: 'Evidencias' }).click();
     await expect(drawer.getByText('Firma histórica (restringida)')).toBeVisible();
     await drawer.getByRole('button', { name: 'Ver firma histórica' }).click();
