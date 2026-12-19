@@ -318,12 +318,15 @@ describe('ActorSurveyPreview (Anexo B)', () => {
     expect(window.localStorage.length).toBe(0);
   });
 
-  it('desbloquea la firma al aceptar datos y borra el trazo al retirar la autorización', async () => {
+  it('desbloquea la firma solo con las dos autorizaciones y borra el trazo al retirar una', async () => {
     const user = userEvent.setup();
     renderSurvey({ capture: true });
     const auth = screen.getByRole('checkbox', { name: /tratamiento de datos/i });
+    const image = screen.getByRole('checkbox', { name: /uso de imagen/i });
     expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
     await user.click(auth);
+    expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
+    await user.click(image);
     drawOnCanvas(screen.getByTestId('signature-canvas'));
     expect(screen.getByText('Trazo capturado')).toBeVisible();
     await user.click(auth);
