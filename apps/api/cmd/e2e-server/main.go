@@ -41,7 +41,7 @@ func main() {
 	}
 
 	auth := application.NewAuthService(repo, cfg.JWTSecret, cfg.FileSigningSecret, cfg.JWTTTLHours)
-	syncSvc := application.NewSyncService(repo, store, cfg.MaxUploadBytes)
+	syncSvc := application.NewSyncService(repo, store, cfg.MaxUploadBytes, cfg.InventoryClosure)
 	estSvc := application.NewEstablishmentService(repo, auth)
 	adminSvc := application.NewAdminService(repo, arcgis.NewExporter())
 

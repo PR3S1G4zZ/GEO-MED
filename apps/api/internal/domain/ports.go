@@ -21,6 +21,7 @@ type EstablishmentFilter struct {
 
 // SyncStagingPayload holds validated metadata waiting for file completion & commit.
 type SyncStagingPayload struct {
+	CierreAutorizaciones        *InventoryClosure            `json:"cierre_autorizaciones,omitempty"`
 	EncuestaActor               *ActorSurvey                 `json:"encuesta_actor,omitempty"`
 	EstablecimientoID           uuid.UUID                    `json:"establecimiento_id"`
 	Nombre                      string                       `json:"nombre"`

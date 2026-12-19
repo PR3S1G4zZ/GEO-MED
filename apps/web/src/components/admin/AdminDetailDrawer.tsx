@@ -1,4 +1,5 @@
 import { collectorAccounts, type CollectorAccount } from '../../services/collectorAccounts';
+import { ClosingSignatureEvidence } from './ClosingSignatureEvidence';
 import { CommittedActorSurveyDisclosure } from '../inventory/CommittedActorSurveyDisclosure';
 import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -593,7 +594,10 @@ export function AdminDetailDrawer({
               </Tabs.Content>
               <Tabs.Content value="evidencias" className={panelClass} style={bottomPadding}>
                 {detail.id === establishmentId && detail.sector_codigo && (
-                  <CommittedActorSurveyDisclosure recordId={detail.id} token={token} showSignatureFirst />
+                  <>
+                    <ClosingSignatureEvidence recordId={detail.id} token={token} />
+                    <CommittedActorSurveyDisclosure recordId={detail.id} token={token} showSignatureFirst />
+                  </>
                 )}
 
                 {/* Photos & Restricted Signature */}

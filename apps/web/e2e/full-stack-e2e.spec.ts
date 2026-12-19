@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { closingPolicy, signClosing } from './support/closing';
 
 const API_ORIGIN = process.env.E2E_API_ORIGIN || 'http://127.0.0.1:8080';
 
@@ -30,35 +31,6 @@ async function apiLogin(request: APIRequestContext, email: string, password: str
   const token = body.access_token || body.token;
   if (!token) throw new Error('Login did not return access token');
   return token;
-}
-
-const ACTOR_SURVEY_CAPTURE = process.env.VITE_ACTOR_SURVEY_TEST === 'true';
-
-async function completeActorSurvey(page: Page, dialog: Locator, number: string) {
-  const survey = dialog.getByRole('region', { name: 'Encuesta del actor del punto' });
-  await survey.getByText('Diligenciar encuesta de prueba', { exact: true }).click();
-  await survey.getByLabel('Tipo de actor').selectOption('Familia silletera');
-  await survey.getByLabel('Tipo de documento').selectOption('PA');
-  await survey.getByLabel('Número de documento').fill(number);
-  await survey.getByLabel('Nombre completo').fill('Actor Ficticio QA');
-  const dimensions = ['Organización', 'Guianza y narrativa', 'Itinerario y tiempos',
-    'Experiencias', 'Accesibilidad e inclusión', 'Seguridad', 'Sostenibilidad', 'Servicios',
-    'Valoración global del recorrido', 'Probabilidad de recomendar la ruta'];
-  for (const dimension of dimensions) {
-    await survey.getByRole('radio', { name: `${dimension}: 4 de 5`, exact: true }).locator('xpath=..').click();
-  }
-  const pad = survey.getByTestId('signature-canvas');
-  await expect(pad).toHaveCount(0);
-  await survey.getByRole('checkbox', { name: /tratamiento de datos de prueba/i }).check();
-  await pad.scrollIntoViewIfNeeded();
-  const box = (await pad.boundingBox())!;
-  await page.mouse.move(box.x + 25, box.y + 50);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 100, box.y + 85);
-  await page.mouse.move(box.x + 170, box.y + 40);
-  await page.mouse.up();
-  await survey.getByRole('button', { name: 'Terminar encuesta de prueba' }).click();
-  await expect(survey.getByRole('status', { name: 'Resultado simulado' })).toContainText('4,00 / 5');
 }
 
 /** Seeds one historical establishment WITH handwritten signature and NO sector_codigo via real ACID API. */
@@ -134,6 +106,8 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
       throw new Error(`Se requiere cmd/e2e-server activo en ${API_ORIGIN} para ejecutar full-stack-e2e.spec.ts`);
     }
 
+    const policy = await request.get(`${API_ORIGIN}/api/v1/catalogs/inventory-closure/current`);
+    expect(await policy.json()).toMatchObject({ habilitado: true, modo: 'prueba' });
     const collectorToken = await apiLogin(request, 'recolector.demo@medellin.local', 'Recolector2026!');
     const adminToken = await apiLogin(request, 'admin.demo@medellin.local', 'AdminGeo2026!');
 
@@ -163,6 +137,11 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
         puntaje_total: 99.9,
         clasificacion: 'incluida',
         version_formula: 'v1',
+        cierre_autorizaciones: {
+          autoriza_datos: true, autoriza_imagen: true,
+          version_terminos: closingPolicy.version_terminos,
+          firma_data_url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAYklEQVR4nJVR2w4AIATF+v9f1sPZZArx0CznohOrKk1KRmgiWtYxM5rac+wgXh7aZuXLLr8cgMZ5CJAvTDCSbBzkLYlmpVvrHWXA+Wn/6KiVfVNYvXEoYngTfMRfhAxdEbLakOYtGqO7Up8AAAAASUVORK5CYII=',
+        },
         priorizacion: {
           pertinencia: 2.4995,
           accesibilidad: 2.4995,
@@ -207,12 +186,12 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
 
     await loginThroughDialog(page, 'recolector.demo@medellin.local', 'Recolector2026!');
 
-    // 1. Unified Entry Point #1: Map -> "Registrar punto" opens Ficha A+C (no signature canvas or authorization section)
+    // 1. Both entry points open A+C, with the signature locked initially.
     await page.locator('button:has-text("Registrar punto"):visible').first().click();
     let dialog = page.getByRole('dialog', { name: 'Nueva ficha de inventario' });
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('canvas')).toHaveCount(0);
-    await expect(dialog.getByText('Autorización de datos', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole('heading', { name: /Encuesta del actor/i })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Cerrar ficha de inventario' }).click();
     await expect(dialog).toHaveCount(0);
 
@@ -300,7 +279,7 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await dialog.getByLabel('Botiquín de primeros auxilios').check();
     await dialog.getByLabel('Puntos ecológicos').check();
 
-    // Block 8: Anexo C completo (49.99 -> 50 -> 69.99 -> 70, decimal coma 4,5, 0 vs vacío, observaciones)
+    // Block 9: Anexo C completo (49.99 -> 50 -> 69.99 -> 70, decimal coma 4,5, 0 vs vacío, observaciones)
     const criteriaLabels = [
       /Pertinencia con el eje de entretenimiento, de 0 a 5/,
       /Accesibilidad física y comunicacional, de 0 a 5/,
@@ -332,13 +311,15 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     for (let i = 0; i < criteriaLabels.length; i++) {
       await dialog.getByLabel(criteriaLabels[i]!).fill(finalScores[i]!);
     }
+    await dialog.getByText('Agregar observación de Pertinencia con el eje de entretenimiento', { exact: true }).click();
     await dialog.getByLabel(/Observación de Pertinencia con el eje de entretenimiento/i).fill('Alta coherencia temática en Santa Elena');
+    await dialog.getByText('Agregar observación de Potencial de promoción y comercialización', { exact: true }).click();
     await dialog.getByLabel(/Observación de Potencial de promoción y comercialización/i).fill('Observación C privada de promoción');
 
     // Capture Desktop 1440x900 screenshot of complete Ficha A+C with fictitious data
     await page.screenshot({ path: testInfo.outputPath('ficha-ac-desktop-1440x900.png'), fullPage: false });
 
-    // Block 9: Photo 1 + Metadata + Single Save -> creates ONE single record synced to server
+    // Photos + required closing signature; save a single complete record.
     await dialog.getByLabel('Seleccionar fotografías de la galería').setInputFiles({
       name: 'casa-cultural-ficticia.png',
       mimeType: 'image/png',
@@ -347,11 +328,7 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await expect(dialog.getByText('1 de 5')).toBeVisible();
     await expect(dialog.getByText(/Diligenciado por: Recolector Piloto/i)).toBeVisible();
 
-    if (ACTOR_SURVEY_CAPTURE) {
-      await dialog.getByRole('button', { name: 'Guardar ficha' }).click();
-      await expect(dialog.getByRole('alert').filter({ hasText: 'Completa la encuesta del actor' })).toBeVisible();
-      await completeActorSurvey(page, dialog, 'QA-001');
-    }
+    await signClosing(page, dialog);
 
     await dialog.getByRole('button', { name: 'Guardar ficha' }).click();
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
@@ -407,16 +384,9 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     for (const label of criteriaLabels) {
       await dialog.getByLabel(label).fill('4');
     }
-    if (ACTOR_SURVEY_CAPTURE) {
-      await completeActorSurvey(page, dialog, 'QA-002');
-      await dialog.getByRole('button', { name: 'Guardar borrador' }).click();
-      await expect(dialog).toHaveCount(0);
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.getByRole('button', { name: /Mis registros/i }).click();
-      await page.getByRole('button', { name: 'Retomar borrador' }).first().click();
-      dialog = page.getByRole('dialog', { name: 'Completar borrador de inventario' });
-      await expect(dialog.getByText('Encuesta de prueba completa: 4,00 / 5')).toBeVisible();
-    }
+    await context.setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await signClosing(page, dialog);
 
     await dialog.getByRole('button', { name: 'Guardar ficha' }).click();
     await expect(dialog).toHaveCount(0);
@@ -470,11 +440,16 @@ test.describe('Suite E2E Full-Stack — Puertas de Salida Ficha A+C, Históricos
     await page.screenshot({ path: testInfo.outputPath('ficha-ac-mobile-390x844.png'), fullPage: false });
     await dialog.getByRole('button', { name: 'Cerrar ficha de inventario' }).click();
 
-    if (ACTOR_SURVEY_CAPTURE) {
-      const publicResponse = await request.get(`${API_ORIGIN}/api/v1/establishments`);
-      expect(publicResponse.ok()).toBeTruthy();
-      expect(await publicResponse.text()).not.toMatch(/QA-001|QA-002|Actor Ficticio QA|encuesta_actor|firma_data_url/);
-    }
+    const publicResponse = await request.get(`${API_ORIGIN}/api/v1/establishments`);
+    expect(publicResponse.ok()).toBeTruthy();
+    expect(await publicResponse.text()).not.toMatch(/encuesta_actor|cierre_autorizaciones|firma_data_url/);
+    const saved = publicBody.items.find((item) => item.nombre === 'Casa Cultural Ficticia Santa Elena E2E')!;
+    const endpoint = `${API_ORIGIN}/api/v1/admin/establishments/${saved.id}/closing-signature`;
+    expect((await request.get(endpoint)).status()).toBe(401);
+    expect((await request.get(endpoint, { headers: { Authorization: `Bearer ${collectorToken}` } })).status()).toBe(403);
+    const stored = await request.get(endpoint, { headers: { Authorization: `Bearer ${adminToken}` } });
+    expect(stored.status()).toBe(200);
+    expect(stored.headers()['content-type']).toContain('image/png');
 
     // 5. Public viewer checks historical point without sector + keeps private signature hidden from public & recolector
     const recAdminAttempt = await request.get(`${API_ORIGIN}/api/v1/admin/establishments/${historical.id}`, {

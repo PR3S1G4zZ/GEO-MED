@@ -614,12 +614,20 @@ func HasInventoryFields(payload SyncStagingPayload) bool {
 		payload.OperacionDetalle != nil || payload.ServiciosDetalle != nil ||
 		payload.AccesibilidadDetalle != nil || payload.SeguridadDetalle != nil ||
 		payload.SostenibilidadDetalle != nil || payload.AcuerdosAutorizacionDetalle != nil ||
-		payload.PriorizacionObservaciones != nil || payload.EncuestaActor != nil
+		payload.PriorizacionObservaciones != nil || payload.EncuestaActor != nil || payload.CierreAutorizaciones != nil
 }
 
 // NormalizeAndValidateInventoryStagingPayload trims, validates, and computes the Annex C
 // prioritization when the payload carries one (the admin area can score later).
 func NormalizeAndValidateInventoryStagingPayload(payload *SyncStagingPayload) (*PrioritizationResult, error) {
+	if closure := payload.CierreAutorizaciones; closure != nil {
+		if payload.EncuestaActor != nil || payload.Priorizacion == nil {
+			return nil, fmt.Errorf("%w: el cierre requiere la matriz de priorización y no admite encuesta del actor", ErrValidation)
+		}
+		if _, err := ValidateInventoryClosure(closure); err != nil {
+			return nil, err
+		}
+	}
 	if _, _, err := ValidateActorSurvey(payload.EncuestaActor); err != nil {
 		return nil, err
 	}

@@ -28,6 +28,11 @@ import (
 
 func setupTestServer(t *testing.T, startCode int) (http.Handler, *memory.Repo) {
 	t.Helper()
+	return setupTestServerWithClosure(t, startCode, application.InventoryClosurePolicy{})
+}
+
+func setupTestServerWithClosure(t *testing.T, startCode int, closure application.InventoryClosurePolicy) (http.Handler, *memory.Repo) {
+	t.Helper()
 	repo, err := memory.NewRepo(startCode)
 	if err != nil {
 		t.Fatal(err)
@@ -37,6 +42,7 @@ func setupTestServer(t *testing.T, startCode int) (http.Handler, *memory.Repo) {
 		t.Fatal(err)
 	}
 	cfg := config.Config{
+		InventoryClosure:   closure,
 		JWTSecret:          "test-jwt-secret-32-chars-minimum-123",
 		FileSigningSecret:  "test-file-secret-32-chars-minimum-12",
 		JWTTTLHours:        2,
@@ -44,7 +50,7 @@ func setupTestServer(t *testing.T, startCode int) (http.Handler, *memory.Repo) {
 		CORSAllowedOrigins: []string{"http://localhost:5173"},
 	}
 	auth := application.NewAuthService(repo, cfg.JWTSecret, cfg.FileSigningSecret, 2)
-	syncSvc := application.NewSyncService(repo, store, cfg.MaxUploadBytes)
+	syncSvc := application.NewSyncService(repo, store, cfg.MaxUploadBytes, closure)
 	estSvc := application.NewEstablishmentService(repo, auth)
 	adminSvc := application.NewAdminService(repo, arcgis.NewExporter())
 

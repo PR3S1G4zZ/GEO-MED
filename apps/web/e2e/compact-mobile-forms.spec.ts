@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { stubClosingPolicy } from './support/closing';
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -26,24 +27,22 @@ test('ficha móvil: el pie ocupa una fila y las observaciones se abren a demanda
   await access.getByText('Observación', { exact: true }).first().click();
   await expect(input).toHaveValue('Rampa en la entrada lateral');
 
-  await form.getByRole('button', { name: /^8\. Priorización/ }).click();
+  await form.getByRole('button', { name: /^9\. Priorización/ }).click();
   const priority = form.getByRole('region', { name: /Matriz de criterios/ });
   await expect(priority.getByLabel(/Observación de Pertinencia/)).not.toBeVisible();
   await priority.getByText('Agregar observación', { exact: true }).first().click();
   await expect(priority.getByLabel(/Observación de Pertinencia/)).toBeVisible();
 });
 
-test('encuesta móvil: un aviso y ocho dimensiones sin repetir Bajo y Alto', async ({ page }) => {
+test('cierre móvil: mantiene separadas las dos autorizaciones y no muestra la encuesta', async ({ page }) => {
+  await stubClosingPolicy(page);
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Demo piloto', exact: true })).toHaveCount(0);
-      await page.getByRole('button', { name: 'Registrar punto', exact: true }).first().click();
-      await page.getByText('Probar encuesta', { exact: true }).click();
-  await expect(page.getByText('Usa solo datos y firmas ficticios. Nada se guarda ni se envía.', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Ingresa únicamente datos ficticios/)).toHaveCount(0);
-  await page.screenshot({ path: test.info().outputPath('encuesta-movil.png'), animations: 'disabled' });
-  const scales = page.getByRole('region', { name: /Ocho dimensiones de evaluación/ });
-  await expect(scales.getByRole('radiogroup')).toHaveCount(8);
-  await expect(scales.getByText('Bajo', { exact: true })).toHaveCount(0);
-  await expect(scales.getByText('Alto', { exact: true })).toHaveCount(0);
-  expect((await scales.boundingBox())!.height).toBeLessThan(1150);
+  await page.getByRole('button', { name: 'Registrar punto', exact: true }).first().click();
+  const form = page.getByRole('dialog', { name: 'Nueva ficha de inventario' });
+  await form.getByRole('button', { name: /^10\./ }).click();
+  await expect(form.getByRole('checkbox', { name: /Autorización de tratamiento de datos/i })).not.toBeChecked();
+  await expect(form.getByRole('checkbox', { name: /Autorización de uso de imagen/i })).not.toBeChecked();
+  await expect(form.getByTestId('signature-canvas')).toHaveCount(0);
+  await expect(form.getByRole('heading', { name: /Encuesta del actor/i })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

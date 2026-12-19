@@ -19,7 +19,8 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { OptionChecklist } from './OptionChecklist';
-import { ActorSurveyConsentExample, ActorSurveyPreview } from '../pilot/ActorSurveyPreview';
+import { getActiveClosingPolicy, InventoryClosingFields, isClosingComplete } from './InventoryClosingFields';
+import { calculateInventoryPrioritization } from '../../utils/inventoryPrioritization';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import {
   COMUNAS_CORREGIMIENTOS,
@@ -31,13 +32,15 @@ import { readBestPosition } from '../../utils/bestPosition';
 import { MIN_GPS_ACCURACY_METERS, isWithinMedellinBounds } from '../../schemas/characterizationSchema';
 import type { SyncState } from '../../types/establishment';
 import {
+  INVENTORY_FORMULA_VERSION,
   INVENTORY_RECORD_TYPES,
   INVENTORY_ROUTE_OPTIONS,
   INVENTORY_SECTOR_CODES,
   type InventoryAccesibilidadBaseEstado,
   type InventoryAccesibilidadDetalle,
   type InventoryAccesibilidadIdiomaEstado,
-  type InventoryActorSurvey,
+  type InventoryClosingAuthorization,
+  type InventoryClosingPolicy,
   type InventoryCaptureDraft,
   type InventoryCaptureSubmission,
   type InventoryEditPhotoInput,
@@ -46,6 +49,10 @@ import {
   type InventoryModalidadAtencion,
   type InventoryOperacionDetalle,
   type InventoryPhotoInput,
+  type InventoryPrioritizationCriterion,
+  type InventoryPrioritizationDraftScores,
+  type InventoryPrioritizationObservations,
+  type InventoryPrioritizationScores,
   type InventoryReservaPrevia,
   type InventoryRestriccionesEstado,
   type InventoryRntEstado,
@@ -78,8 +85,7 @@ export interface InventoryFormDialogProps {
   onUpdateRecord?: (record: InventoryEditSubmission) => Promise<void>;
   onRequestLogin?: () => void;
   externalModalOpen?: boolean;
-  actorSurveyCapture?: boolean;
-  actorSurveyPreview?: boolean;
+  closingPolicy?: InventoryClosingPolicy;
 }
 
 export interface InventoryEditablePhoto extends InventoryEditPhotoInput {
@@ -110,6 +116,9 @@ interface PhotoPreview extends InventoryEditPhotoInput {
   thumbnailDataUrl: string;
 }
 
+
+type PrioritizationDraft = Record<InventoryPrioritizationCriterion, string>;
+type ObservationDraft = Record<InventoryPrioritizationCriterion, string>;
 
 const INVENTORY_CATEGORIES: readonly string[] = [
   'Patrimonio cultural',
@@ -226,6 +235,48 @@ const LANGUAGE_ACCESSIBILITY_STATES: Array<{
   { value: 'bajo_reserva', label: 'Bajo reserva' },
 ];
 
+const CRITERIA: Array<{
+  key: InventoryPrioritizationCriterion;
+  label: string;
+  help: string;
+}> = [
+  {
+    key: 'pertinencia',
+    label: 'Pertinencia con el eje de entretenimiento',
+    help: 'Relación directa con la vocación y experiencia turística o recreativa de la ruta.',
+  },
+  {
+    key: 'accesibilidad',
+    label: 'Accesibilidad física y comunicacional',
+    help: 'Acceso para las personas, señalización, inclusión e información disponible.',
+  },
+  {
+    key: 'sostenibilidad',
+    label: 'Sostenibilidad y protección del patrimonio',
+    help: 'Prácticas ambientales, respeto comunitario y cuidado patrimonial.',
+  },
+  {
+    key: 'calidad_seguridad',
+    label: 'Calidad y seguridad del servicio',
+    help: 'Condición del servicio, infraestructura, medidas de cuidado y entorno.',
+  },
+  {
+    key: 'logistica',
+    label: 'Conectividad y viabilidad logística',
+    help: 'Facilidad de llegada, transporte, operación, abastecimiento y articulación en ruta.',
+  },
+  {
+    key: 'articulacion',
+    label: 'Articulación con actores y comunidad',
+    help: 'Coordinación con organizaciones, prestadores y redes del territorio.',
+  },
+  {
+    key: 'promocion',
+    label: 'Potencial de promoción y comercialización',
+    help: 'Capacidad de difusión, posicionamiento y oferta estructurada.',
+  },
+];
+
 const BLOCK_SECTIONS = [
   { id: 'bloque-1', shortLabel: '1. Identificación' },
   { id: 'bloque-2', shortLabel: '2. Ubicación' },
@@ -234,8 +285,9 @@ const BLOCK_SECTIONS = [
   { id: 'bloque-5', shortLabel: '5. Servicios' },
   { id: 'bloque-6', shortLabel: '6. Accesibilidad' },
   { id: 'bloque-7', shortLabel: '7. Seguridad y sostenibilidad' },
-  { id: 'bloque-8', shortLabel: '8. Fotos y cierre' },
-  { id: 'bloque-9', shortLabel: '9. Encuesta del actor' },
+  { id: 'bloque-8', shortLabel: '8. Fotos' },
+  { id: 'bloque-9', shortLabel: '9. Priorización' },
+  { id: 'bloque-10', shortLabel: '10. Autorizaciones y firma' },
 ] as const;
 
 type BlockSectionId = (typeof BLOCK_SECTIONS)[number]['id'];
@@ -336,6 +388,26 @@ function createEmptySeguridadSostenibilidad(): SeguridadSostenibilidadFormState 
   };
 }
 
+const EMPTY_SCORES: PrioritizationDraft = {
+  pertinencia: '',
+  accesibilidad: '',
+  sostenibilidad: '',
+  calidad_seguridad: '',
+  logistica: '',
+  articulacion: '',
+  promocion: '',
+};
+
+const EMPTY_OBSERVATIONS: ObservationDraft = {
+  pertinencia: '',
+  accesibilidad: '',
+  sostenibilidad: '',
+  calidad_seguridad: '',
+  logistica: '',
+  articulacion: '',
+  promocion: '',
+};
+
 const HHMM_REGEX = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
 function parseTimeToMinutes(value: string): number | null {
@@ -371,6 +443,13 @@ function validateDayTurns(dayLabel: string, turnos: InventoryTurnoHorario[] | un
     parsedRanges.push({ start, end });
   }
   return null;
+}
+
+function parseScoreInput(value: string): number | null {
+  const normalized = value.trim().replace(',', '.');
+  if (!normalized || !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) return null;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 5 ? parsed : null;
 }
 
 function isValidOptionalEmail(email: string): boolean {
@@ -524,6 +603,22 @@ function hydrateSeguridadSostenibilidad(source: HydratableSource): SeguridadSost
         ? (source.sostenibilidad_detalle?.restricciones_detalle ?? '')
         : '',
   };
+}
+
+function scoresToDraft(
+  scores: Partial<InventoryPrioritizationScores> | null | undefined
+): PrioritizationDraft {
+  return Object.fromEntries(
+    CRITERIA.map(({ key }) => [key, scores?.[key] === undefined ? '' : String(scores[key])])
+  ) as PrioritizationDraft;
+}
+
+function observationsToDraft(
+  obs: InventoryPrioritizationObservations | null | undefined
+): ObservationDraft {
+  return Object.fromEntries(
+    CRITERIA.map(({ key }) => [key, obs?.[key] ?? ''])
+  ) as ObservationDraft;
 }
 
 function buildOperacionPayload(state: OperacionFormState): InventoryOperacionDetalle {
@@ -714,6 +809,27 @@ function summarizeSostenibilidad(sos: InventorySostenibilidadDetalle | undefined
   return text ? text.slice(0, 4000) : undefined;
 }
 
+function buildObservationsPayload(obs: ObservationDraft): InventoryPrioritizationObservations | undefined {
+  const entries = CRITERIA.flatMap(({ key }) => {
+    const value = obs[key].trim();
+    return value ? [[key, value] as const] : [];
+  });
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+function parsePrioritization(scores: PrioritizationDraft): InventoryPrioritizationDraftScores {
+  return Object.fromEntries(CRITERIA.flatMap(({ key }) => {
+    const parsed = parseScoreInput(scores[key]);
+    return parsed === null ? [] : [[key, parsed]];
+  }));
+}
+
+function classificationLabel(classification: string): string {
+  if (classification === 'incluida') return 'Incluida en la ruta';
+  if (classification === 'complementaria') return 'Complementaria';
+  return 'Solo inventario';
+}
+
 function OptionalObservation({
   compact,
   value,
@@ -756,8 +872,7 @@ export function InventoryFormDialog({
   onUpdateRecord,
   onRequestLogin,
   externalModalOpen = false,
-  actorSurveyCapture = import.meta.env.VITE_ACTOR_SURVEY_TEST === 'true',
-  actorSurveyPreview = import.meta.env.MODE === 'test' || import.meta.env.VITE_ACTOR_SURVEY_PREVIEW === 'true',
+  closingPolicy,
 }: InventoryFormDialogProps) {
   const author = useAppStore((state) => state.authSession?.user);
   const compact = useIsMobile();
@@ -779,7 +894,9 @@ export function InventoryFormDialog({
     createEmptySeguridadSostenibilidad()
   );
 
-  const [actorSurvey, setActorSurvey] = useState<InventoryActorSurvey | null>(null);
+  const [closing, setClosing] = useState<InventoryClosingAuthorization | null>(null);
+  const [scoreDraft, setScoreDraft] = useState<PrioritizationDraft>(EMPTY_SCORES);
+  const [obsDraft, setObsDraft] = useState<ObservationDraft>(EMPTY_OBSERVATIONS);
   const [photos, setPhotos] = useState<PhotoPreview[]>([]);
   const [gps, setGps] = useState<InventoryCaptureSubmission['gps'] | null>(null);
   const [gpsStatus, setGpsStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
@@ -799,9 +916,20 @@ export function InventoryFormDialog({
   const territorio = values.comuna_codigo ? getTerritorioByCodigo(values.comuna_codigo) : undefined;
 
   const isEditing = Boolean(initialRecord);
-  const sections = isEditing ? BLOCK_SECTIONS.slice(0, -1) : BLOCK_SECTIONS;
-  const trackSurvey = actorSurveyCapture && !isEditing;
-  const availableBlockCount = trackSurvey ? sections.length : BLOCK_SECTIONS.length - 1;
+  const sections = isEditing ? BLOCK_SECTIONS.slice(0, -2) : BLOCK_SECTIONS;
+  const availableBlockCount = sections.length;
+  const activeClosingPolicy = getActiveClosingPolicy(closingPolicy);
+  const closingVersion = activeClosingPolicy?.version_terminos;
+  const closingValue = closing && closingVersion === closing.version_terminos ? closing : null;
+  const completeClosing = isClosingComplete(closingValue);
+  const partialScores = useMemo(() => parsePrioritization(scoreDraft), [scoreDraft]);
+  const scores = CRITERIA.every(({ key }) => partialScores[key] !== undefined)
+    ? partialScores as InventoryPrioritizationScores : null;
+  const result = scores ? calculateInventoryPrioritization(scores) : null;
+
+  useEffect(() => {
+    setClosing(null);
+  }, [author?.id, closingVersion, activeClosingPolicy?.modo, activeClosingPolicy?.texto]);
   const isFinalizedLocal =
     isEditing ||
     initialDraft?.sync_state === 'pending' ||
@@ -832,6 +960,9 @@ export function InventoryFormDialog({
       setServicios(createEmptyServicios());
       setAccesibilidad(createEmptyAccesibilidad());
       setSeguridadSost(createEmptySeguridadSostenibilidad());
+      setClosing(null);
+      setScoreDraft(EMPTY_SCORES);
+      setObsDraft(EMPTY_OBSERVATIONS);
       setPhotos([]);
       setGps(null);
       setGpsStatus('idle');
@@ -855,7 +986,9 @@ export function InventoryFormDialog({
     setSeguridadSost(
       source ? hydrateSeguridadSostenibilidad(source) : createEmptySeguridadSostenibilidad()
     );
-    setActorSurvey(initialDraft?.encuesta_actor ?? null);
+    setClosing(null);
+    setScoreDraft(scoresToDraft(initialDraft?.priorizacion));
+    setObsDraft(observationsToDraft(initialDraft?.priorizacion_observaciones));
     setGps(source?.gps ?? null);
     setGpsStatus(source?.gps ? 'success' : 'idle');
     setGpsError(null);
@@ -1160,6 +1293,18 @@ export function InventoryFormDialog({
       nextErrors.fotografias = 'Agrega entre 1 y 5 fotografías.';
     }
 
+    if (!isEditing) {
+      for (const { key, label } of CRITERIA) {
+        if (partialScores[key] === undefined) {
+          nextErrors[`score-${key}`] = scoreDraft[key].trim()
+            ? `${label}: ingresa un número entre 0 y 5. Usa coma o punto decimal.`
+            : `${label}: ingresa una puntuación. El valor 0 es válido.`;
+        }
+      }
+      if (!completeClosing) {
+        nextErrors.cierre = 'Acepta las dos autorizaciones y registra la firma, o guarda un borrador.';
+      }
+    }
     setErrors(nextErrors);
     setSubmitError(null);
     return Object.keys(nextErrors).length === 0;
@@ -1244,10 +1389,6 @@ export function InventoryFormDialog({
       });
       return;
     }
-    if (actorSurveyCapture && !initialRecord && !actorSurvey) {
-      setSubmitError('Completa la encuesta del actor del punto o guarda un borrador para retomarla.');
-      return;
-    }
     setSubmitting(true);
     try {
       const capturadoPorId = captureOwner?.capturado_por_id ?? author.id;
@@ -1283,10 +1424,14 @@ export function InventoryFormDialog({
           editor: { id: author.id, nombre: author.nombre, rol: author.rol },
         });
       } else {
+        if (!scores || !isClosingComplete(closingValue)) return;
         await onSubmitRecord({
           id: initialDraft?.id ?? createUuid(),
           ...fields,
-          ...(actorSurveyCapture && actorSurvey ? { encuesta_actor: actorSurvey } : {}),
+          priorizacion: scores,
+          priorizacion_observaciones: buildObservationsPayload(obsDraft),
+          version_formula: INVENTORY_FORMULA_VERSION,
+          cierre_autorizaciones: closingValue,
           sector_codigo: values.sector_codigo as InventorySectorCode,
           gps,
           capturado_por_id: capturadoPorId,
@@ -1333,7 +1478,9 @@ export function InventoryFormDialog({
       await onSaveDraft({
         id: initialDraft?.id ?? createUuid(),
         ...fields,
-        ...(actorSurveyCapture ? { encuesta_actor: actorSurvey } : {}),
+        priorizacion: partialScores,
+        version_formula: INVENTORY_FORMULA_VERSION,
+        priorizacion_observaciones: buildObservationsPayload(obsDraft) ?? null,
         ...(values.sector_codigo ? { sector_codigo: values.sector_codigo } : {}),
         ...(gps ? { gps } : {}),
         capturado_por_id: capturadoPorId,
@@ -1396,7 +1543,8 @@ export function InventoryFormDialog({
       count++;
     }
     if (photos.length >= 1 && photos.length <= 5) count++;
-    if (trackSurvey && actorSurvey) count++;
+    if (!isEditing && scores) count++;
+    if (!isEditing && completeClosing) count++;
     return count;
   }, [
     values,
@@ -1406,8 +1554,9 @@ export function InventoryFormDialog({
     accesibilidad,
     seguridadSost,
     photos.length,
-    trackSurvey,
-    actorSurvey,
+    isEditing,
+    scores,
+    completeClosing,
   ]);
 
   useEffect(() => {
@@ -1562,7 +1711,7 @@ export function InventoryFormDialog({
           <div className="shrink-0 border-b border-border-subtle bg-canvas px-4 py-2.5 md:px-6">
             <div className="flex items-center justify-between gap-2 text-xs text-ink-secondary">
               <span className="font-semibold text-ink-primary">
-                Avance de ficha: {completedBlocksCount} de {availableBlockCount} bloques{!isEditing && !trackSurvey ? ' habilitados' : ''}
+                Avance de ficha: {completedBlocksCount} de {availableBlockCount} bloques
               </span>
               <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${syncStatusClasses}`}>
                 {syncStatusLabel}
@@ -2798,7 +2947,7 @@ export function InventoryFormDialog({
                     id="inventory-block8-heading"
                     className="font-display text-base font-semibold text-ink-primary"
                   >
-                    8. Fotos y cierre <span aria-hidden="true">*</span>
+                    8. Fotos <span aria-hidden="true">*</span>
                   </h2>
                   <p className={hintClassName}>
                     {isFinalizedLocal
@@ -3025,20 +3174,164 @@ export function InventoryFormDialog({
               </section>
 
               {!isEditing && (
-                <div id="bloque-9" ref={(node) => { sectionRefs.current['bloque-9'] = node; }}>
-                  {actorSurveyCapture || actorSurveyPreview ? (
-                    <ActorSurveyPreview capture={actorSurveyCapture} saved={initialDraft?.encuesta_actor} onCompleted={setActorSurvey} />
-                  ) : (
-                    <section aria-labelledby="actor-survey-unavailable" className="py-4">
-                      <h2 id="actor-survey-unavailable" className="font-display text-lg font-semibold">Encuesta del actor del punto</h2>
-                      <p className="mt-1 text-sm text-ink-secondary">
-                        La encuesta todavía no está habilitada. Puedes guardar la ficha sin completarla.
+                <>
+                  {/* BLOQUE 9: Priorización completa (Anexo C) */}
+                  <section
+                    id="bloque-9"
+                    ref={(node) => {
+                      sectionRefs.current['bloque-9'] = node;
+                    }}
+                    aria-labelledby="inventory-block9-heading"
+                    className="space-y-4 py-5"
+                  >
+                    <div>
+                      <h2
+                        id="inventory-block9-heading"
+                        className="font-display text-base font-semibold text-ink-primary"
+                      >
+                        9. Matriz de criterios de selección y priorización de experiencias (Anexo C)
+                      </h2>
+                      <p className={hintClassName}>
+                        Puntúa los 7 criterios de 0 a 5 (0 es válido; usa coma o punto decimal). Las
+                        observaciones por criterio son opcionales.
                       </p>
-                      <p className="mt-1 text-sm text-ink-secondary">Firma bloqueada hasta contar con la autorización institucional.</p>
-                      <ActorSurveyConsentExample />
-                    </section>
-                  )}
-                </div>
+                    </div>
+
+                    <div className="divide-y divide-border-subtle border-y border-border-subtle">
+                      {CRITERIA.map(({ key, label, help }) => {
+                        const rawVal = scoreDraft[key];
+                        const parsedVal = parseScoreInput(rawVal);
+                        const errorId = `inventory-score-error-${key}`;
+                        const helpId = `inventory-score-help-${key}`;
+                        const hasError = Boolean(errors[`score-${key}`]);
+
+                        return (
+                          <div key={key} className="space-y-3 py-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label
+                                htmlFor={`inventory-score-${key}`}
+                                className="text-sm font-semibold text-ink-primary"
+                              >
+                                {label}
+                              </label>
+                              {parsedVal === null && (
+                                <span className="text-xs font-semibold text-ink-secondary">
+                                  {rawVal.trim() ? 'Valor fuera de rango' : 'Sin diligenciar'}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="grid gap-3 md:grid-cols-[160px_minmax(0,1fr)]">
+                              <div>
+                                <input
+                                  id={`inventory-score-${key}`}
+                                  type="text"
+                                  inputMode="decimal"
+                                  autoComplete="off"
+                                  value={rawVal}
+                                  onChange={(event) => {
+                                    const val = event.target.value;
+                                    setScoreDraft((current) => ({ ...current, [key]: val }));
+                                    clearError(`score-${key}`);
+                                  }}
+                                  aria-label={`${label}, de 0 a 5`}
+                                  aria-required="true"
+                                  aria-invalid={hasError}
+                                  aria-describedby={hasError ? `${helpId} ${errorId}` : helpId}
+                                  className={fieldClassName}
+                                  placeholder="0–5"
+                                />
+                                <p id={helpId} className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                                  {help}
+                                </p>
+                                {hasError && (
+                                  <p
+                                    id={errorId}
+                                    role="alert"
+                                    className="mt-1 text-xs font-semibold text-status-error"
+                                  >
+                                    {errors[`score-${key}`]}
+                                  </p>
+                                )}
+                              </div>
+                              <OptionalObservation compact={compact} value={obsDraft[key]} label={label}>
+                                <label
+                                  htmlFor={`inventory-obs-${key}`}
+                                  className="mb-1 block text-xs font-medium text-ink-secondary"
+                                >
+                                  Observación de {label} (opcional)
+                                </label>
+                                <textarea
+                                  id={`inventory-obs-${key}`}
+                                  value={obsDraft[key]}
+                                  onChange={(event) =>
+                                    setObsDraft((current) => ({
+                                      ...current,
+                                      [key]: event.target.value,
+                                    }))
+                                  }
+                                  rows={2}
+                                  maxLength={1000}
+                                  className={`${fieldClassName} min-h-20 resize-y`}
+                                  placeholder="Justificación o hallazgo de campo (opcional)"
+                                />
+                              </OptionalObservation>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div
+                      aria-live="polite"
+                      aria-atomic="true"
+                      className="rounded-xl border border-accent/30 bg-accent-soft p-4"
+                    >
+                      {result ? (
+                        <>
+                          <p className="text-xs font-semibold uppercase tracking-wide text-accent">
+                            Resultado de la priorización
+                          </p>
+                          <p className="mt-1 font-display text-2xl font-bold tabular-nums text-ink-primary">
+                            {result.puntaje_total.toLocaleString('es-CO', {
+                              maximumFractionDigits: 12,
+                            })}
+                            <span className="ml-1 text-sm font-semibold text-ink-secondary">
+                              / 100
+                            </span>
+                          </p>
+                          <p className="mt-1 text-sm font-semibold text-ink-primary">
+                            {classificationLabel(result.clasificacion)}
+                          </p>
+                        </>
+                      ) : (
+                        <p className="text-sm font-medium text-ink-secondary">
+                          Sin clasificación final hasta completar los 7 criterios.
+                        </p>
+                      )}
+                    </div>
+                  </section>
+
+                  <section
+                    id="bloque-10"
+                    ref={(node) => { sectionRefs.current['bloque-10'] = node; }}
+                    aria-labelledby="inventory-closing-heading"
+                    className="space-y-4 py-5"
+                  >
+                    <h2 id="inventory-closing-heading" className="font-display text-base font-semibold text-ink-primary">
+                      10. Autorizaciones y firma
+                    </h2>
+                    <InventoryClosingFields
+                      policy={activeClosingPolicy}
+                      value={closingValue}
+                      error={errors.cierre}
+                      onChange={(value) => {
+                        setClosing(value);
+                        clearError('cierre');
+                      }}
+                    />
+                  </section>
+                </>
               )}
 
               {!isOnline && (
@@ -3101,7 +3394,7 @@ export function InventoryFormDialog({
                   savedPhotosLoadFailed ||
                   gpsStatus === 'loading' ||
                   Boolean(authorError) ||
-                  (isEditing && !onUpdateRecord)
+                  (isEditing ? !onUpdateRecord : !activeClosingPolicy)
                 }
                 className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-accent px-3 text-sm font-semibold text-white shadow-sm hover:bg-accent-hover disabled:opacity-60 md:min-h-12 md:flex-none md:px-6"
               >

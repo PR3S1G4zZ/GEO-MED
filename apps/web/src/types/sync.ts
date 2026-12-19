@@ -3,6 +3,7 @@ import type {
   InventoryAccesibilidadDetalle,
   InventoryAcuerdosAutorizacionDetalle,
   InventoryActorSurvey,
+  InventoryClosingAuthorization,
   InventoryClassification,
   InventoryFormalidadEstado,
   InventoryGpsCapture,
@@ -41,9 +42,10 @@ export interface LegacyEstablishmentStagingPayload {
   };
 }
 
-/** New ficha payload: legacy signature/consent/file slots are intentionally absent. */
+/** A+C payload with its own private closing evidence; legacy file slots remain separate. */
 export interface InventoryStagingPayload {
   encuesta_actor?: InventoryActorSurvey;
+  cierre_autorizaciones?: InventoryClosingAuthorization;
   tipo: string;
   nombre: string;
   comuna_codigo: string;

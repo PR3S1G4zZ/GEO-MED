@@ -252,7 +252,7 @@ describe('App navegación unificada A+C y compatibilidad de borradores', () => {
     expect(screen.getByLabelText('Restricciones territoriales o patrimoniales: otro')).toHaveValue('Zona protegida');
     expect(screen.queryByLabelText(/Autorización de datos/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Autorización de imagen/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/Observación de Pertinencia/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Observación de Pertinencia/i)).toHaveValue('Alto potencial cultural');
     expect(screen.getByText(/Diligenciado por: Persona de Campo/i)).toBeInTheDocument();
     act(() => useAppStore.setState({ authSession: null }));
     expect(screen.queryByDisplayValue('Lucía Gómez')).not.toBeInTheDocument();

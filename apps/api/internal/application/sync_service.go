@@ -16,16 +16,24 @@ import (
 )
 
 type SyncService struct {
-	repo           domain.GeospatialRepository
-	storage        domain.FileStorage
-	maxUploadBytes int64
+	repo             domain.GeospatialRepository
+	storage          domain.FileStorage
+	maxUploadBytes   int64
+	inventoryClosure InventoryClosurePolicy
 }
 
-func NewSyncService(repo domain.GeospatialRepository, store domain.FileStorage, maxUploadBytes int64) *SyncService {
+type InventoryClosurePolicy = domain.InventoryClosurePolicy
+
+func NewSyncService(repo domain.GeospatialRepository, store domain.FileStorage, maxUploadBytes int64, options ...InventoryClosurePolicy) *SyncService {
+	var policy InventoryClosurePolicy
+	if len(options) > 0 {
+		policy = options[0]
+	}
 	return &SyncService{
-		repo:           repo,
-		storage:        store,
-		maxUploadBytes: maxUploadBytes,
+		inventoryClosure: policy,
+		repo:             repo,
+		storage:          store,
+		maxUploadBytes:   maxUploadBytes,
 	}
 }
 
@@ -90,6 +98,21 @@ func (s *SyncService) UpsertStaging(
 		} else if !isAdmin && (existing.CreadoPor == nil || actorID == nil || *existing.CreadoPor != *actorID) {
 			return nil, domain.ErrForbidden
 		}
+		if closure := payload.CierreAutorizaciones; closure != nil {
+			checker, ok := s.repo.(interface {
+				MatchesCommittedInventoryClosure(context.Context, uuid.UUID, *domain.InventoryClosure) (bool, error)
+			})
+			if !ok {
+				return nil, domain.ErrConflict
+			}
+			match, checkErr := checker.MatchesCommittedInventoryClosure(ctx, payload.EstablecimientoID, closure)
+			if checkErr != nil {
+				return nil, checkErr
+			}
+			if !match {
+				return nil, domain.ErrConflict
+			}
+		}
 		if payload.EncuestaActor != nil {
 			checker, ok := s.repo.(interface {
 				MatchesCommittedActorSurvey(context.Context, uuid.UUID, *domain.ActorSurvey) (bool, error)
@@ -114,6 +137,25 @@ func (s *SyncService) UpsertStaging(
 		return nil, err
 	}
 
+	if inventory {
+		// Preserve receipts already staged before a policy or terms-version change.
+		existingStage, stageErr := s.repo.GetSyncStaging(ctx, payload.EstablecimientoID)
+		if stageErr != nil && !errors.Is(stageErr, domain.ErrNotFound) {
+			return nil, stageErr
+		}
+		if existingStage != nil && !isAdmin && (existingStage.CreadoPor == nil || actorID == nil || *existingStage.CreadoPor != *actorID) {
+			return nil, domain.ErrForbidden
+		}
+		closure := payload.CierreAutorizaciones
+		if closure != nil && (existingStage == nil || !domain.SameStagedInventoryClosure(closure, existingStage.Payload.CierreAutorizaciones)) {
+			if !s.inventoryClosure.Enabled() || closure.VersionTerminos != s.inventoryClosure.Version {
+				return nil, fmt.Errorf("%w: el cierre no está habilitado o la versión de autorización no está vigente", domain.ErrValidation)
+			}
+		}
+		if s.inventoryClosure.Enabled() && closure == nil && existingStage == nil {
+			return nil, fmt.Errorf("%w: completa las dos autorizaciones y la firma antes de enviar la ficha", domain.ErrValidation)
+		}
+	}
 	rec, err := s.repo.UpsertSyncStaging(ctx, payload, actorID, isAdmin)
 	if err != nil {
 		return nil, err

@@ -1,4 +1,4 @@
-import type { InventoryActorSurvey } from '../types/inventory';
+import type { InventoryActorSurvey, InventoryClosingPolicy } from '../types/inventory';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AdminEstablishment,
@@ -275,6 +275,22 @@ export const apiClient = {
     next_offset: number | null;
   }> {
     return requestJSON(`/inventory/mine?limit=30&offset=${offset}`, { token, signal, cache: 'no-store' });
+  },
+
+  async fetchInventoryClosingPolicy(signal?: AbortSignal): Promise<InventoryClosingPolicy> {
+    return requestJSON('/catalogs/inventory-closure/current', { signal, cache: 'no-store' });
+  },
+
+  async fetchClosingSignatureStatus(id: string, token: string, signal?: AbortSignal): Promise<{ tiene_firma: boolean }> {
+    return requestJSON(`/admin/establishments/${encodeURIComponent(id)}/closing-signature?summary=1`, {
+      token, signal, cache: 'no-store',
+    });
+  },
+
+  async fetchClosingSignature(id: string, token: string, signal?: AbortSignal): Promise<Blob> {
+    return requestBlob(`/admin/establishments/${encodeURIComponent(id)}/closing-signature`, {
+      token, signal, cache: 'no-store', headers: { Accept: 'image/png' },
+    });
   },
 
   async fetchCommittedActorSurvey(id: string, token: string, signal?: AbortSignal): Promise<CommittedActorSurvey> {

@@ -88,6 +88,14 @@ export function App() {
   const [inventoryFormOpen, setInventoryFormOpen] = useState(false);
   const [inventoryInitialDraft, setInventoryInitialDraft] = useState<InventoryResumableDraft | null>(null);
   const [inventoryInitialRecord, setInventoryInitialRecord] = useState<InventoryEditableRecord | null>(null);
+  const closingPolicy = useQuery({
+    queryKey: ['inventory-closing-policy'],
+    queryFn: ({ signal }) => apiClient.fetchInventoryClosingPolicy(signal),
+    enabled: inventoryFormOpen && !inventoryInitialRecord,
+    retry: false,
+    staleTime: 0,
+    gcTime: 60 * 60 * 1000,
+  });
   const [inventoryEditLoading, setInventoryEditLoading] = useState(false);
   const [inventoryEditError, setInventoryEditError] = useState<string | null>(null);
   const [legacyDraftId, setLegacyDraftId] = useState<string | null>(null);
@@ -732,6 +740,7 @@ export function App() {
         initialRecord={privateFormSessionMatches ? inventoryInitialRecord : null}
         onSubmitRecord={handleInventorySubmit}
         onSaveDraft={handleInventorySaveDraft}
+        closingPolicy={closingPolicy.isError && isOnline ? undefined : closingPolicy.data}
         onUpdateRecord={handleInventoryUpdate}
         onRequestLogin={() => setLoginModalOpen(true)}
         externalModalOpen={loginModalOpen}

@@ -5,6 +5,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/medellin-pilot/establecimientos-api/internal/domain"
 )
 
 // Config holds runtime configuration loaded from environment variables.
@@ -29,6 +31,7 @@ type Config struct {
 	ArcGISMode           string
 	ArcGISPortalURL      string
 	ArcGISFeatureURL     string
+	InventoryClosure     domain.InventoryClosurePolicy
 }
 
 // Load parses environment variables and validates security invariants.
@@ -69,6 +72,22 @@ func Load() (Config, error) {
 		}
 	}
 
+	railwayEnvironment := strings.ToLower(getEnv("RAILWAY_ENVIRONMENT_NAME", getEnv("RAILWAY_ENVIRONMENT", "")))
+	isProduction := strings.EqualFold(env, "production") || railwayEnvironment == "production" || railwayEnvironment == "producción"
+	version, content := getEnv("INVENTORY_CLOSURE_TERMS_VERSION", ""), getEnv("INVENTORY_CLOSURE_TERMS_TEXT", "")
+	if version != "" || content != "" {
+		if !domain.IsInventoryClosureVersion(version) || content == "" || len(content) > 16000 ||
+			strings.HasPrefix(strings.ToLower(version), "prueba") || strings.Contains(strings.ToLower(version), "provisional") {
+			return Config{}, fmt.Errorf("los términos oficiales de cierre requieren texto y versión aprobados")
+		}
+		cfg.InventoryClosure = domain.InventoryClosurePolicy{Version: version, Text: content, Mode: "oficial"}
+	} else if !isProduction && getEnvBool("INVENTORY_CLOSURE_TEST", false) {
+		cfg.InventoryClosure = domain.InventoryClosurePolicy{
+			Version: domain.TestInventoryClosureVersion,
+			Text:    "Ejemplo de autorización de tratamiento de datos y uso de imagen. Solo para pruebas con datos y firmas ficticios; no constituye un consentimiento institucional.",
+			Mode:    "prueba",
+		}
+	}
 	return cfg, nil
 }
 

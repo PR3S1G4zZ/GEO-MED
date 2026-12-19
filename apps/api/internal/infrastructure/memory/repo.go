@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -22,23 +23,29 @@ type privateActorSurvey struct {
 	firmaPNG []byte
 }
 
+type privateInventoryClosure struct {
+	version  string
+	firmaPNG []byte
+}
+
 type Repo struct {
-	actorSurveys    map[uuid.UUID]privateActorSurvey
-	mu              sync.Mutex
-	nextCode        int
-	nextSectorCode  map[string]int
-	comunas         []domain.ComunaCorregimiento
-	barrios         []domain.Barrio
-	users           map[string]*domain.User
-	collectorAudits []collectorAuditEntry
-	estByID         map[uuid.UUID]*domain.Establecimiento
-	consents        map[uuid.UUID]*domain.Consentimiento
-	files           map[uuid.UUID]*domain.Archivo
-	inventoryPhotos map[uuid.UUID]domain.InventoryPhoto
-	prioritizations map[uuid.UUID][]domain.PrioritizationEvaluation
-	staging         map[uuid.UUID]*domain.SyncStagingRecord
-	audits          map[uuid.UUID][]domain.AuditEntry
-	syncJobs        map[uuid.UUID]*domain.SyncJob
+	inventoryClosures map[uuid.UUID]privateInventoryClosure
+	actorSurveys      map[uuid.UUID]privateActorSurvey
+	mu                sync.Mutex
+	nextCode          int
+	nextSectorCode    map[string]int
+	comunas           []domain.ComunaCorregimiento
+	barrios           []domain.Barrio
+	users             map[string]*domain.User
+	collectorAudits   []collectorAuditEntry
+	estByID           map[uuid.UUID]*domain.Establecimiento
+	consents          map[uuid.UUID]*domain.Consentimiento
+	files             map[uuid.UUID]*domain.Archivo
+	inventoryPhotos   map[uuid.UUID]domain.InventoryPhoto
+	prioritizations   map[uuid.UUID][]domain.PrioritizationEvaluation
+	staging           map[uuid.UUID]*domain.SyncStagingRecord
+	audits            map[uuid.UUID][]domain.AuditEntry
+	syncJobs          map[uuid.UUID]*domain.SyncJob
 }
 
 func NewRepo(startNextCode int) (*Repo, error) {
@@ -52,8 +59,9 @@ func NewRepo(startNextCode int) (*Repo, error) {
 	admID := uuid.MustParse("00000000-0000-4000-8000-000000000002")
 
 	return &Repo{
-		nextCode:     startNextCode,
-		actorSurveys: make(map[uuid.UUID]privateActorSurvey),
+		nextCode:          startNextCode,
+		inventoryClosures: make(map[uuid.UUID]privateInventoryClosure),
+		actorSurveys:      make(map[uuid.UUID]privateActorSurvey),
 		nextSectorCode: map[string]int{
 			domain.SectorDEP: 1, domain.SectorSECCUL: 1, domain.SectorSECSOC: 1, domain.SectorSECDEP: 1,
 		},
@@ -181,7 +189,7 @@ func (m *Repo) GetSyncStaging(_ context.Context, id uuid.UUID) (*domain.SyncStag
 	if !ok {
 		return nil, domain.ErrNotFound
 	}
-	return rec, nil
+	return stagingSnapshot(rec), nil
 }
 
 func (m *Repo) UpsertSyncStaging(_ context.Context, payload domain.SyncStagingPayload, actorID *uuid.UUID, isAdmin bool) (*domain.SyncStagingRecord, error) {
@@ -199,16 +207,19 @@ func (m *Repo) UpsertSyncStaging(_ context.Context, payload domain.SyncStagingPa
 			Payload:           payload,
 		}
 		m.staging[payload.EstablecimientoID] = rec
-		return rec, nil
+		return stagingSnapshot(rec), nil
 	}
 	if !isAdmin && !sameActor(rec.CreadoPor, actorID) {
 		return nil, domain.ErrForbidden
+	}
+	if rec.Payload.CierreAutorizaciones != nil && !domain.SameStagedInventoryClosure(payload.CierreAutorizaciones, rec.Payload.CierreAutorizaciones) {
+		return nil, domain.ErrConflict
 	}
 	if rec.Payload.EncuestaActor != nil && !domain.SameStagedActorSurvey(payload.EncuestaActor, rec.Payload.EncuestaActor) {
 		return nil, domain.ErrConflict
 	}
 	rec.Payload = payload
-	return rec, nil
+	return stagingSnapshot(rec), nil
 }
 
 func (m *Repo) RecordStagedFile(_ context.Context, id uuid.UUID, info domain.StagedFileInfo, actorID *uuid.UUID, isAdmin bool) (*domain.SyncStagingRecord, error) {
@@ -226,10 +237,23 @@ func (m *Repo) RecordStagedFile(_ context.Context, id uuid.UUID, info domain.Sta
 		if !strings.EqualFold(previous.Checksum, info.Checksum) {
 			return nil, domain.ErrConflict
 		}
-		return rec, nil
+		return stagingSnapshot(rec), nil
 	}
 	rec.UploadedFiles[key] = info
-	return rec, nil
+	return stagingSnapshot(rec), nil
+}
+
+// Materialize the header and uploaded-file map under the repo lock, just like
+// a database staging read, so later writes cannot alter a prior response.
+func stagingSnapshot(rec *domain.SyncStagingRecord) *domain.SyncStagingRecord {
+	snapshot := *rec
+	snapshot.CreadoPor = cloneUUID(rec.CreadoPor)
+	snapshot.UploadedFiles = maps.Clone(rec.UploadedFiles)
+	if closure := rec.Payload.CierreAutorizaciones; closure != nil {
+		copyClosure := *closure
+		snapshot.Payload.CierreAutorizaciones = &copyClosure
+	}
+	return &snapshot
 }
 
 func stagedFileKey(info domain.StagedFileInfo) string {
@@ -257,6 +281,14 @@ func (m *Repo) CommitStagedEstablishment(ctx context.Context, id uuid.UUID, acto
 		return nil, false, domain.ErrForbidden
 	}
 	payload := rec.Payload
+	var closureRecord privateInventoryClosure
+	if closure := payload.CierreAutorizaciones; closure != nil {
+		signature, err := domain.ValidateInventoryClosure(closure)
+		if err != nil {
+			return nil, false, err
+		}
+		closureRecord = privateInventoryClosure{version: closure.VersionTerminos, firmaPNG: signature}
+	}
 	var surveyRecord privateActorSurvey
 	if survey := payload.EncuestaActor; survey != nil {
 		mean, signature, err := domain.ValidateActorSurvey(survey)
@@ -413,6 +445,9 @@ func (m *Repo) CommitStagedEstablishment(ctx context.Context, id uuid.UUID, acto
 		}
 	}
 	m.estByID[id] = est
+	if payload.CierreAutorizaciones != nil {
+		m.inventoryClosures[id] = closureRecord
+	}
 	if payload.EncuestaActor != nil {
 		m.actorSurveys[id] = surveyRecord
 	}

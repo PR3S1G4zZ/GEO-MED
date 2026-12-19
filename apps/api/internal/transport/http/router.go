@@ -83,6 +83,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 		api.Get("/catalogs/territories", handleGetTerritories(deps.Repo))
 		api.Get("/catalogs/consent-terms/current", handleCurrentTerms)
+		api.Get("/catalogs/inventory-closure/current", handleCurrentInventoryClosure(deps.Config.InventoryClosure))
+		api.With(actorSurveyNoStore, RequireAuth(deps.Auth), RequireRole(domain.RoleAdministrador)).
+			Get("/admin/establishments/{id}/closing-signature", handleReadInventoryClosingSignature(deps.Repo))
 
 		api.Group(func(surveyGroup chi.Router) {
 			surveyGroup.Use(actorSurveyNoStore, RequireAuth(deps.Auth), RequireRole(domain.RoleRecolector, domain.RoleAdministrador))
