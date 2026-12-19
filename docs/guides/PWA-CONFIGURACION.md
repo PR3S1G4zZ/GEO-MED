@@ -13,7 +13,9 @@ La PWA se configura con `vite-plugin-pwa` (`registerType: 'prompt'`) y Workbox:
 - `PwaUpdateNotice` registra `sw.js` y, como la app nunca navega, pide al navegador que busque versión nueva cada 60 s con la pestaña visible, al volver a la pestaña, al enfocarla y al recuperar conexión.
 - Cuando hay versión nueva, la app se recarga sola en el primer momento seguro: sin una ficha abierta, sin un campo con el foco y sin una sincronización en curso. Mientras espera muestra *"Hay una versión nueva de GEO-MED"*. Los borradores y fichas sin enviar quedan en IndexedDB y sobreviven a la recarga.
 - Si otra pestaña ya activó la versión nueva, esta pestaña también se recarga sola en cuanto sea seguro.
-- nginx sirve `index.html` y `sw.js` sin caché, y los archivos de `/assets/` (con hash) como inmutables. Un archivo de `/assets/` que no existe responde 404 en vez de `index.html`; si una carga diferida falla por eso, `main.tsx` recarga una vez (salvo con una ficha abierta).
+- **Pestañas con una versión vieja:** `sw.js` importa `public/sw-takeover.js`. Al instalarse, el service worker nuevo pregunta a cada pestaña abierta si maneja sus propias actualizaciones (`answerServiceWorkerProbes` en `main.tsx` responde que sí). Si alguna no responde en 4 s, corre código anterior a este mecanismo: el service worker se activa sin esperar, toma el control y recarga solo esas pestañas con `client.navigate()`. Las pestañas actuales siguen su flujo normal. Así nadie tiene que cerrar todas las pestañas o la app para pasar a la versión nueva.
+- Límite del navegador: una pestaña vieja solo se entera cuando el navegador busca un `sw.js` nuevo, y eso pasa al abrir o recargar la app (o una pestaña cualquiera del sitio), o cada 24 h de uso. En iPhone/iPad basta con abrir la app una vez; ya no hace falta cerrarla dos veces.
+- nginx sirve `index.html`, `sw.js` y `sw-takeover.js` sin caché, y los archivos de `/assets/` (con hash) como inmutables. Un archivo de `/assets/` que no existe responde 404 en vez de `index.html`; si una carga diferida falla por eso, `main.tsx` recarga una vez (salvo con una ficha abierta).
 
 ## 2. Instalación en dispositivos
 

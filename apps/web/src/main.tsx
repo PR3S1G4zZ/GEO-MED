@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { PwaUpdateNotice } from './components/common/PwaUpdateNotice';
+import { answerServiceWorkerProbes, PwaUpdateNotice } from './components/common/PwaUpdateNotice';
 import { App } from './App';
 import './index.css';
 
@@ -25,6 +25,8 @@ window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault();
   window.location.reload();
 });
+
+answerServiceWorkerProbes();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
