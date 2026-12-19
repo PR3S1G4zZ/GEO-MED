@@ -70,7 +70,7 @@ cd apps/web
 npm install
 npm run typecheck
 npm run test:unit
-VITE_DEMO_MODE=true npm run dev   # Modo demostración visual sin backend
+npm run dev
 ```
 
 Consulta las guías completas en:

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { buildClusterIndex, computeVisibleLabelIds } from './markerCollision';
-import { DEMO_ESTABLISHMENTS } from '../../data/demoEstablishments';
+import { SAMPLE_ESTABLISHMENTS } from '../../test/fixtures/establishments';
 
 describe('Cartographic clustering & label collision suppression', () => {
   it('clusters nearby points at city-wide zoom and expands at street zoom', () => {
-    const index = buildClusterIndex(DEMO_ESTABLISHMENTS);
+    const index = buildClusterIndex(SAMPLE_ESTABLISHMENTS);
     const medellinBbox: [number, number, number, number] = [-75.65, 6.18, -75.45, 6.29];
 
     const lowZoom = index.getClusters(medellinBbox, 12);
@@ -17,7 +17,7 @@ describe('Cartographic clustering & label collision suppression', () => {
     const pointsAtHighZoom = highZoom.filter(
       (f) => !Boolean((f.properties as Record<string, unknown>).cluster)
     );
-    expect(pointsAtHighZoom).toHaveLength(DEMO_ESTABLISHMENTS.length);
+    expect(pointsAtHighZoom).toHaveLength(SAMPLE_ESTABLISHMENTS.length);
   });
 
   it('suppresses overlapping marker labels while preserving selected and hovered pins', () => {

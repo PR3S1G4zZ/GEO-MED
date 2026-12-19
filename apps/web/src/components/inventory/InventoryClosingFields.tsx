@@ -44,11 +44,6 @@ export function InventoryClosingFields({ policy, value, onChange, error }: Props
         </p>
       ) : (
         <>
-          {policy.modo === 'prueba' && (
-            <p className="rounded-lg bg-muted p-3 text-sm text-ink-secondary">
-              Modo de prueba. No uses datos ni firmas reales.
-            </p>
-          )}
           <details className="rounded-lg border border-border-subtle p-3">
             <summary className="cursor-pointer text-sm font-semibold text-ink-primary">
               Texto de autorización

@@ -83,6 +83,7 @@ interface ValidationErrors {
   globalValuation?: string;
   recommendation?: string;
   dataAuth?: string;
+  imageAuth?: string;
   signature?: string;
 }
 
@@ -100,6 +101,7 @@ function hasValidationErrors(validationErrors: ValidationErrors): boolean {
       validationErrors.globalValuation ||
       validationErrors.recommendation ||
       validationErrors.dataAuth ||
+      validationErrors.imageAuth ||
       validationErrors.signature
   );
 }
@@ -317,7 +319,10 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
     if (!dataAuthAccepted) {
       nextErrors.dataAuth = 'Marca la autorización de tratamiento de datos para continuar.';
     }
-    if (dataAuthAccepted && !signatureUrl) {
+    if (!imageAuthAccepted) {
+      nextErrors.imageAuth = 'Marca la autorización de uso de imagen para continuar.';
+    }
+    if (dataAuthAccepted && imageAuthAccepted && !signatureUrl) {
       nextErrors.signature = 'Dibuja la firma antes de revisar la respuesta.';
     }
 
@@ -648,7 +653,7 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                   Autorizaciones y Firma
                 </h2>
                 <p className="mt-1 text-sm text-ink-secondary">
-                  Casillas sin premarcar. La firma acompaña la autorización de tratamiento de datos.
+                  La firma se habilita al aceptar ambas autorizaciones.
                 </p>
               </div>
 
@@ -692,30 +697,39 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                     <input
                       type="checkbox"
                       checked={imageAuthAccepted}
+                      aria-invalid={Boolean(errors.imageAuth)}
                       onChange={(event) => {
                         setImageAuthAccepted(event.target.checked);
                         setSignatureResetCount((count) => count + 1);
                         setSignatureUrl(null);
                         setReviewRequested(false);
+                        if (event.target.checked) {
+                          clearFieldError('imageAuth');
+                        }
                       }}
                       className="mt-0.5 h-5 w-5 shrink-0 rounded border-border-strong accent-accent"
                     />
                     <span className="min-w-0 text-sm">
                       <span className="block font-semibold text-ink-primary">
-                        Autorización de uso de imagen (opcional)
+                        Autorización de uso de imagen *
                       </span>
                       <span className="mt-0.5 block text-xs leading-relaxed text-ink-secondary">
-                        Casilla independiente y opcional.
+                        Obligatoria para habilitar la firma.
                       </span>
                     </span>
                   </label>
+                  {errors.imageAuth && (
+                    <p role="alert" className="mt-1 text-xs font-semibold text-status-error">
+                      {errors.imageAuth}
+                    </p>
+                  )}
                 </div>
 
                 <div>
                   <span className="mb-1.5 block text-sm font-semibold text-ink-primary">
                     Firma *
                   </span>
-                  {dataAuthAccepted ? <SignaturePad
+                  {dataAuthAccepted && imageAuthAccepted ? <SignaturePad
                     ariaLabel="Área de firma"
                     clearLabel="Borrar firma"
                     helperText={capture ? 'Dibuja la firma con el dedo o el mouse. Se guarda con la ficha.' : 'La firma no se guarda ni se envía.'}
@@ -730,7 +744,7 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                     }}
                   /> : (
                     <p className="rounded-lg bg-muted p-3 text-xs text-ink-secondary">
-                      Firma bloqueada. La casilla de tratamiento de datos habilita el recuadro.
+                      Firma bloqueada. Acepta las dos autorizaciones para habilitar el recuadro.
                     </p>
                   )}
                 </div>
@@ -789,7 +803,7 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                       Valoración global: {globalValuation} / 5 · Recomendación: {recommendation} / 5
                     </p>
                     <p className="text-xs text-ink-secondary">
-                      Tipo de actor: {actorType} · Autorización de imagen: {imageAuthAccepted ? 'marcada' : 'no marcada'}.
+                      Tipo de actor: {actorType}.
                     </p>
                     <p className="text-xs font-semibold text-ink-secondary">
                       {capture ? 'Encuesta completa. Guarda la ficha para sincronizarla.'

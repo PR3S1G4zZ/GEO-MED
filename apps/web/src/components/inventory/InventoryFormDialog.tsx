@@ -3189,7 +3189,7 @@ export function InventoryFormDialog({
                         id="inventory-block9-heading"
                         className="font-display text-base font-semibold text-ink-primary"
                       >
-                        9. Matriz de criterios de selección y priorización de experiencias (Anexo C)
+                        9. Matriz de criterios de selección y priorización de experiencias
                       </h2>
                       <p className={hintClassName}>
                         Puntúa los 7 criterios de 0 a 5 (0 es válido; usa coma o punto decimal). Las

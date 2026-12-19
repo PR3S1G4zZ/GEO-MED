@@ -69,7 +69,6 @@ describe('App navegación unificada A+C y compatibilidad de borradores', () => {
       mapCenterTarget: null,
       userLocation: null,
       authSession: null,
-      demoModeEnabled: false,
     });
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({

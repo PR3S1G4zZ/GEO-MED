@@ -35,7 +35,7 @@ Usa **Tomar foto** o **Elegir de galería**. Antes de guardar puedes revisar las
 
 ## 3. Calificar la priorización (Anexo C)
 
-En el **paso 9**, abre **Matriz de criterios de selección y priorización de experiencias (Anexo C)**. Califica los siete criterios de **0 a 5**; **0** es una nota válida y no es lo mismo que dejar un campo vacío. Puedes usar decimales cuando corresponda.
+En el **paso 9**, abre **Matriz de criterios de selección y priorización de experiencias**. Califica los siete criterios de **0 a 5**; **0** es una nota válida y no es lo mismo que dejar un campo vacío. Puedes usar decimales cuando corresponda.
 
 1. Pertinencia con el eje de entretenimiento.
 2. Accesibilidad física y comunicacional.

@@ -1,7 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { DEMO_ESTABLISHMENTS } from './data/demoEstablishments';
 import { apiClient } from './services/apiClient';
 import { localDb, requestPersistentStorageInfo, type LocalEstablishmentRecord } from './db/localDb';
 import {
@@ -70,7 +69,6 @@ export function App() {
     properties.codigo === veredaFilter && properties.comunaCodigo === comunaFilter);
   const setIsOnline = useAppStore((s) => s.setIsOnline);
   const isOnline = useAppStore((s) => s.isOnline);
-  const demoModeEnabled = useAppStore((s) => s.demoModeEnabled);
   const createModalOpen = useAppStore((s) => s.createModalOpen);
   const setCreateModalOpen = useAppStore((s) => s.setCreateModalOpen);
   const loginModalOpen = useAppStore((s) => s.loginModalOpen);
@@ -172,15 +170,12 @@ export function App() {
   );
 
   const query = useQuery({
-    queryKey: ['public-establishments', demoModeEnabled],
+    queryKey: ['public-establishments'],
     queryFn: async (): Promise<PublicEstablishment[]> => {
-      if (demoModeEnabled) {
-        return DEMO_ESTABLISHMENTS;
-      }
       const res = await apiClient.fetchPublicEstablishments();
       return res.items;
     },
-    retry: demoModeEnabled ? false : 1,
+    retry: 1,
   });
 
   // Public inventory rows come from the public API projection. Local private fields
