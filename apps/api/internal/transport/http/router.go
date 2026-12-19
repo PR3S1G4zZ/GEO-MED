@@ -88,7 +88,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 			Get("/admin/establishments/{id}/closing-signature", handleReadInventoryClosingSignature(deps.Repo))
 
 		api.Group(func(surveyGroup chi.Router) {
-			surveyGroup.Use(actorSurveyNoStore, RequireAuth(deps.Auth), RequireRole(domain.RoleRecolector, domain.RoleAdministrador))
+			// Anexo B (encuesta del actor) is administrator-only until its second phase is defined.
+			surveyGroup.Use(actorSurveyNoStore, RequireAuth(deps.Auth), RequireRole(domain.RoleAdministrador))
 			surveyGroup.Get("/inventory/{id}/actor-survey", handleReadActorSurvey(deps.Repo, false))
 			surveyGroup.Get("/inventory/{id}/actor-survey/signature", handleReadActorSurvey(deps.Repo, true))
 		})

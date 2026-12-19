@@ -32,6 +32,8 @@ it('pagina con sesión, deduplica y permite consultar una ficha inactiva sin edi
   expect(await screen.findByRole('img', { name: 'Foto 2' })).toBeVisible();
   expect(seen.filter(([url]) => url.includes('/photos/')).map(([url]) => url.split('/').pop())).toEqual(['foto-uno', 'foto-dos']);
   expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Ver encuesta guardada' })).toBeVisible();
+  // Anexo B (encuesta del actor) is administrator-only.
+  expect(screen.queryByRole('button', { name: 'Ver encuesta guardada' })).not.toBeInTheDocument();
+  expect(seen.some(([url]) => url.includes('/actor-survey'))).toBe(false);
   expect(seen.every(([, options]) => new Headers(options.headers).get('Authorization') === 'Bearer authorized' && options.cache === 'no-store')).toBe(true);
 });

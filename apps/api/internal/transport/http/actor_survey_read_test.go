@@ -94,7 +94,7 @@ func TestCommittedActorSurveyReadOnlyEvidence(t *testing.T) {
 		role, tok string
 		want      int
 	}{
-		{"collector", owner, http.StatusOK}, {"admin", admin, http.StatusOK},
+		{"owner collector", owner, http.StatusForbidden}, {"admin", admin, http.StatusOK},
 		{"other collector", other, http.StatusForbidden}, {"public", "", http.StatusUnauthorized},
 	} {
 		t.Run(tc.role, func(t *testing.T) {

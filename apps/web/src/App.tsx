@@ -863,6 +863,8 @@ function InventoryDetailWorkspace({
   editError: string | null;
 }) {
   const token = useAppStore((state) => state.authSession?.token);
+  // Anexo B (encuesta del actor) stays administrator-only until its second phase is defined.
+  const isAdmin = useAppStore((state) => state.authSession?.user.rol === 'administrador');
   return (
     <div className="relative min-h-0 flex-1">
       <InventoryDetailPanel
@@ -870,7 +872,7 @@ function InventoryDetailWorkspace({
         onClose={onClose}
         onCenterMap={onCenterMap}
         onEdit={onEdit}
-        privateEvidence={token && record.sector_codigo && record.codigo && !['BORR', 'PEND'].includes(record.codigo)
+        privateEvidence={isAdmin && token && record.sector_codigo && record.codigo && !['BORR', 'PEND'].includes(record.codigo)
           ? <CommittedActorSurveyDisclosure recordId={record.id} token={token} />
           : null}
       />

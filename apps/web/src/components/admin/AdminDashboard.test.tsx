@@ -118,6 +118,25 @@ describe('AdminDashboard (F6)', () => {
     expect(screen.getByLabelText('Filtrar por estado')).toHaveValue('inactivo');
   });
 
+  it('conserva el Anexo B en su propia pestaña administrativa, sin guardar respuestas', async () => {
+    const user = userEvent.setup();
+    useAppStore.setState({ authSession: { token: 'admin-ficticio', user: {
+      id: 'a1', email: 'admin@example.invalid', nombre: 'Admin QA', rol: 'administrador',
+    }}});
+    vi.spyOn(apiClient, 'fetchAdminMetrics').mockResolvedValue({
+      total_activos: 0, total_inactivos: 0, recientes_7_dias: 0, pendientes_arcgis: 0, errores_sync: 0, por_territorio: [],
+    });
+    vi.spyOn(apiClient, 'fetchAdminEstablishments').mockResolvedValue({ total: 0, items: [] });
+    vi.spyOn(apiClient, 'fetchSyncJobs').mockResolvedValue({ items: [] });
+
+    renderWithQuery(<AdminDashboard />);
+    expect(screen.queryByRole('heading', { name: 'Encuesta del actor del punto' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Anexo B' }));
+    expect(await screen.findByRole('heading', { name: 'Encuesta del actor del punto' })).toBeVisible();
+    expect(screen.getByText(/segunda fase, solo a los puntos que cumplen/)).toBeVisible();
+    expect(screen.getByText('Diligenciar encuesta')).toBeVisible();
+  });
+
   it('abre únicamente la cuenta exacta desde la autoría de una ficha', async () => {
     const user = userEvent.setup();
     const authorId = '10000000-0000-4000-8000-000000000041';

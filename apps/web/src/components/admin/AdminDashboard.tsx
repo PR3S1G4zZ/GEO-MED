@@ -21,6 +21,7 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { TerritoryFilters } from '../explorer/TerritoryFilters';
 import { CartographicMap } from '../map/CartographicMap';
 import { AdminDetailDrawer, classificationLabel, sortEvaluationsNewestFirst } from './AdminDetailDrawer';
+import { ActorSurveyPreview } from '../pilot/ActorSurveyPreview';
 import {
   INVENTORY_SECTOR_CODES,
   INVENTORY_SECTOR_LABELS,
@@ -354,7 +355,28 @@ export function AdminDashboard() {
             >
               Integración ArcGIS ({jobs.length})
             </Tabs.Trigger>
+            <Tabs.Trigger
+              value="annex-b"
+              disabled={accountsLocked}
+              className="min-h-11 flex-1 shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold text-ink-secondary transition-[background-color,color,box-shadow] duration-200 hover:bg-muted data-[state=active]:bg-accent-soft data-[state=active]:text-accent data-[state=active]:shadow-sm sm:flex-none sm:px-4 sm:text-sm"
+            >
+              Anexo B
+            </Tabs.Trigger>
           </Tabs.List>
+
+          {/* Anexo B (encuesta del actor): segunda fase, solo para los puntos que cumplen.
+              Se conserva aquí, visible solo para el administrador, mientras se define si va en esta app o en otra. */}
+          <Tabs.Content value="annex-b" className="geo-section-enter space-y-3">
+            <div className="flex items-start gap-2 rounded-xl border border-status-pending/30 bg-status-pending-bg p-3.5 text-xs text-status-pending">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                El Anexo B se aplica en una segunda fase, solo a los puntos que cumplen según el Anexo C. Por ahora queda guardado aquí y solo lo ve el administrador: los recolectores no lo ven en la ficha y estas respuestas no se guardan.
+              </span>
+            </div>
+            <div className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-panel">
+              <ActorSurveyPreview />
+            </div>
+          </Tabs.Content>
 
           <Tabs.Content value="accounts" className="geo-section-enter">
             <AdminCollectorAccounts key={token} token={token} selectedCollectorId={collectorId} onSelectCollector={setCollectorId}
