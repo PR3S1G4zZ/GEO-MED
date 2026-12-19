@@ -1725,6 +1725,11 @@ async function markFailed(
   });
 }
 
+/** True while a sync run is sending records, so a version reload can wait for it. */
+export function isSyncRunning(): boolean {
+  return activeSyncPromise !== null;
+}
+
 export async function runPendingSyncQueue(
   token: string | null | undefined,
   options: SyncOptions & { forceAll?: boolean } = {}
