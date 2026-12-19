@@ -39,7 +39,7 @@ func (s withActorSurvey) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func TestCommittedActorSurveyReadOnlyEvidence(t *testing.T) {
-	h, repo := setupTestServer(t, 1001, true)
+	h, repo := setupTestServer(t, 1001)
 	owner := loginAs(t, h, "recolector.demo@medellin.local", "Recolector2026!")
 	admin := loginAs(t, h, "admin.demo@medellin.local", "AdminGeo2026!")
 	otherID := uuid.New()
@@ -69,7 +69,7 @@ func TestCommittedActorSurveyReadOnlyEvidence(t *testing.T) {
 	}
 	no := false
 	survey := domain.ActorSurvey{
-		TipoActor: "Guía", TipoDocumento: "PA", NumeroDocumento: "QA-000123",
+		TipoActor: "Guía", TipoDocumento: "PA", NumeroDocumento: "1000123",
 		Nombre: "Persona Ficticia QA", Respuestas: []int{1, 2, 3, 4, 5, 5, 4, 4},
 		ValoracionGlobal: 4, Recomendacion: 3, AutorizaDatos: true, AutorizaImagen: &no,
 		FirmaDataURL: "data:image/png;base64," + base64.StdEncoding.EncodeToString(signature.Bytes()),

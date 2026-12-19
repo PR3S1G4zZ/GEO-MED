@@ -15,6 +15,7 @@ import {
   Shield,
 } from 'lucide-react';
 import { AdminEvidenceGallery, usePrivateInventoryPhoto } from './AdminEvidenceGallery';
+import { AdminPrioritizationEditor } from './AdminPrioritizationEditor';
 import { apiClient, resolveApiAssetUrl } from '../../services/apiClient';
 import {
   COMUNAS_CORREGIMIENTOS,
@@ -274,6 +275,16 @@ export function AdminDetailDrawer({
     }
   };
 
+  const handlePrioritizationSaved = async () => {
+    if (!detail) return;
+    const id = detail.id;
+    const refreshed = await apiClient.fetchAdminDetail(id, token);
+    if (subjectRef.current.establishmentId !== id || subjectRef.current.token !== token) return;
+    setDetail({ token, record: refreshed.establishment });
+    setAudit(refreshed.audit ?? []);
+    await onUpdated();
+  };
+
   const handleVisibilityChange = async () => {
     if (!detail || !confirmState || saving) return;
     const id = detail.id;
@@ -381,7 +392,7 @@ export function AdminDetailDrawer({
                 <Tabs.Trigger value="historial" className={tabClass}>Historial</Tabs.Trigger>
               </Tabs.List>
               <Tabs.Content value="datos" className={panelClass} style={bottomPadding}>
-                <FichaACInspectionSection detail={detail} token={token} onViewCollector={onViewCollector && ((id) => {
+                <FichaACInspectionSection detail={detail} token={token} onPrioritizationSaved={handlePrioritizationSaved} onViewCollector={onViewCollector && ((id) => {
                   movingToCollector.current = true;
                   onViewCollector(id);
                 })} />
@@ -745,10 +756,11 @@ function CaptureAuthor({ detail, token, onViewCollector }: {
   );
 }
 
-function FichaACInspectionSection({ detail, token, onViewCollector }: {
+function FichaACInspectionSection({ detail, token, onViewCollector, onPrioritizationSaved }: {
   detail: AdminEstablishmentDetail;
   token: string;
   onViewCollector?: (id: string) => void;
+  onPrioritizationSaved: () => Promise<void>;
 }) {
   const ficha = detail.ficha ?? null;
   const sectorText = isInventorySectorCode(detail.sector_codigo)
@@ -852,6 +864,15 @@ function FichaACInspectionSection({ detail, token, onViewCollector }: {
           <EvaluationCard title="Evaluación vigente" evaluation={latestEval} />
         ) : (
           <p className="text-sm text-ink-secondary">Sin evaluación de priorización.</p>
+        )}
+        {isInventorySectorCode(detail.sector_codigo) && (
+          <AdminPrioritizationEditor
+            key={latestEval?.id ?? latestEval?.creado_en ?? 'sin-evaluacion'}
+            establishmentId={detail.id}
+            token={token}
+            latest={latestEval}
+            onSaved={onPrioritizationSaved}
+          />
         )}
       </section>
     </div>

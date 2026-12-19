@@ -292,7 +292,7 @@ func (m *Repo) CommitStagedEstablishment(ctx context.Context, id uuid.UUID, acto
 		if err := m.ValidateTerritory(ctx, payload.ComunaCodigo, payload.BarrioCodigo); err != nil {
 			return nil, false, err
 		}
-		prioritization = &result
+		prioritization = result
 		for _, photo := range payload.Fotografias {
 			staged, exists := rec.UploadedFiles[domain.TipoFotoInventario+":"+photo.ID.String()]
 			if !exists {

@@ -29,12 +29,8 @@ import {
 import { processEstablishmentPhoto } from '../../utils/imageProcessing';
 import { readBestPosition } from '../../utils/bestPosition';
 import { MIN_GPS_ACCURACY_METERS, isWithinMedellinBounds } from '../../schemas/characterizationSchema';
-import {
-  calculateInventoryPrioritization,
-} from '../../utils/inventoryPrioritization';
 import type { SyncState } from '../../types/establishment';
 import {
-  INVENTORY_FORMULA_VERSION,
   INVENTORY_RECORD_TYPES,
   INVENTORY_ROUTE_OPTIONS,
   INVENTORY_SECTOR_CODES,
@@ -50,9 +46,6 @@ import {
   type InventoryModalidadAtencion,
   type InventoryOperacionDetalle,
   type InventoryPhotoInput,
-  type InventoryPrioritizationCriterion,
-  type InventoryPrioritizationObservations,
-  type InventoryPrioritizationScores,
   type InventoryReservaPrevia,
   type InventoryRestriccionesEstado,
   type InventoryRntEstado,
@@ -117,8 +110,6 @@ interface PhotoPreview extends InventoryEditPhotoInput {
   thumbnailDataUrl: string;
 }
 
-type PrioritizationDraft = Record<InventoryPrioritizationCriterion, string>;
-type ObservationDraft = Record<InventoryPrioritizationCriterion, string>;
 
 const INVENTORY_CATEGORIES: readonly string[] = [
   'Patrimonio cultural',
@@ -235,48 +226,6 @@ const LANGUAGE_ACCESSIBILITY_STATES: Array<{
   { value: 'bajo_reserva', label: 'Bajo reserva' },
 ];
 
-const CRITERIA: Array<{
-  key: InventoryPrioritizationCriterion;
-  label: string;
-  help: string;
-}> = [
-  {
-    key: 'pertinencia',
-    label: 'Pertinencia con el eje de entretenimiento',
-    help: 'Relación directa con la vocación y experiencia turística o recreativa de la ruta.',
-  },
-  {
-    key: 'accesibilidad',
-    label: 'Accesibilidad física y comunicacional',
-    help: 'Acceso para las personas, señalización, inclusión e información disponible.',
-  },
-  {
-    key: 'sostenibilidad',
-    label: 'Sostenibilidad y protección del patrimonio',
-    help: 'Prácticas ambientales, respeto comunitario y cuidado patrimonial.',
-  },
-  {
-    key: 'calidad_seguridad',
-    label: 'Calidad y seguridad del servicio',
-    help: 'Condición del servicio, infraestructura, medidas de cuidado y entorno.',
-  },
-  {
-    key: 'logistica',
-    label: 'Conectividad y viabilidad logística',
-    help: 'Facilidad de llegada, transporte, operación, abastecimiento y articulación en ruta.',
-  },
-  {
-    key: 'articulacion',
-    label: 'Articulación con actores y comunidad',
-    help: 'Coordinación con organizaciones, prestadores y redes del territorio.',
-  },
-  {
-    key: 'promocion',
-    label: 'Potencial de promoción y comercialización',
-    help: 'Capacidad de difusión, posicionamiento y oferta estructurada.',
-  },
-];
-
 const BLOCK_SECTIONS = [
   { id: 'bloque-1', shortLabel: '1. Identificación' },
   { id: 'bloque-2', shortLabel: '2. Ubicación' },
@@ -285,9 +234,8 @@ const BLOCK_SECTIONS = [
   { id: 'bloque-5', shortLabel: '5. Servicios' },
   { id: 'bloque-6', shortLabel: '6. Accesibilidad' },
   { id: 'bloque-7', shortLabel: '7. Seguridad y sostenibilidad' },
-  { id: 'bloque-8', shortLabel: '8. Priorización' },
-  { id: 'bloque-9', shortLabel: '9. Fotos y cierre' },
-  { id: 'bloque-10', shortLabel: '10. Encuesta del actor' },
+  { id: 'bloque-8', shortLabel: '8. Fotos y cierre' },
+  { id: 'bloque-9', shortLabel: '9. Encuesta del actor' },
 ] as const;
 
 type BlockSectionId = (typeof BLOCK_SECTIONS)[number]['id'];
@@ -388,26 +336,6 @@ function createEmptySeguridadSostenibilidad(): SeguridadSostenibilidadFormState 
   };
 }
 
-const EMPTY_SCORES: PrioritizationDraft = {
-  pertinencia: '',
-  accesibilidad: '',
-  sostenibilidad: '',
-  calidad_seguridad: '',
-  logistica: '',
-  articulacion: '',
-  promocion: '',
-};
-
-const EMPTY_OBSERVATIONS: ObservationDraft = {
-  pertinencia: '',
-  accesibilidad: '',
-  sostenibilidad: '',
-  calidad_seguridad: '',
-  logistica: '',
-  articulacion: '',
-  promocion: '',
-};
-
 const HHMM_REGEX = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
 function parseTimeToMinutes(value: string): number | null {
@@ -443,13 +371,6 @@ function validateDayTurns(dayLabel: string, turnos: InventoryTurnoHorario[] | un
     parsedRanges.push({ start, end });
   }
   return null;
-}
-
-function parseScoreInput(value: string): number | null {
-  const normalized = value.trim().replace(',', '.');
-  if (!normalized || !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) return null;
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 5 ? parsed : null;
 }
 
 function isValidOptionalEmail(email: string): boolean {
@@ -603,22 +524,6 @@ function hydrateSeguridadSostenibilidad(source: HydratableSource): SeguridadSost
         ? (source.sostenibilidad_detalle?.restricciones_detalle ?? '')
         : '',
   };
-}
-
-function scoresToDraft(
-  scores: Partial<InventoryPrioritizationScores> | null | undefined
-): PrioritizationDraft {
-  return Object.fromEntries(
-    CRITERIA.map(({ key }) => [key, scores?.[key] === undefined ? '' : String(scores[key])])
-  ) as PrioritizationDraft;
-}
-
-function observationsToDraft(
-  obs: InventoryPrioritizationObservations | null | undefined
-): ObservationDraft {
-  return Object.fromEntries(
-    CRITERIA.map(({ key }) => [key, obs?.[key] ?? ''])
-  ) as ObservationDraft;
 }
 
 function buildOperacionPayload(state: OperacionFormState): InventoryOperacionDetalle {
@@ -809,25 +714,6 @@ function summarizeSostenibilidad(sos: InventorySostenibilidadDetalle | undefined
   return text ? text.slice(0, 4000) : undefined;
 }
 
-function buildObservationsPayload(
-  obsDraft: ObservationDraft,
-  preserveEmptyMap = false
-): InventoryPrioritizationObservations | undefined {
-  const out: InventoryPrioritizationObservations = {};
-  let hasAny = false;
-  for (const { key } of CRITERIA) {
-    const trimmed = obsDraft[key].trim();
-    if (trimmed) {
-      out[key] = trimmed;
-      hasAny = true;
-    } else {
-      out[key] = null;
-    }
-  }
-  if (hasAny) return out;
-  return preserveEmptyMap ? {} : undefined;
-}
-
 function OptionalObservation({
   compact,
   value,
@@ -894,8 +780,6 @@ export function InventoryFormDialog({
   );
 
   const [actorSurvey, setActorSurvey] = useState<InventoryActorSurvey | null>(null);
-  const [scoreDraft, setScoreDraft] = useState<PrioritizationDraft>(EMPTY_SCORES);
-  const [obsDraft, setObsDraft] = useState<ObservationDraft>(EMPTY_OBSERVATIONS);
   const [photos, setPhotos] = useState<PhotoPreview[]>([]);
   const [gps, setGps] = useState<InventoryCaptureSubmission['gps'] | null>(null);
   const [gpsStatus, setGpsStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
@@ -913,16 +797,6 @@ export function InventoryFormDialog({
 
   const barrios = values.comuna_codigo ? getBarriosByComuna(values.comuna_codigo) : [];
   const territorio = values.comuna_codigo ? getTerritorioByCodigo(values.comuna_codigo) : undefined;
-
-  const result = useMemo(() => {
-    const parsed = {} as InventoryPrioritizationScores;
-    for (const { key } of CRITERIA) {
-      const score = parseScoreInput(scoreDraft[key]);
-      if (score === null) return null;
-      parsed[key] = score;
-    }
-    return calculateInventoryPrioritization(parsed);
-  }, [scoreDraft]);
 
   const isEditing = Boolean(initialRecord);
   const sections = isEditing ? BLOCK_SECTIONS.slice(0, -1) : BLOCK_SECTIONS;
@@ -958,8 +832,6 @@ export function InventoryFormDialog({
       setServicios(createEmptyServicios());
       setAccesibilidad(createEmptyAccesibilidad());
       setSeguridadSost(createEmptySeguridadSostenibilidad());
-      setScoreDraft(EMPTY_SCORES);
-      setObsDraft(EMPTY_OBSERVATIONS);
       setPhotos([]);
       setGps(null);
       setGpsStatus('idle');
@@ -984,8 +856,6 @@ export function InventoryFormDialog({
       source ? hydrateSeguridadSostenibilidad(source) : createEmptySeguridadSostenibilidad()
     );
     setActorSurvey(initialDraft?.encuesta_actor ?? null);
-    setScoreDraft(scoresToDraft(source?.priorizacion));
-    setObsDraft(observationsToDraft(source?.priorizacion_observaciones));
     setGps(source?.gps ?? null);
     setGpsStatus(source?.gps ? 'success' : 'idle');
     setGpsError(null);
@@ -1236,7 +1106,7 @@ export function InventoryFormDialog({
     setPhotoStatus('Fotografía eliminada de esta ficha.');
   };
 
-  const validate = (): InventoryPrioritizationScores | null => {
+  const validate = (): boolean => {
     const nextErrors: Record<string, string> = {};
     if (!values.sector_codigo) {
       nextErrors.sector_codigo = 'Selecciona una ruta o subruta para la ficha.';
@@ -1290,24 +1160,9 @@ export function InventoryFormDialog({
       nextErrors.fotografias = 'Agrega entre 1 y 5 fotografías.';
     }
 
-    const parsed = {} as InventoryPrioritizationScores;
-    for (const { key, label } of CRITERIA) {
-      const score = parseScoreInput(scoreDraft[key]);
-      if (score === null) {
-        nextErrors[`score-${key}`] = scoreDraft[key].trim()
-          ? `${label}: ingresa un número entre 0 y 5. Usa coma o punto decimal.`
-          : `${label}: ingresa una puntuación. El valor 0 es válido.`;
-      } else {
-        parsed[key] = score;
-      }
-    }
-
     setErrors(nextErrors);
     setSubmitError(null);
-    if (Object.keys(nextErrors).length > 0) {
-      return null;
-    }
-    return parsed;
+    return Object.keys(nextErrors).length === 0;
   };
 
   const buildStructuredFields = () => {
@@ -1330,7 +1185,6 @@ export function InventoryFormDialog({
       .every(({ estado, observacion }) => estado === 'por_verificar' && !observacion.trim());
     const segDetail = buildSeguridadPayload(seguridadSost);
     const sosDetail = buildSostenibilidadPayload(seguridadSost);
-    const obsPayload = buildObservationsPayload(obsDraft, isEditing);
     const previous = initialRecord ?? initialDraft;
 
     return {
@@ -1367,7 +1221,6 @@ export function InventoryFormDialog({
       // Not editable in the form. Preserve evidence and timestamps from any older ficha or draft.
       acuerdos: previous?.acuerdos ?? undefined,
       acuerdos_autorizacion_detalle: previous?.acuerdos_autorizacion_detalle ?? undefined,
-      priorizacion_observaciones: obsPayload,
     };
   };
 
@@ -1382,8 +1235,7 @@ export function InventoryFormDialog({
       setSubmitError('No está disponible la edición de esta ficha en este momento.');
       return;
     }
-    const scores = validate();
-    if (!scores || !gps) {
+    if (!validate() || !gps) {
       setSubmitError('Revisa los campos marcados en rojo antes de guardar.');
       requestAnimationFrame(() => {
         const invalid = scrollAreaRef.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]');
@@ -1418,8 +1270,6 @@ export function InventoryFormDialog({
           subruta: initialRecord.subruta ?? null,
           sector_codigo: initialRecord.sector_codigo,
           gps,
-          priorizacion: scores,
-          version_formula: INVENTORY_FORMULA_VERSION,
           capturado_por_id: initialRecord.capturado_por_id,
           capturado_por_nombre: initialRecord.capturado_por_nombre,
           fotografias: photos.map(({ id, orden, blob, isNew, replaces_photo_id }) => ({
@@ -1439,8 +1289,6 @@ export function InventoryFormDialog({
           ...(actorSurveyCapture && actorSurvey ? { encuesta_actor: actorSurvey } : {}),
           sector_codigo: values.sector_codigo as InventorySectorCode,
           gps,
-          priorizacion: scores,
-          version_formula: INVENTORY_FORMULA_VERSION,
           capturado_por_id: capturadoPorId,
           capturado_por_nombre: capturadoPorNombre,
           fotografias: photos.map((photo, index) => ({
@@ -1479,11 +1327,6 @@ export function InventoryFormDialog({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const scores = {} as Partial<InventoryPrioritizationScores>;
-      for (const { key } of CRITERIA) {
-        const parsed = parseScoreInput(scoreDraft[key]);
-        if (parsed !== null) scores[key] = parsed;
-      }
       const capturadoPorId = captureOwner?.capturado_por_id ?? author.id;
       const capturadoPorNombre = captureOwner?.capturado_por_nombre ?? author.nombre;
       const fields = buildStructuredFields();
@@ -1493,8 +1336,6 @@ export function InventoryFormDialog({
         ...(actorSurveyCapture ? { encuesta_actor: actorSurvey } : {}),
         ...(values.sector_codigo ? { sector_codigo: values.sector_codigo } : {}),
         ...(gps ? { gps } : {}),
-        ...(Object.keys(scores).length ? { priorizacion: scores } : {}),
-        version_formula: INVENTORY_FORMULA_VERSION,
         capturado_por_id: capturadoPorId,
         capturado_por_nombre: capturadoPorNombre,
         fotografias: photos.map((photo, index) => ({
@@ -1554,7 +1395,6 @@ export function InventoryFormDialog({
     ) {
       count++;
     }
-    if (result !== null) count++;
     if (photos.length >= 1 && photos.length <= 5) count++;
     if (trackSurvey && actorSurvey) count++;
     return count;
@@ -1565,7 +1405,6 @@ export function InventoryFormDialog({
     servicios,
     accesibilidad,
     seguridadSost,
-    result,
     photos.length,
     trackSurvey,
     actorSurvey,
@@ -1700,7 +1539,7 @@ export function InventoryFormDialog({
                 id="inventory-form-description"
                 className="text-xs text-ink-secondary"
               >
-                Caracterización territorial y priorización técnica · Medellín y
+                Caracterización territorial · Medellín y
                 Santa Elena
               </Dialog.Description>
               <p className="mt-1 text-xs text-ink-secondary">
@@ -2945,7 +2784,7 @@ export function InventoryFormDialog({
                 </div>
               </section>
 
-              {/* BLOQUE 8: Priorización completa (Anexo C) */}
+              {/* BLOQUE 8: Fotos (1-5) y cierre */}
               <section
                 id="bloque-8"
                 ref={(node) => {
@@ -2959,151 +2798,7 @@ export function InventoryFormDialog({
                     id="inventory-block8-heading"
                     className="font-display text-base font-semibold text-ink-primary"
                   >
-                    8. Matriz de criterios de selección y priorización de experiencias (Anexo C)
-                  </h2>
-                  <p className={hintClassName}>
-                    Puntúa los 7 criterios de 0 a 5 (0 es válido; usa coma o punto decimal). Las
-                    observaciones por criterio son opcionales.
-                  </p>
-                </div>
-
-                <div className="divide-y divide-border-subtle border-y border-border-subtle">
-                  {CRITERIA.map(({ key, label, help }) => {
-                    const rawVal = scoreDraft[key];
-                    const parsedVal = parseScoreInput(rawVal);
-                    const errorId = `inventory-score-error-${key}`;
-                    const helpId = `inventory-score-help-${key}`;
-                    const hasError = Boolean(errors[`score-${key}`]);
-
-                    return (
-                      <div key={key} className="space-y-3 py-3.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <label
-                            htmlFor={`inventory-score-${key}`}
-                            className="text-sm font-semibold text-ink-primary"
-                          >
-                            {label}
-                          </label>
-                          {parsedVal === null && (
-                            <span className="text-xs font-semibold text-ink-secondary">
-                              {rawVal.trim() ? 'Valor fuera de rango' : 'Sin diligenciar'}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="grid gap-3 md:grid-cols-[160px_minmax(0,1fr)]">
-                          <div>
-                            <input
-                              id={`inventory-score-${key}`}
-                              type="text"
-                              inputMode="decimal"
-                              autoComplete="off"
-                              value={rawVal}
-                              onChange={(event) => {
-                                const val = event.target.value;
-                                setScoreDraft((current) => ({ ...current, [key]: val }));
-                                clearError(`score-${key}`);
-                              }}
-                              aria-label={`${label}, de 0 a 5`}
-                              aria-required="true"
-                              aria-invalid={hasError}
-                              aria-describedby={hasError ? `${helpId} ${errorId}` : helpId}
-                              className={fieldClassName}
-                              placeholder="0–5"
-                            />
-                            <p id={helpId} className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                              {help}
-                            </p>
-                            {hasError && (
-                              <p
-                                id={errorId}
-                                role="alert"
-                                className="mt-1 text-xs font-semibold text-status-error"
-                              >
-                                {errors[`score-${key}`]}
-                              </p>
-                            )}
-                          </div>
-                          <OptionalObservation compact={compact} value={obsDraft[key]} label={label}>
-                            <label
-                              htmlFor={`inventory-obs-${key}`}
-                              className="mb-1 block text-xs font-medium text-ink-secondary"
-                            >
-                              Observación de {label} (opcional)
-                            </label>
-                            <textarea
-                              id={`inventory-obs-${key}`}
-                              value={obsDraft[key]}
-                              onChange={(event) =>
-                                setObsDraft((current) => ({
-                                  ...current,
-                                  [key]: event.target.value,
-                                }))
-                              }
-                              rows={2}
-                              maxLength={1000}
-                              className={`${fieldClassName} min-h-20 resize-y`}
-                              placeholder="Justificación o hallazgo de campo (opcional)"
-                            />
-                          </OptionalObservation>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div
-                  aria-live="polite"
-                  aria-atomic="true"
-                  className="rounded-xl border border-accent/30 bg-accent-soft p-4"
-                >
-                  {result ? (
-                    <>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-accent">
-                        Resultado preliminar en vivo (Anexo C)
-                      </p>
-                      <p className="mt-1 font-display text-2xl font-bold tabular-nums text-ink-primary">
-                        {result.puntaje_total.toLocaleString('es-CO', {
-                          maximumFractionDigits: 12,
-                        })}
-                        <span className="ml-1 text-sm font-semibold text-ink-secondary">
-                          / 100
-                        </span>
-                      </p>
-                      <p className="mt-1 text-sm font-semibold text-ink-primary">
-                        {classificationLabel(result.clasificacion)}
-                      </p>
-                      <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                        {classificationRecommendation(result.clasificacion)}
-                      </p>
-                      <p className="mt-2 text-[11px] leading-relaxed text-ink-secondary">
-                        Calculado antes de redondear · fórmula {result.version_formula}. Resultado
-                        definitivo calculado en el servidor.
-                      </p>
-                    </>
-                  ) : (
-                    <p className="text-sm font-medium text-ink-secondary">
-                      Sin clasificación final hasta completar los 7 criterios.
-                    </p>
-                  )}
-                </div>
-              </section>
-
-              {/* BLOQUE 9: Fotos (1-5) y cierre */}
-              <section
-                id="bloque-9"
-                ref={(node) => {
-                  sectionRefs.current['bloque-9'] = node;
-                }}
-                aria-labelledby="inventory-block9-heading"
-                className="space-y-4 py-5"
-              >
-                <div>
-                  <h2
-                    id="inventory-block9-heading"
-                    className="font-display text-base font-semibold text-ink-primary"
-                  >
-                    9. Fotos y cierre <span aria-hidden="true">*</span>
+                    8. Fotos y cierre <span aria-hidden="true">*</span>
                   </h2>
                   <p className={hintClassName}>
                     {isFinalizedLocal
@@ -3330,7 +3025,7 @@ export function InventoryFormDialog({
               </section>
 
               {!isEditing && (
-                <div id="bloque-10" ref={(node) => { sectionRefs.current['bloque-10'] = node; }}>
+                <div id="bloque-9" ref={(node) => { sectionRefs.current['bloque-9'] = node; }}>
                   {actorSurveyCapture || actorSurveyPreview ? (
                     <ActorSurveyPreview capture={actorSurveyCapture} saved={initialDraft?.encuesta_actor} onCompleted={setActorSurvey} />
                   ) : (
@@ -3419,26 +3114,4 @@ export function InventoryFormDialog({
       </Dialog.Portal>
     </Dialog.Root>
   );
-}
-
-function classificationLabel(classification: string): string {
-  switch (classification) {
-    case 'incluida':
-      return 'Incluida en la ruta';
-    case 'complementaria':
-      return 'Complementaria';
-    default:
-      return 'Solo inventario';
-  }
-}
-
-function classificationRecommendation(classification: string): string {
-  switch (classification) {
-    case 'incluida':
-      return 'Recomendación técnica: considerar su inclusión en la ruta priorizada.';
-    case 'complementaria':
-      return 'Recomendación técnica: considerar como complemento de una intervención prioritaria.';
-    default:
-      return 'Recomendación técnica: conservar en el inventario y revisar antes de programar una intervención.';
-  }
 }

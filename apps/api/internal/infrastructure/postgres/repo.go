@@ -553,7 +553,7 @@ func (r *Repository) CommitStagedEstablishment(ctx context.Context, establecimie
 		if err := r.ValidateTerritory(ctx, payload.ComunaCodigo, payload.BarrioCodigo); err != nil {
 			return nil, false, err
 		}
-		prioritization = &result
+		prioritization = result
 		for _, manifest := range payload.Fotografias {
 			staged, exists := uploaded[stagedFileKey(domain.StagedFileInfo{Tipo: domain.TipoFotoInventario, ID: &manifest.ID})]
 			if !exists {

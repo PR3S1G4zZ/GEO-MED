@@ -528,7 +528,6 @@ export function AdminDashboard() {
                 <CartographicMap
                   establishments={mapItems}
                   pendingCount={0}
-                  demoMode={false}
                   comunaCodigo={comuna}
                   barrioCodigo={barrio}
                   hasBottomSheet={false}

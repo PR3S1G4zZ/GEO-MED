@@ -175,8 +175,7 @@ function ScaleRadioGroup({
 export function ActorSurveyConsentExample() {
   return (
     <details className="my-2 rounded-lg border border-border-subtle px-3 py-2 text-xs text-ink-secondary">
-      <summary className="cursor-pointer py-1 font-semibold text-ink-primary">Plantilla de ejemplo · No vigente</summary>
-      <p className="mt-2">Este modelo no autoriza el uso de datos ni imágenes y no se puede firmar.</p>
+      <summary className="cursor-pointer py-1 font-semibold text-ink-primary">Texto de autorización</summary>
       <p className="mt-2">
         [Entidad responsable] solicita autorización para [finalidad del tratamiento]. Consulta tus derechos en
         [canal institucional]. Para el uso de imagen se debe indicar por separado [qué imagen, propósito y medios].
@@ -202,14 +201,14 @@ export function ActorSurveyPreview({ capture = false, saved, onCompleted }: Acto
       </p>
       {capture && saved && !replaceSaved ? (
         <div className="mt-3 rounded-lg border border-border-subtle p-3">
-          <p role="status" className="text-sm font-semibold">Encuesta de prueba completa: {(saved.respuestas.reduce((sum, item) => sum + item, 0) / 8).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / 5</p>
+          <p role="status" className="text-sm font-semibold">Encuesta completa: {(saved.respuestas.reduce((sum, item) => sum + item, 0) / 8).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / 5</p>
           <button type="button" className="min-h-11 text-sm text-accent" onClick={() => {
             onCompleted?.(null);
             setReplaceSaved(true);
           }}>Volver a diligenciar</button>
         </div>
       ) : <details className="mt-3" onToggle={(event) => { if (event.currentTarget.open) setStarted(true); }}>
-        <summary className="min-h-11 cursor-pointer rounded-lg py-2 text-sm font-semibold text-accent">{capture ? 'Diligenciar encuesta de prueba' : 'Probar encuesta'}</summary>
+        <summary className="min-h-11 cursor-pointer rounded-lg py-2 text-sm font-semibold text-accent">Diligenciar encuesta</summary>
         {started && <ActorSurvey capture={capture} onCompleted={onCompleted} />}
       </details>}
     </section>
@@ -269,7 +268,7 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
     if (capture && !reviewRequested) onCompleted?.(null);
   }, [capture, reviewRequested, onCompleted]);
 
-  const resetDemo = () => {
+  const resetForm = () => {
     setDocumentType('');
     setActorType('');
     setFictitiousId('');
@@ -297,12 +296,12 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
     }
     if (!documentType) nextErrors.documentType = 'Selecciona un tipo de documento.';
     if (!fictitiousId.trim()) {
-      nextErrors.fictitiousId = 'Ingresa un número de documento ficticio.';
-    } else if (capture && !/^QA-[0-9]{3,12}$/.test(fictitiousId.trim())) {
-      nextErrors.fictitiousId = 'El número debe empezar por QA- y tener entre 3 y 12 dígitos después del guion.';
+      nextErrors.fictitiousId = 'Ingresa el número de documento.';
+    } else if (!/^[0-9]{3,12}$/.test(fictitiousId.trim())) {
+      nextErrors.fictitiousId = 'El número de documento debe tener solo dígitos (entre 3 y 12).';
     }
     if (Array.from(fictitiousName.trim()).length < 2) {
-      nextErrors.fictitiousName = 'Ingresa un nombre ficticio.';
+      nextErrors.fictitiousName = 'Ingresa el nombre completo.';
     }
     for (const dim of DIMENSIONS) {
       if (scores[dim.id] === null) {
@@ -316,10 +315,10 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
       nextErrors.recommendation = 'Selecciona la probabilidad de recomendar la ruta.';
     }
     if (!dataAuthAccepted) {
-      nextErrors.dataAuth = 'Marca la autorización de datos de prueba para continuar.';
+      nextErrors.dataAuth = 'Marca la autorización de tratamiento de datos para continuar.';
     }
     if (dataAuthAccepted && !signatureUrl) {
-      nextErrors.signature = 'Dibuja una firma ficticia de prueba antes de revisar la respuesta simulada.';
+      nextErrors.signature = 'Dibuja la firma antes de revisar la respuesta.';
     }
 
     setErrors(nextErrors);
@@ -362,7 +361,7 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
     >
       <p className="flex items-start gap-2 rounded-lg border border-status-pending/30 bg-status-pending-bg px-3 py-2.5 text-xs leading-relaxed">
         <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-status-pending" />
-        <span>{capture ? 'Solo datos y firmas ficticios. La encuesta de prueba se guarda con la ficha.' : 'Usa solo datos y firmas ficticios. Nada se guarda ni se envía.'}</span>
+        <span>{capture ? 'La encuesta se guarda con la ficha.' : 'Las respuestas solo se revisan en pantalla y no se guardan.'}</span>
       </p>
       <div className="space-y-5">
           <div className="min-w-0 space-y-5">
@@ -375,7 +374,7 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                   Persona que respondió
                 </h2>
                 <p className="mt-1 text-sm text-ink-secondary">
-                  Datos ficticios para probar la encuesta en esta ficha.
+                  Datos de la persona que respondió la encuesta.
                 </p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -442,12 +441,13 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                       type="text"
                       aria-label="Número de documento"
                       aria-invalid={Boolean(errors.fictitiousId)}
-                      aria-describedby={capture || errors.fictitiousId ? documentHelpId : undefined}
+                      aria-describedby={documentHelpId}
                       autoComplete="off"
-                      maxLength={64}
+                      inputMode="numeric"
+                      maxLength={12}
                       value={fictitiousId}
                       onChange={(event) => {
-                        setFictitiousId(event.target.value);
+                        setFictitiousId(event.target.value.replace(/\D/g, ''));
                         setSignatureResetCount((count) => count + 1);
                         setSignatureUrl(null);
                         setReviewRequested(false);
@@ -464,11 +464,11 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                     <p id={documentHelpId} role="alert" className="mt-1 text-xs font-semibold text-status-error">
                       {errors.fictitiousId}
                     </p>
-                  ) : capture ? (
+                  ) : (
                     <p id={documentHelpId} className="mt-1 text-xs text-ink-secondary">
-                      Escribe QA- seguido de 3 a 12 dígitos. No uses un documento real.
+                      Escribe solo números, sin puntos, guiones ni espacios.
                     </p>
-                  ) : null}
+                  )}
                 </div>
 
                 <div className="min-w-0">
@@ -480,7 +480,7 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                       aria-invalid={Boolean(errors.fictitiousName)}
                       autoComplete="off"
                       maxLength={80}
-                      placeholder="Ej. Participante ficticio A"
+                      placeholder="Nombre y apellido"
                       value={fictitiousName}
                       onChange={(event) => {
                         setFictitiousName(event.target.value);
@@ -645,11 +645,10 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
             >
               <div className="mb-4">
                 <h2 id="pilot-consent-heading" className="font-display text-lg font-semibold">
-                  Autorizaciones simuladas y firma de prueba
+                  Autorizaciones y Firma
                 </h2>
                 <p className="mt-1 text-sm text-ink-secondary">
-                  {capture ? 'No uses datos ni firma reales. La firma acompaña la autorización de prueba.'
-                    : 'Casillas sin premarcar y firma en memoria exclusivamente para validar la pantalla. No se envía ni se guarda.'}
+                  Casillas sin premarcar. La firma acompaña la autorización de tratamiento de datos.
                 </p>
               </div>
 
@@ -674,11 +673,10 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                     />
                     <span className="min-w-0 text-sm">
                       <span className="block font-semibold text-ink-primary">
-                        Autorización de tratamiento de datos de prueba (demo) *
+                        Autorización de tratamiento de datos *
                       </span>
                       <span className="mt-0.5 block text-xs leading-relaxed text-ink-secondary">
-                        {capture ? 'Esta casilla no autoriza el tratamiento de datos reales.'
-                          : 'No autoriza tratamiento real ni genera un registro persistente.'}
+                        Obligatoria para habilitar la firma.
                       </span>
                     </span>
                   </label>
@@ -704,10 +702,10 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                     />
                     <span className="min-w-0 text-sm">
                       <span className="block font-semibold text-ink-primary">
-                        Autorización simulada de uso de imagen (solo prueba, opcional)
+                        Autorización de uso de imagen (opcional)
                       </span>
                       <span className="mt-0.5 block text-xs leading-relaxed text-ink-secondary">
-                        Casilla independiente y opcional. Esta demo no captura, almacena ni envía fotografías.
+                        Casilla independiente y opcional.
                       </span>
                     </span>
                   </label>
@@ -715,12 +713,12 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
 
                 <div>
                   <span className="mb-1.5 block text-sm font-semibold text-ink-primary">
-                    Firma ficticia de demostración *
+                    Firma *
                   </span>
                   {dataAuthAccepted ? <SignaturePad
-                    ariaLabel="Área de firma simulada de demostración"
+                    ariaLabel="Área de firma"
                     clearLabel="Borrar firma"
-                    helperText={capture ? 'Dibuja una firma ficticia. Se guarda con la ficha de prueba.' : 'Firma simulada en memoria. No se guarda ni se envía.'}
+                    helperText={capture ? 'Dibuja la firma con el dedo o el mouse. Se guarda con la ficha.' : 'La firma no se guarda ni se envía.'}
                     resetTrigger={signatureResetCount}
                     error={errors.signature}
                     onChange={({ hasSignature: signed, previewUrl }) => {
@@ -745,32 +743,32 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                 className="flex items-start gap-2 rounded-xl border border-status-error/30 bg-status-error-bg p-3 text-sm font-semibold text-status-error"
               >
                 <ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>Completa los campos marcados arriba antes de revisar la respuesta simulada.</span>
+                <span>Completa los campos marcados arriba antes de revisar la respuesta.</span>
               </div>
             )}
 
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
               <button
                 type="button"
-                onClick={resetDemo}
+                onClick={resetForm}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-border-strong px-4 text-sm font-semibold text-ink-primary hover:bg-muted"
               >
                 <RotateCcw aria-hidden="true" className="h-4 w-4" />
-                Restablecer demo
+                Restablecer
               </button>
               <button
                 type="button"
                 onClick={handleReview}
                 className="min-h-11 rounded-full bg-accent px-5 text-sm font-semibold text-white shadow-sm hover:bg-accent-hover"
               >
-                {capture ? 'Terminar encuesta de prueba' : 'Revisar respuesta simulada'}
+                {capture ? 'Terminar encuesta' : 'Revisar respuesta'}
               </button>
             </div>
 
             {reviewRequested && (
               <div
                 role="status"
-                aria-label="Resultado simulado"
+                aria-label="Resultado de la encuesta"
                 aria-live="polite"
                 className={`rounded-2xl border p-4 text-sm leading-relaxed ${
                   adjustmentAlert
@@ -791,11 +789,11 @@ function ActorSurvey({ capture, onCompleted }: { capture: boolean; onCompleted?:
                       Valoración global: {globalValuation} / 5 · Recomendación: {recommendation} / 5
                     </p>
                     <p className="text-xs text-ink-secondary">
-                      Tipo de actor: {actorType} · Autorización de imagen simulada: {imageAuthAccepted ? 'marcada' : 'no marcada'}.
+                      Tipo de actor: {actorType} · Autorización de imagen: {imageAuthAccepted ? 'marcada' : 'no marcada'}.
                     </p>
                     <p className="text-xs font-semibold text-ink-secondary">
-                      {capture ? 'Encuesta de prueba completa. Guarda la ficha para sincronizarla.'
-                        : 'Resultado simulado en memoria. No se guardó ni se envió.'}
+                      {capture ? 'Encuesta completa. Guarda la ficha para sincronizarla.'
+                        : 'Resultado no guardado ni enviado.'}
                     </p>
                   </div>
                 </div>

@@ -256,7 +256,8 @@ export interface InventoryPhotoMetadata {
 
 export interface InventoryAssessmentInput {
   sector_codigo: InventorySectorCode;
-  priorizacion: InventoryPrioritizationScores;
+  /** Scored later from the admin area; the field capture no longer collects it. */
+  priorizacion?: InventoryPrioritizationScores;
   priorizacion_observaciones?: InventoryPrioritizationObservations | null;
   fotografias: InventoryPhotoInput[];
   version_formula?: typeof INVENTORY_FORMULA_VERSION;

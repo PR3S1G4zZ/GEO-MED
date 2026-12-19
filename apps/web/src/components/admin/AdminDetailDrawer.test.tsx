@@ -220,13 +220,13 @@ describe('AdminDetailDrawer (Ficha A+C y registros históricos)', () => {
 
     expect(screen.getByText(/82\s*\/\s*100/)).toBeInTheDocument();
     expect(screen.getByText(/16\/20\s*pts/)).toBeInTheDocument();
-    expect(screen.getByText('Obs pertinencia final')).toBeInTheDocument();
-    expect(screen.getByText('Obs accesibilidad final')).toBeInTheDocument();
-    expect(screen.getByText('Obs sostenibilidad final')).toBeInTheDocument();
-    expect(screen.getByText('Obs calidad final')).toBeInTheDocument();
-    expect(screen.getByText('Obs logística final')).toBeInTheDocument();
-    expect(screen.getByText('Obs articulación final')).toBeInTheDocument();
-    expect(screen.getByText('Obs promoción final')).toBeInTheDocument();
+    expect(screen.getByText('Obs pertinencia final', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByText('Obs accesibilidad final', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByText('Obs sostenibilidad final', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByText('Obs calidad final', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByText('Obs logística final', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByText('Obs articulación final', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByText('Obs promoción final', { selector: 'span' })).toBeInTheDocument();
     expect(screen.queryByText('No capturado')).not.toBeInTheDocument();
     expect(screen.queryByText(/^No$/)).not.toBeInTheDocument();
     expect(screen.queryByText('Observación histórica previa')).not.toBeInTheDocument();

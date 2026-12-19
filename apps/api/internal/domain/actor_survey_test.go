@@ -26,7 +26,7 @@ func TestActorSurveyValidation(t *testing.T) {
 		return actorSignaturePrefix + base64.StdEncoding.EncodeToString(b.Bytes())
 	}
 	no := false
-	valid := ActorSurvey{TipoActor: "Guía de prueba", TipoDocumento: "PA", NumeroDocumento: "00AB-7", Nombre: "Persona ficticia",
+	valid := ActorSurvey{TipoActor: "Guía de prueba", TipoDocumento: "PA", NumeroDocumento: "1020304050", Nombre: "Persona ficticia",
 		Respuestas: []int{1, 2, 3, 4, 5, 5, 4, 4}, ValoracionGlobal: 4, Recomendacion: 3, AutorizaDatos: true, AutorizaImagen: &no, FirmaDataURL: sample(true)}
 	mean, pngBytes, err := ValidateActorSurvey(&valid)
 	if err != nil || len(pngBytes) == 0 || mean != 3.5 {
@@ -36,6 +36,8 @@ func TestActorSurveyValidation(t *testing.T) {
 		name string
 		edit func(*ActorSurvey)
 	}{
+		{"documento con letras", func(s *ActorSurvey) { s.NumeroDocumento = "QA-000123" }},
+		{"documento muy corto", func(s *ActorSurvey) { s.NumeroDocumento = "12" }},
 		{"sin autorización", func(s *ActorSurvey) { s.AutorizaDatos = false }},
 		{"imagen omitida", func(s *ActorSurvey) { s.AutorizaImagen = nil }},
 		{"puntajes incompletos", func(s *ActorSurvey) { s.Respuestas = s.Respuestas[:7] }},
