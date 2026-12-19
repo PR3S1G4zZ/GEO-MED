@@ -1,3 +1,4 @@
+import { signClosing, stubClosingPolicy } from './support/closing';
 import { test, expect, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 
@@ -382,6 +383,7 @@ test.describe('Navegación del inventario territorial', () => {
       }
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], total: 0 }) });
     });
+    await stubClosingPolicy(page);
     await page.route('https://tile.openstreetmap.org/**', (route) => route.abort());
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await page.evaluate((ownerId) => {
@@ -420,6 +422,7 @@ test.describe('Navegación del inventario territorial', () => {
     await expect(page.getByText('1 de 5')).toBeVisible();
     await page.getByRole('button', { name: 'Leer ubicación GPS' }).click();
     await expect(page.getByText('Ubicación actual leída desde el dispositivo.')).toBeVisible();
+    await signClosing(page, page.getByRole('dialog', { name: 'Nueva ficha de inventario' }));
     await page.getByRole('button', { name: 'Guardar ficha' }).click();
 
     await expect(page.getByRole('heading', { name: 'Ficha de inventario' })).toBeVisible();
@@ -605,7 +608,7 @@ test.describe('Navegación del inventario territorial', () => {
     expect(queuedEdit).toMatchObject({ operation: 'update', status: 'failed' });
   });
 
-  test('mantiene la sincronización activa mientras la demo piloto está abierta', async ({ page }) => {
+  test('mantiene la sincronización activa mientras el cierre de una ficha está abierto', async ({ page }) => {
     const apiWrites: string[] = [];
     await page.addInitScript(() => {
       const testWindow = window as Window & { __syntheticOnline: boolean };
@@ -636,8 +639,8 @@ test.describe('Navegación del inventario territorial', () => {
 
     await expect(page.getByRole('button', { name: 'Demo piloto', exact: true })).toHaveCount(0);
       await page.getByRole('button', { name: 'Registrar punto', exact: true }).first().click();
-      await page.getByText('Probar encuesta', { exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Encuesta del actor del punto' })).toBeVisible();
+    await page.getByRole('button', { name: /^10\./ }).click();
+    await expect(page.getByRole('heading', { name: /Autorizaciones y firma/i })).toBeVisible();
     await page.evaluate(() => {
       (window as Window & { __syntheticOnline: boolean }).__syntheticOnline = true;
       window.dispatchEvent(new Event('online'));

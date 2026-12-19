@@ -42,7 +42,6 @@ interface AppState {
   userLocation: UserLocation | null;
   authSession: AuthSession | null;
   authNotice: string | null;
-  demoModeEnabled: boolean;
 
   setViewMode: (mode: AppViewMode) => void;
   selectEstablishment: (id: string | null, centerCoords?: { lat: number; lng: number; zoom?: number }) => void;
@@ -66,7 +65,6 @@ interface AppState {
   centerMap: (lat: number, lng: number, zoom?: number) => void;
   setUserLocation: (loc: UserLocation | null) => void;
   setAuthSession: (session: AuthSession | null) => void;
-  setDemoModeEnabled: (enabled: boolean) => void;
 }
 
 function loadStoredSession(): AuthSession | null {
@@ -114,7 +112,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   userLocation: null,
   authSession: initialAuth.authSession,
   authNotice: initialAuth.authNotice,
-  demoModeEnabled: import.meta.env.VITE_DEMO_MODE === 'true',
 
   setViewMode: (viewMode) => set({ viewMode }),
   selectEstablishment: (selectedId, centerCoords) =>
@@ -185,5 +182,4 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     set({ authSession, ...(authSession ? { authNotice: null } : {}) });
   },
-  setDemoModeEnabled: (demoModeEnabled) => set({ demoModeEnabled }),
 }));

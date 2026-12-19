@@ -4,6 +4,7 @@ import type {
   InventoryAccesibilidadDetalle,
   InventoryAcuerdosAutorizacionDetalle,
   InventoryActorSurvey,
+  InventoryClosingAuthorization,
   InventoryFormalidadEstado,
   InventoryGpsCapture,
   InventoryOperacionDetalle,
@@ -75,6 +76,8 @@ export interface LocalEstablishmentRecord {
   acuerdos?: string | null;
   /** Pending synthetic survey; removed from the device after acknowledged synchronization. */
   encuesta_actor?: InventoryActorSurvey | null;
+  /** Private signature buffered only until the new capture is acknowledged by the server. */
+  cierre_autorizaciones?: InventoryClosingAuthorization | null;
   acuerdos_autorizacion_detalle?: InventoryAcuerdosAutorizacionDetalle | null;
   /** Local-only capture owner. Never included in API staging payloads. */
   capturado_por_id?: string;

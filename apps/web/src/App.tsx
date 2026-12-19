@@ -1,7 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { DEMO_ESTABLISHMENTS } from './data/demoEstablishments';
 import { apiClient } from './services/apiClient';
 import { localDb, requestPersistentStorageInfo, type LocalEstablishmentRecord } from './db/localDb';
 import {
@@ -70,7 +69,6 @@ export function App() {
     properties.codigo === veredaFilter && properties.comunaCodigo === comunaFilter);
   const setIsOnline = useAppStore((s) => s.setIsOnline);
   const isOnline = useAppStore((s) => s.isOnline);
-  const demoModeEnabled = useAppStore((s) => s.demoModeEnabled);
   const createModalOpen = useAppStore((s) => s.createModalOpen);
   const setCreateModalOpen = useAppStore((s) => s.setCreateModalOpen);
   const loginModalOpen = useAppStore((s) => s.loginModalOpen);
@@ -88,6 +86,15 @@ export function App() {
   const [inventoryFormOpen, setInventoryFormOpen] = useState(false);
   const [inventoryInitialDraft, setInventoryInitialDraft] = useState<InventoryResumableDraft | null>(null);
   const [inventoryInitialRecord, setInventoryInitialRecord] = useState<InventoryEditableRecord | null>(null);
+  const closingPolicy = useQuery({
+    queryKey: ['inventory-closing-policy'],
+    queryFn: ({ signal }) => apiClient.fetchInventoryClosingPolicy(signal),
+    enabled: inventoryFormOpen && !inventoryInitialRecord && isOnline,
+    refetchOnReconnect: true,
+    retry: false,
+    staleTime: 0,
+    gcTime: 60 * 60 * 1000,
+  });
   const [inventoryEditLoading, setInventoryEditLoading] = useState(false);
   const [inventoryEditError, setInventoryEditError] = useState<string | null>(null);
   const [legacyDraftId, setLegacyDraftId] = useState<string | null>(null);
@@ -163,15 +170,12 @@ export function App() {
   );
 
   const query = useQuery({
-    queryKey: ['public-establishments', demoModeEnabled],
+    queryKey: ['public-establishments'],
     queryFn: async (): Promise<PublicEstablishment[]> => {
-      if (demoModeEnabled) {
-        return DEMO_ESTABLISHMENTS;
-      }
       const res = await apiClient.fetchPublicEstablishments();
       return res.items;
     },
-    retry: demoModeEnabled ? false : 1,
+    retry: 1,
   });
 
   // Public inventory rows come from the public API projection. Local private fields
@@ -732,6 +736,7 @@ export function App() {
         initialRecord={privateFormSessionMatches ? inventoryInitialRecord : null}
         onSubmitRecord={handleInventorySubmit}
         onSaveDraft={handleInventorySaveDraft}
+        closingPolicy={closingPolicy.isError && isOnline ? undefined : closingPolicy.data}
         onUpdateRecord={handleInventoryUpdate}
         onRequestLogin={() => setLoginModalOpen(true)}
         externalModalOpen={loginModalOpen}
@@ -853,6 +858,8 @@ function InventoryDetailWorkspace({
   editError: string | null;
 }) {
   const token = useAppStore((state) => state.authSession?.token);
+  // Anexo B (encuesta del actor) stays administrator-only until its second phase is defined.
+  const isAdmin = useAppStore((state) => state.authSession?.user.rol === 'administrador');
   return (
     <div className="relative min-h-0 flex-1">
       <InventoryDetailPanel
@@ -860,7 +867,7 @@ function InventoryDetailWorkspace({
         onClose={onClose}
         onCenterMap={onCenterMap}
         onEdit={onEdit}
-        privateEvidence={token && record.sector_codigo && record.codigo && !['BORR', 'PEND'].includes(record.codigo)
+        privateEvidence={isAdmin && token && record.sector_codigo && record.codigo && !['BORR', 'PEND'].includes(record.codigo)
           ? <CommittedActorSurveyDisclosure recordId={record.id} token={token} />
           : null}
       />

@@ -2,9 +2,9 @@ name: CI — Verificación Integral
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, staging]
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, staging]
 
 jobs:
   api:
@@ -40,7 +40,7 @@ jobs:
       - run: npm run test:unit
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - name: Verificar paso 10 con la captura deshabilitada
+      - name: Verificar navegación y cierre de la ficha en tablet
         run: |
           npm run preview -- --host 127.0.0.1 --strictPort > /tmp/geomed-ci-preview.log 2>&1 &
           pid=$!
@@ -50,7 +50,7 @@ jobs:
             sleep 1
           done
           curl --fail --silent http://127.0.0.1:4173/ > /dev/null
-          npm run test:e2e -- inventory-section-navigation --workers=1
+          npm run test:e2e -- inventory-section-navigation compact-mobile-forms signature-touch --workers=1
 
   postgis:
     name: Integración PostGIS (fichas y evidencia privada)

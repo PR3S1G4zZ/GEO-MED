@@ -10,6 +10,14 @@ import {
 import { useAppStore } from '../../store/useAppStore';
 import { processEstablishmentPhoto } from '../../utils/imageProcessing';
 
+vi.mock('../form/SignaturePad', () => ({
+  SignaturePad: ({ onChange }: { onChange: (signature: { hasSignature: boolean; previewUrl: string }) => void }) => (
+    <button type="button" onClick={() => onChange({ hasSignature: true, previewUrl: 'data:image/png;base64,ZmlybWE=' })}>
+      Simular firma
+    </button>
+  ),
+}));
+
 vi.mock('../../utils/imageProcessing', () => ({
   processEstablishmentPhoto: vi.fn(async (file: File) => ({
     photoBlob: file,
@@ -39,6 +47,7 @@ function renderDialog(props: Partial<InventoryFormDialogProps> = {}, asAdmin = B
       onSaveDraft={onSaveDraft}
       onUpdateRecord={onUpdateRecord}
       onRequestLogin={onRequestLogin}
+      closingPolicy={{ habilitado: true, modo: 'prueba', version_terminos: 'prueba-cierre-v1', texto: 'Solo datos ficticios.' }}
       {...props}
     />
   );
@@ -164,7 +173,18 @@ async function completeRequiredFields(user: ReturnType<typeof userEvent.setup>) 
   await screen.findByText('1 de 5');
   await user.click(screen.getByRole('button', { name: 'Leer ubicación GPS' }));
   await deliverGpsReading?.();
+  await completePrioritizationAndClosure(user);
   return image;
+}
+
+async function completePrioritizationAndClosure(user: ReturnType<typeof userEvent.setup>) {
+  const matrix = screen.getByRole('region', { name: /Matriz de criterios/ });
+  for (const [index, score] of within(matrix).getAllByRole('textbox', { name: /de 0 a 5/ }).entries()) {
+    fireEvent.change(score, { target: { value: index === 0 ? '3,5' : index === 1 ? '0' : '4' } });
+  }
+  await user.click(screen.getByRole('checkbox', { name: /tratamiento de datos/i }));
+  await user.click(screen.getByRole('checkbox', { name: /uso de imagen/i }));
+  await user.click(screen.getByRole('button', { name: 'Simular firma' }));
 }
 
 describe('InventoryFormDialog (Ficha A+C completa)', () => {
@@ -180,23 +200,23 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     deliverGpsReading = mockGpsSuccess();
   });
 
-  it('mantiene diseño cívico sobrio sin gradientes ni SignaturePad, con barra de progreso y salto rápido a los nueve bloques de captura', () => {
-    const { baseElement } = renderDialog({ actorSurveyCapture: true });
+  it('mantiene diseño cívico sobrio sin gradientes ni SignaturePad, con barra de progreso y salto rápido a los diez bloques de captura', () => {
+    const { baseElement } = renderDialog();
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(`Diligenciado por: ${testAuthor.nombre}`)).toBeVisible();
 
     expect(dialog.innerHTML).not.toMatch(/bg-gradient-/);
     expect(baseElement.querySelector('canvas')).not.toBeInTheDocument();
     expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/\bfirma\b/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Área de firma')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Borrar firma/i })).not.toBeInTheDocument();
 
     const nav = screen.getByRole('navigation', { name: /Secciones de la ficha/i });
     expect(within(nav).getByRole('button', { name: /1\. Identificación/i })).toBeInTheDocument();
-    expect(within(nav).queryByRole('button', { name: /Priorización/i })).not.toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: '9. Priorización' })).toBeInTheDocument();
     expect(within(nav).getByRole('button', { name: /8\. Fotos/i })).toBeInTheDocument();
-    expect(within(nav).getByRole('button', { name: '9. Encuesta del actor' })).toBeInTheDocument();
-    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '9');
+    expect(within(nav).getByRole('button', { name: '10. Autorizaciones y firma' })).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '10');
     expect(within(nav).queryByRole('button', { name: /Acuerdos/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Guardar ficha' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeInTheDocument();
@@ -261,7 +281,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     ]);
   });
 
-  it('captura ficha A+C completa sin firma ni canvas, con GPS real, Anexo C y metadatos de cierre', async () => {
+  it('captura ficha A+C completa con GPS, notas, ambas autorizaciones y firma', async () => {
     const user = userEvent.setup({ delay: null });
     const { onSubmitRecord, onOpenChange } = renderDialog();
     const image = await completeRequiredFields(user);
@@ -271,6 +291,16 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     const closingMeta = screen.getByLabelText('Cierre y trazabilidad');
     expect(screen.getByText(/Diligenciado por: Persona de campo de prueba/i)).toBeInTheDocument();
     expect(within(closingMeta).getByText('Borrador')).toBeInTheDocument();
+
+    const imageConsent = screen.getByRole('checkbox', { name: /uso de imagen/i });
+    await user.click(imageConsent);
+    await user.click(screen.getByRole('button', { name: 'Guardar ficha' }));
+    expect(onSubmitRecord).not.toHaveBeenCalled();
+    expect(screen.getByText(/Acepta las dos autorizaciones y registra la firma/)).toBeVisible();
+    await user.click(imageConsent);
+    await user.click(screen.getByRole('button', { name: 'Guardar ficha' }));
+    expect(onSubmitRecord).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Simular firma' }));
 
     await user.click(screen.getByRole('button', { name: 'Guardar ficha' }));
     await waitFor(() => expect(onSubmitRecord).toHaveBeenCalledTimes(1));
@@ -294,7 +324,12 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(submitted?.direccion).toBe('Referencia de acceso sintética para prueba');
     expect(submitted?.capturado_por_id).toBe(testAuthor.id);
     expect(submitted?.capturado_por_nombre).toBe(testAuthor.nombre);
-    expect(submitted).not.toHaveProperty('priorizacion');
+    expect(submitted?.priorizacion).toMatchObject({ pertinencia: 3.5, accesibilidad: 0, promocion: 4 });
+    expect(submitted).toMatchObject({ cierre_autorizaciones: {
+      autoriza_datos: true, autoriza_imagen: true, firma_data_url: 'data:image/png;base64,ZmlybWE=',
+      version_terminos: 'prueba-cierre-v1',
+    } });
+    expect(submitted).not.toHaveProperty('encuesta_actor');
     expect(submitted?.fotografias).toHaveLength(1);
     expect(submitted?.fotografias[0]?.blob).toBe(image);
     expect(submitted).not.toHaveProperty('firmaBlob');
@@ -593,12 +628,12 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     });
   });
 
-  it('ya no muestra la matriz de priorización: se diligencia desde Administración', () => {
-    renderDialog();
+  it('no vuelve a pedir la matriz ni el cierre al editar una ficha guardada', () => {
+    renderDialog({ initialRecord: makeEditableRecord() });
     expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/^Caracterización territorial · Medellín/);
     expect(screen.queryByRole('button', { name: /Priorización/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Matriz de criterios/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Resultado preliminar en vivo/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Autorizaciones y firma/i })).not.toBeInTheDocument();
   });
 
   it('permite abrir sin sesión con botón Iniciar sesión inline y bloquea guardar hasta autenticar', async () => {
@@ -859,29 +894,50 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
   });
 });
 
-it('ofrece la encuesta del actor al final de la ficha sin guardarla al revisar', async () => {
+it('quita los campos y el paso de la encuesta y exige las dos autorizaciones antes de firmar', async () => {
   const user = userEvent.setup();
-  const { onSubmitRecord, onSaveDraft } = renderDialog();
-  await user.click(screen.getByText('Diligenciar encuesta', { exact: true }));
-  const survey = within(screen.getByRole('region', { name: 'Encuesta del actor del punto' }));
-  expect(await survey.findByLabelText('Tipo de actor')).toBeInTheDocument();
-  expect(survey.getByLabelText('Tipo de documento')).toBeInTheDocument();
-  expect(survey.getByLabelText('Número de documento')).toBeInTheDocument();
-  expect(survey.getByLabelText('Nombre completo')).toBeInTheDocument();
-  await user.click(survey.getByRole('button', { name: 'Revisar respuesta' }));
-  expect(onSubmitRecord).not.toHaveBeenCalled();
-  expect(onSaveDraft).not.toHaveBeenCalled();
+  renderDialog();
+  expect(screen.queryByText('Diligenciar encuesta')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Tipo de actor')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Tipo de documento')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Casillas sin premarcar/)).not.toBeInTheDocument();
+  const data = screen.getByRole('checkbox', { name: /tratamiento de datos/i });
+  const image = screen.getByRole('checkbox', { name: /uso de imagen/i });
+  expect(data).not.toBeChecked();
+  expect(image).not.toBeChecked();
+  await user.click(data);
+  expect(screen.queryByText('Simular firma')).not.toBeInTheDocument();
+  await user.click(image);
+  await user.click(screen.getByRole('button', { name: 'Simular firma' }));
+  await user.click(image);
+  expect(screen.queryByText('Simular firma')).not.toBeInTheDocument();
+  await user.click(image);
+  expect(screen.getByText('Simular firma')).toBeInTheDocument();
 });
 
-it('muestra el paso 9 sin permitir datos personales cuando la encuesta no está habilitada', async () => {
+it('sin términos oficiales o modo de prueba, solo permite guardar borrador', async () => {
+  renderDialog({ closingPolicy: { habilitado: false } });
+  const closing = screen.getByRole('region', { name: /Autorizaciones y firma/ });
+  expect(within(closing).getByText(/autorización institucional/i)).toBeVisible();
+  expect(within(closing).getAllByRole('checkbox')).toHaveLength(2);
+  expect(within(closing).queryByText('Simular firma')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Guardar ficha' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled();
+});
+
+it('guarda las notas y observaciones parciales pero no el cierre en un borrador', async () => {
+  const { onSaveDraft } = renderDialog();
   const user = userEvent.setup();
-  renderDialog({ actorSurveyCapture: false, actorSurveyPreview: false });
-  const survey = screen.getByRole('region', { name: 'Encuesta del actor del punto' });
-  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '8');
-  const step = screen.getByRole('button', { name: '9. Encuesta del actor' });
-  await user.click(step);
-  expect(step).toHaveAttribute('aria-current', 'step');
-  expect(within(survey).getByText(/todavía no está habilitada/i)).toBeVisible();
-  expect(within(survey).queryByLabelText(/Número de documento/i)).not.toBeInTheDocument();
-  expect(within(survey).queryByTestId('signature-canvas')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Nombre' }), { target: { value: 'Punto ficticio' } });
+  const matrix = screen.getByRole('region', { name: /Matriz de criterios/ });
+  fireEvent.change(within(matrix).getByRole('textbox', { name: /Pertinencia.*de 0 a 5/ }), { target: { value: '2,5' } });
+  fireEvent.change(within(matrix).getByLabelText(/Observación de Pertinencia/), { target: { value: 'Pendiente verificar' } });
+  await user.click(screen.getByRole('checkbox', { name: /tratamiento de datos/i }));
+  await user.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+  expect(onSaveDraft).toHaveBeenCalledWith(expect.objectContaining({
+    priorizacion: { pertinencia: 2.5 },
+    priorizacion_observaciones: expect.objectContaining({ pertinencia: 'Pendiente verificar' }),
+  }));
+  expect(onSaveDraft.mock.calls[0]?.[0]).not.toHaveProperty('cierre_autorizaciones');
+  expect(onSaveDraft.mock.calls[0]?.[0]).not.toHaveProperty('encuesta_actor');
 });

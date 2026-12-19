@@ -180,6 +180,46 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
     expect(await db.syncQueue.get(ESTABLISHMENT_ID)).toMatchObject({ status: 'pending' });
   });
 
+  it('envía el cierre privado sin encuesta, lo conserva mientras está pendiente y lo borra al confirmar', async () => {
+    const cierre = {
+      autoriza_datos: true, autoriza_imagen: true,
+      firma_data_url: 'data:image/png;base64,cHJ1ZWJh',
+      version_terminos: 'prueba-cierre-v1',
+    };
+    await saveLocalInventoryCharacterization({ ...makeSubmission(), cierre_autorizaciones: cierre }, db);
+    expect(await db.establishments.get(ESTABLISHMENT_ID)).toHaveProperty('cierre_autorizaciones', cierre);
+    expect(JSON.stringify(await loadLocalInventoryExplorerRecords(db))).not.toContain(cierre.firma_data_url);
+
+    const result = calculateInventoryPrioritization(SCORES);
+    const adapter: SyncAdapter = {
+      upsertStaging: vi.fn(async () => ({
+        already_synced: false, missing_photos: [], priorizacion_resultado: result,
+      })),
+      uploadStagedFile: vi.fn(),
+      commitStagedEstablishment: vi.fn(async () => ({
+        establishment: commitRecord(ESTABLISHMENT_ID, result), idempotent: false,
+      })),
+    };
+    expect(await syncOneRecord(ESTABLISHMENT_ID, 'test-token', { db, adapter, currentUser: CAPTURE_USER })).toBe(true);
+    const staged = vi.mocked(adapter.upsertStaging).mock.calls[0]?.[1];
+    expect(staged).toHaveProperty('cierre_autorizaciones', cierre);
+    expect(staged).not.toHaveProperty('encuesta_actor');
+    expect(await db.establishments.get(ESTABLISHMENT_ID)).toHaveProperty('cierre_autorizaciones', null);
+  });
+
+  it('no encola una ficha del nuevo cierre si falta una autorización o la matriz', async () => {
+    const cierre = {
+      autoriza_datos: true, autoriza_imagen: false,
+      firma_data_url: 'data:image/png;base64,cHJ1ZWJh', version_terminos: 'prueba-cierre-v1',
+    };
+    await expect(saveLocalInventoryCharacterization({ ...makeSubmission(), cierre_autorizaciones: cierre }, db))
+      .rejects.toThrow('ambas autorizaciones');
+    await expect(saveLocalInventoryCharacterization({
+      ...makeSubmission(), priorizacion: undefined, cierre_autorizaciones: { ...cierre, autoriza_imagen: true },
+    }, db)).rejects.toThrow('priorización');
+    expect(await db.syncQueue.get(ESTABLISHMENT_ID)).toBeUndefined();
+  });
+
   it('conserva UUID/manifiesto, envía la encuesta privada y la retira de la copia local tras sincronizar', async () => {
     const survey = {
       tipo_actor: 'Operador', tipo_documento: 'PA' as const, numero_documento: 'QA-001',

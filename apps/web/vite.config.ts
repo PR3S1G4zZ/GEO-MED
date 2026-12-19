@@ -64,7 +64,8 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /\/api\/v1\/catalogs\/.*/i,
+            // Keep authorization policy out of the service worker cache.
+            urlPattern: /\/api\/v1\/catalogs\/(?!inventory-closure\/current(?:\?|$)).*/i,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-catalogs-cache',

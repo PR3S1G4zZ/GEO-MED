@@ -361,6 +361,9 @@ func (r *Repository) UpsertSyncStaging(ctx context.Context, payload domain.SyncS
 		if err := json.Unmarshal(before, &previous); err != nil {
 			return nil, err
 		}
+		if previous.CierreAutorizaciones != nil && !domain.SameStagedInventoryClosure(payload.CierreAutorizaciones, previous.CierreAutorizaciones) {
+			return nil, domain.ErrConflict
+		}
 		if previous.EncuestaActor != nil && !domain.SameStagedActorSurvey(payload.EncuestaActor, previous.EncuestaActor) {
 			return nil, domain.ErrConflict
 		}
@@ -757,6 +760,20 @@ func (r *Repository) CommitStagedEstablishment(ctx context.Context, establecimie
 		)
 		if err != nil {
 			return nil, false, err
+		}
+	}
+
+	if closure := payload.CierreAutorizaciones; closure != nil {
+		signature, closureErr := domain.ValidateInventoryClosure(closure)
+		if closureErr != nil {
+			return nil, false, closureErr
+		}
+		if _, insertErr := tx.Exec(ctx, `
+			INSERT INTO cierres_inventario_privados
+				(establecimiento_id, autoriza_datos, autoriza_imagen, version_terminos, firma_png, capturado_por)
+			VALUES ($1,$2,$3,$4,$5,$6)
+		`, establecimientoID, closure.AutorizaDatos, closure.AutorizaImagen, closure.VersionTerminos, signature, operationActor); insertErr != nil {
+			return nil, false, fmt.Errorf("no se pudo guardar el cierre privado de la ficha")
 		}
 	}
 

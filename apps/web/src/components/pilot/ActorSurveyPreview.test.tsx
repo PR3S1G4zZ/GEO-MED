@@ -193,7 +193,7 @@ describe('ActorSurveyPreview (Anexo B)', () => {
     expect(screen.getByText(/no activa alerta de ajuste/i)).toBeVisible();
   });
 
-  it('exige casilla de datos, firma interactiva, contexto, 8 dimensiones, valoración global y recomendación con errores inline', async () => {
+  it('exige las dos autorizaciones antes de la firma, firma interactiva, contexto, 8 dimensiones, valoración global y recomendación con errores inline', async () => {
     const user = userEvent.setup();
     renderSurvey();
 
@@ -201,7 +201,7 @@ describe('ActorSurveyPreview (Anexo B)', () => {
       name: /Autorización de tratamiento de datos/i,
     });
     const imageAuthCheckbox = screen.getByRole('checkbox', {
-      name: /Autorización de uso de imagen \(opcional\)/i,
+      name: /Autorización de uso de imagen/i,
     });
     expect(dataAuthCheckbox).not.toBeChecked();
     expect(imageAuthCheckbox).not.toBeChecked();
@@ -227,7 +227,7 @@ describe('ActorSurveyPreview (Anexo B)', () => {
       expect(within(group!).getByRole('alert')).toBeVisible();
     }
 
-    // Fill required fields (leaving optional image checkbox unchecked)
+    // Fill required fields
     await user.selectOptions(screen.getByLabelText(/Tipo de actor/i), 'Operador');
     await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'CC');
     await user.type(screen.getByLabelText(/Número de documento/i), '1020304050');
@@ -240,6 +240,10 @@ describe('ActorSurveyPreview (Anexo B)', () => {
     await user.click(screen.getByRole('radio', { name: 'Probabilidad de recomendar la ruta: 5 de 5' }));
     await user.click(dataAuthCheckbox);
     expect(imageAuthCheckbox).not.toBeChecked();
+    // The signature stays locked until both authorizations are accepted.
+    expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
+    expect(screen.getByText(/Marca la autorización de uso de imagen/i)).toBeVisible();
+    await user.click(imageAuthCheckbox);
 
     // Draw signature, then test Borrar firma clears it and triggers validation again
     const canvas = screen.getByTestId('signature-canvas');
@@ -284,7 +288,7 @@ describe('ActorSurveyPreview (Anexo B)', () => {
       name: /Autorización de tratamiento de datos/i,
     });
     const imageAuthCheckbox = screen.getByRole('checkbox', {
-      name: /Autorización de uso de imagen \(opcional\)/i,
+      name: /Autorización de uso de imagen/i,
     });
     await user.click(dataAuthCheckbox);
     await user.click(imageAuthCheckbox);
@@ -314,12 +318,15 @@ describe('ActorSurveyPreview (Anexo B)', () => {
     expect(window.localStorage.length).toBe(0);
   });
 
-  it('desbloquea la firma al aceptar datos y borra el trazo al retirar la autorización', async () => {
+  it('desbloquea la firma solo con las dos autorizaciones y borra el trazo al retirar una', async () => {
     const user = userEvent.setup();
     renderSurvey({ capture: true });
     const auth = screen.getByRole('checkbox', { name: /tratamiento de datos/i });
+    const image = screen.getByRole('checkbox', { name: /uso de imagen/i });
     expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
     await user.click(auth);
+    expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
+    await user.click(image);
     drawOnCanvas(screen.getByTestId('signature-canvas'));
     expect(screen.getByText('Trazo capturado')).toBeVisible();
     await user.click(auth);
@@ -354,7 +361,7 @@ describe('ActorSurveyPreview (Anexo B)', () => {
       name: /Autorización de tratamiento de datos/i,
     });
     const imageAuthCheckbox = screen.getByRole('checkbox', {
-      name: /Autorización de uso de imagen \(opcional\)/i,
+      name: /Autorización de uso de imagen/i,
     });
 
     imageAuthCheckbox.focus();

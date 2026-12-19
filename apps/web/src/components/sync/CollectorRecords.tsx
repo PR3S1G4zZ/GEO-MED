@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { SavedInventoryPhotos } from '../inventory/SavedInventoryPhotos';
-import { CommittedActorSurveyDisclosure } from '../inventory/CommittedActorSurveyDisclosure';
 import { apiClient, type CollectorInventoryRow } from '../../services/apiClient';
 import type { InventoryPrivateEstablishment } from '../../types/sync';
 import { GoogleMapsLink } from '../common/GoogleMapsLink';
@@ -111,7 +110,6 @@ function CollectorRecordDetail({ row, token }: { row: CollectorInventoryRow; tok
               <GoogleMapsLink latitude={detail.latitud} longitude={detail.longitud} />
             </div>
           )}
-          <CommittedActorSurveyDisclosure recordId={row.id} token={token} />
         </>
       )}
     </div>

@@ -301,6 +301,7 @@ export async function saveLocalInventoryCharacterization(
     ultimo_editor_por_nombre: submission.capturado_por_nombre.trim(),
     ultimo_editor_por_rol: currentRoleForUser(submission.capturado_por_id),
     ...optionalInventoryTextFields(submission),
+    cierre_autorizaciones: submission.cierre_autorizaciones ?? null,
   };
   const files: LocalFileBlobRecord[] = [
     {
@@ -567,6 +568,17 @@ function validateInventoryCaptureSubmission(submission: InventoryCaptureSubmissi
   }
   if (submission.version_formula && submission.version_formula !== INVENTORY_FORMULA_VERSION) {
     throw new Error(`La versión de fórmula ${submission.version_formula} no está soportada por este cliente.`);
+  }
+  if (submission.cierre_autorizaciones) {
+    const cierre = submission.cierre_autorizaciones;
+    if (submission.encuesta_actor) throw new Error('La ficha con cierre no admite la encuesta anterior.');
+    if (!submission.priorizacion) throw new Error('Completa la matriz de priorización antes de guardar.');
+    if (cierre.autoriza_datos !== true || cierre.autoriza_imagen !== true) {
+      throw new Error('Se requieren ambas autorizaciones para guardar; puedes guardar un borrador.');
+    }
+    if (!cierre.version_terminos.trim() || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(cierre.firma_data_url)) {
+      throw new Error('Se requiere una firma y su versión de autorización para guardar.');
+    }
   }
   if (submission.priorizacion) calculateInventoryPrioritization(submission.priorizacion);
   validateInventoryPhotoInputs(submission.fotografias, true);
@@ -1390,6 +1402,7 @@ async function syncInventoryRecord(
         ? { priorizacion: inventory.priorizacion, version_formula: inventory.version_formula }
         : {}),
       fotografias: inventory.manifest,
+      ...(establishment.cierre_autorizaciones ? { cierre_autorizaciones: establishment.cierre_autorizaciones } : {}),
       ...(establishment.encuesta_actor ? { encuesta_actor: establishment.encuesta_actor } : {}),
       ...inventoryPayloadTextFields(establishment),
     };
@@ -1648,6 +1661,7 @@ async function markSynced(
       codigo,
       sync_state: 'synced',
       encuesta_actor: null,
+      cierre_autorizaciones: null,
       sync_error: null,
       fecha_sincronizacion: nowIso,
       next_retry_at: null,
@@ -1709,6 +1723,11 @@ async function markFailed(
       updated_at: nowIso,
     });
   });
+}
+
+/** True while a sync run is sending records, so a version reload can wait for it. */
+export function isSyncRunning(): boolean {
+  return activeSyncPromise !== null;
 }
 
 export async function runPendingSyncQueue(

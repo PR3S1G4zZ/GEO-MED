@@ -1,47 +1,134 @@
 import { act, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PwaUpdateNotice } from './PwaUpdateNotice';
+import { PwaUpdateNotice, SAFE_MOMENT_POLL_MS, UPDATE_CHECK_INTERVAL_MS } from './PwaUpdateNotice';
+
+const syncState = vi.hoisted(() => ({ running: false }));
+vi.mock('../../services/syncEngine', () => ({ isSyncRunning: () => syncState.running }));
 
 const serviceWorkerDescriptor = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+const locationDescriptor = Object.getOwnPropertyDescriptor(window, 'location');
 
-function installWaitingWorker() {
-  const waiting = Object.assign(new EventTarget(), { postMessage: vi.fn() });
-  const registration = Object.assign(new EventTarget(), { waiting, installing: null });
+function installWorkers({ waiting = true, controlled = true } = {}) {
+  const waitingWorker = Object.assign(new EventTarget(), { postMessage: vi.fn() });
+  const registration = Object.assign(new EventTarget(), {
+    waiting: waiting ? waitingWorker : null,
+    installing: null,
+    update: vi.fn().mockResolvedValue(undefined),
+  });
   const workers = Object.assign(new EventTarget(), {
-    controller: {},
+    controller: controlled ? {} : null,
     register: vi.fn().mockResolvedValue(registration),
   });
   Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: workers });
-  return { waiting, workers };
+  return { waiting: waitingWorker, workers, registration };
+}
+
+function mockReload() {
+  const reload = vi.fn();
+  Object.defineProperty(window, 'location', { configurable: true, value: { ...window.location, reload } });
+  return reload;
+}
+
+async function flush() {
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+}
+
+function poll() {
+  act(() => { vi.advanceTimersByTime(SAFE_MOMENT_POLL_MS); });
 }
 
 afterEach(() => {
+  vi.useRealTimers();
+  syncState.running = false;
   if (serviceWorkerDescriptor) Object.defineProperty(navigator, 'serviceWorker', serviceWorkerDescriptor);
   else Reflect.deleteProperty(navigator, 'serviceWorker');
+  if (locationDescriptor) Object.defineProperty(window, 'location', locationDescriptor);
 });
 
 describe('PwaUpdateNotice', () => {
-  it('no activa la actualización con una ficha abierta', async () => {
-    const user = userEvent.setup();
-    const { waiting } = installWaitingWorker();
-    const view = render(<><div role="dialog" data-state="open">Ficha abierta</div><PwaUpdateNotice /></>);
-    await user.click(await screen.findByRole('button', { name: 'Actualizar GEO-MED' }));
-    expect(waiting.postMessage).not.toHaveBeenCalled();
-    expect(screen.getByText('Primero cierra el formulario abierto.')).toBeVisible();
-
-    view.rerender(<><div role="dialog" data-state="closed" /><PwaUpdateNotice /></>);
-    await user.click(screen.getByRole('button', { name: 'Actualizar GEO-MED' }));
-    expect(waiting.postMessage).toHaveBeenCalledOnce();
+  it('sin ficha abierta aplica la versión nueva y recarga solo', async () => {
+    const reload = mockReload();
+    const { waiting, workers } = installWorkers();
+    render(<PwaUpdateNotice />);
+    await flush();
     expect(waiting.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+    act(() => workers.dispatchEvent(new Event('controllerchange')));
+    expect(reload).toHaveBeenCalledOnce();
   });
 
-  it('no confirma por su cuenta la activación desde otra pestaña', async () => {
-    const { waiting, workers } = installWaitingWorker();
-    render(<PwaUpdateNotice />);
-    await screen.findByRole('button', { name: 'Actualizar GEO-MED' });
-    act(() => workers.dispatchEvent(new Event('controllerchange')));
+  it('con una ficha abierta espera a que se cierre', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { waiting } = installWorkers();
+    const view = render(<><div role="dialog" data-state="open">Ficha abierta</div><PwaUpdateNotice /></>);
+    await flush();
+    poll();
     expect(waiting.postMessage).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Actualizar GEO-MED' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Se cargará sola cuando cierres o guardes la ficha/)).toBeVisible();
+
+    view.rerender(<><div role="dialog" data-state="closed" /><PwaUpdateNotice /></>);
+    poll();
+    expect(waiting.postMessage).toHaveBeenCalledOnce();
+  });
+
+  it('no recarga mientras se escribe ni durante una sincronización', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { waiting } = installWorkers();
+    syncState.running = true;
+    render(<><input aria-label="Buscar" /><PwaUpdateNotice /></>);
+    await flush();
+    poll();
+    expect(waiting.postMessage).not.toHaveBeenCalled();
+
+    syncState.running = false;
+    act(() => screen.getByLabelText('Buscar').focus());
+    poll();
+    expect(waiting.postMessage).not.toHaveBeenCalled();
+
+    act(() => screen.getByLabelText('Buscar').blur());
+    poll();
+    expect(waiting.postMessage).toHaveBeenCalledOnce();
+  });
+
+  it('si otra pestaña activó la versión nueva, recarga al cerrar la ficha', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const reload = mockReload();
+    const { waiting, workers } = installWorkers({ waiting: false });
+    const view = render(<><div role="dialog" data-state="open">Ficha abierta</div><PwaUpdateNotice /></>);
+    await flush();
+    act(() => workers.dispatchEvent(new Event('controllerchange')));
+    poll();
+    expect(reload).not.toHaveBeenCalled();
+    expect(waiting.postMessage).not.toHaveBeenCalled();
+
+    view.rerender(<><div role="dialog" data-state="closed" /><PwaUpdateNotice /></>);
+    poll();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('la primera instalación no se presenta como actualización', async () => {
+    const reload = mockReload();
+    const { workers } = installWorkers({ waiting: false, controlled: false });
+    render(<PwaUpdateNotice />);
+    await flush();
+    act(() => workers.dispatchEvent(new Event('controllerchange')));
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.queryByText(/versión nueva/)).not.toBeInTheDocument();
+  });
+
+  it('busca una versión nueva con la pestaña abierta y al volver a ella', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    const { registration } = installWorkers({ waiting: false });
+    render(<PwaUpdateNotice />);
+    await flush();
+    expect(registration.update).not.toHaveBeenCalled();
+
+    act(() => { vi.advanceTimersByTime(UPDATE_CHECK_INTERVAL_MS); });
+    expect(registration.update).toHaveBeenCalledTimes(1);
+
+    act(() => { vi.advanceTimersByTime(10_000); });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    // Visibility and focus arrive together; only one request goes out.
+    expect(registration.update).toHaveBeenCalledTimes(2);
   });
 });
