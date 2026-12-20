@@ -81,7 +81,7 @@ describe('InventoryDetailPanel', () => {
     expect(total).toHaveTextContent('Complementaria');
   });
 
-  it('muestra resumen estructurado seguro para el registro local del propietario usando No capturado y nunca No para faltantes', () => {
+  it('no muestra condiciones de operación y servicio aunque la ficha traiga esos datos', () => {
     const record: InventoryViewerItem = {
       id: 'inv-structured',
       codigo: 'SEC-CUL-001',
@@ -123,15 +123,11 @@ describe('InventoryDetailPanel', () => {
 
     render(<InventoryDetailPanel record={record} onClose={vi.fn()} />);
 
-    expect(screen.getByText(/Horario fijo/i)).toBeInTheDocument();
-    expect(screen.getByText(/09:00–17:00/)).toBeInTheDocument();
-    expect(screen.getByText(/Aporte voluntario/)).toBeInTheDocument();
-    expect(screen.getByText(/Rampa en entrada principal/)).toBeInTheDocument();
-    expect(screen.getAllByText('Sin verificar').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText('No ofrece').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('Bajo reserva')).toBeInTheDocument();
-    expect(screen.getAllByText('No capturado').length).toBeGreaterThanOrEqual(2);
-    expect(screen.queryByText(/^No$/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Condiciones de operación y servicio')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Horario fijo/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Aporte voluntario/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Rampa en entrada principal/)).not.toBeInTheDocument();
+    expect(screen.getByText('Coordenadas leídas')).toBeInTheDocument();
   });
 
   it('NUNCA expone contactos privados, autoría, consentimiento, acuerdos, firma ni observaciones privadas', () => {
