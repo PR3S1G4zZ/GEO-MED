@@ -370,7 +370,7 @@ export function AdminDashboard() {
             <div className="flex items-start gap-2 rounded-xl border border-status-pending/30 bg-status-pending-bg p-3.5 text-xs text-status-pending">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
-                El Anexo B se aplica en una segunda fase, solo a los puntos que cumplen según el Anexo C. Por ahora queda guardado aquí y solo lo ve el administrador: los recolectores no lo ven en la ficha y estas respuestas no se guardan.
+                El Anexo B se aplica en una segunda fase, solo a los puntos que cumplen según la priorización técnica. Por ahora queda guardado aquí y solo lo ve el administrador: los recolectores no lo ven en la ficha y estas respuestas no se guardan.
               </span>
             </div>
             <div className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-panel">

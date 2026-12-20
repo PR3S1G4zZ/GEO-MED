@@ -94,7 +94,7 @@ interface AdminPrioritizationEditorProps {
   onSaved: () => Promise<void>;
 }
 
-/** Anexo C scoring: the admin area is the only place where a ficha gets (or changes) its priorización. */
+/** Priorización técnica: the admin area is the only place where a ficha gets (or changes) its priorización. */
 export function AdminPrioritizationEditor({ establishmentId, token, latest, onSaved }: AdminPrioritizationEditorProps) {
   const formId = useId();
   const initial = useMemo(() => draftFrom(latest), [latest]);
@@ -163,7 +163,7 @@ export function AdminPrioritizationEditor({ establishmentId, token, latest, onSa
   };
 
   return (
-    <form onSubmit={handleSubmit} noValidate aria-label="Matriz de priorización (Anexo C)" className="space-y-3 border-t border-border-subtle pt-3">
+    <form onSubmit={handleSubmit} noValidate aria-label="Matriz de priorización técnica" className="space-y-3 border-t border-border-subtle pt-3">
       <div>
         <h4 className="text-sm font-semibold text-ink-primary">
           {latest ? 'Registrar nueva evaluación' : 'Evaluar la ficha'}
@@ -228,7 +228,7 @@ export function AdminPrioritizationEditor({ establishmentId, token, latest, onSa
       <div aria-live="polite" aria-atomic="true" className="rounded-xl border border-accent/30 bg-accent-soft p-3">
         {result ? (
           <>
-            <p className="text-xs font-semibold uppercase tracking-wide text-accent">Resultado preliminar (Anexo C)</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-accent">Resultado preliminar</p>
             <p className="mt-1 font-display text-2xl font-bold tabular-nums text-ink-primary">
               {result.puntaje_total.toLocaleString('es-CO', { maximumFractionDigits: 12 })}
               <span className="ml-1 text-sm font-semibold text-ink-secondary">/ 100</span>

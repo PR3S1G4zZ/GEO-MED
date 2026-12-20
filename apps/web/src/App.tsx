@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { apiClient } from './services/apiClient';
+import { mergePrivateInventoryDetail } from './services/inventoryPrivateView';
 import { localDb, requestPersistentStorageInfo, type LocalEstablishmentRecord } from './db/localDb';
 import {
   loadLocalEstablishmentsForMap,
@@ -596,6 +597,7 @@ export function App() {
             {selectedInventory ? (
               <InventoryDetailWorkspace
                 record={selectedInventory}
+                token={authSession?.token}
                 onClose={closeInventoryDetail}
                 onCenterMap={() => centerInventoryOnMap(selectedInventory)}
                 onEdit={canEditSelectedInventory && !inventoryEditLoading ? resumeSelectedInventory : undefined}
@@ -669,6 +671,7 @@ export function App() {
           {selectedInventory ? (
             <InventoryDetailWorkspace
               record={selectedInventory}
+              token={authSession?.token}
               onClose={closeInventoryDetail}
               onCenterMap={() => centerInventoryOnMap(selectedInventory)}
               onEdit={canEditSelectedInventory && !inventoryEditLoading ? resumeSelectedInventory : undefined}
@@ -843,6 +846,7 @@ function toInventoryResumableDraft(
 
 function InventoryDetailWorkspace({
   record,
+  token,
   onClose,
   onCenterMap,
   onEdit,
@@ -850,16 +854,32 @@ function InventoryDetailWorkspace({
   editError,
 }: {
   record: InventoryViewerItem;
+  token: string | undefined;
   onClose: () => void;
   onCenterMap: () => void;
   onEdit?: () => void;
   isLoadingEdit: boolean;
   editError: string | null;
 }) {
+  // Sin copia local (otro dispositivo o datos borrados) la ficha pública solo trae coordenadas:
+  // el detalle privado del servidor aporta la priorización y el resto de la ficha.
+  const isCommitted = Boolean(record.codigo) && record.codigo !== 'PEND' && record.codigo !== 'BORR';
+  const privateDetail = useQuery({
+    queryKey: ['inventory-private-detail', record.id, token],
+    queryFn: ({ signal }) => apiClient.fetchInventoryDetail(record.id, token as string, signal),
+    enabled: Boolean(token) && isCommitted,
+    retry: false,
+    staleTime: 30_000,
+  });
+  const detailRecord = useMemo(
+    () => (privateDetail.data ? mergePrivateInventoryDetail(record, privateDetail.data.establishment) : record),
+    [record, privateDetail.data]
+  );
+
   return (
     <div className="relative min-h-0 flex-1">
       <InventoryDetailPanel
-        record={record}
+        record={detailRecord}
         onClose={onClose}
         onCenterMap={onCenterMap}
         onEdit={onEdit}
