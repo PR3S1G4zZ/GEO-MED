@@ -75,6 +75,10 @@ describe('InventoryDetailPanel', () => {
     expect(screen.getByText(/0\/5 · 0\/15\s*pts/)).toBeInTheDocument();
     expect(screen.getByText(/3,5\/5 · 7\/10\s*pts/)).toBeInTheDocument();
     expect(screen.getByText(/4\/5 · 12\/15\s*pts/)).toBeInTheDocument();
+    const total = screen.getByRole('status', { name: 'Puntaje de la priorización' });
+    expect(total).toHaveTextContent('66');
+    expect(total).toHaveTextContent('/ 100');
+    expect(total).toHaveTextContent('Complementaria');
   });
 
   it('muestra resumen estructurado seguro para el registro local del propietario usando No capturado y nunca No para faltantes', () => {

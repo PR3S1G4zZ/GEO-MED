@@ -173,7 +173,17 @@ export function InventoryDetailPanel({ record, onClose, onCenterMap, onEdit, pri
         {showPrioritySection && (
           <section aria-labelledby="inventory-detail-priority-heading">
             <h4 id="inventory-detail-priority-heading" className="text-sm font-semibold text-ink-primary">Recomendación técnica</h4>
-            {result && <p className="mt-1 text-xs leading-relaxed text-ink-secondary">{classificationRecommendation(result.clasificacion)}</p>}
+            {result && (
+              <div className="mt-2 rounded-lg border border-border-subtle bg-canvas px-3 py-2.5" role="status" aria-label="Puntaje de la priorización">
+                <p className="text-[11px] font-semibold uppercase text-ink-secondary">Puntaje de la priorización</p>
+                <p className="mt-0.5 font-display text-2xl font-bold tabular-nums text-ink-primary">
+                  {formatNumber(result.puntaje_total)}
+                  <span className="ml-1 text-sm font-semibold text-ink-secondary">/ 100</span>
+                </p>
+                <p className="text-sm font-semibold text-accent">{classificationLabel(result.clasificacion)}</p>
+              </div>
+            )}
+            {result && <p className="mt-2 text-xs leading-relaxed text-ink-secondary">{classificationRecommendation(result.clasificacion)}</p>}
             {priorizacionEntries.length > 0 ? (
               <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {priorizacionEntries.map((criterion) => {
@@ -398,6 +408,12 @@ function formatRestrictionsState(value?: InventoryRestriccionesEstado | null): s
     case 'por_verificar': return 'Por verificar';
     default: return NO_CAPTURADO;
   }
+}
+
+function classificationLabel(classification: string): string {
+  if (classification === 'incluida') return 'Incluida en la ruta';
+  if (classification === 'complementaria') return 'Complementaria';
+  return 'Solo inventario';
 }
 
 function classificationRecommendation(classification: string): string {
