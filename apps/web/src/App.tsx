@@ -24,7 +24,6 @@ import { isInsideTerritory } from './data/territorialGeometry';
 import { DesktopExplorerRail } from './components/explorer/DesktopExplorerRail';
 import { MobileExplorerOverlay } from './components/explorer/MobileExplorerOverlay';
 import { InventoryExplorer, toInventoryViewerItem, toPublicInventoryViewerItem, type InventoryViewerItem } from './components/inventory/InventoryExplorer';
-import { CommittedActorSurveyDisclosure } from './components/inventory/CommittedActorSurveyDisclosure';
 import { InventoryDetailPanel } from './components/inventory/InventoryDetailPanel';
 import {
   InventoryFormDialog,
@@ -857,9 +856,6 @@ function InventoryDetailWorkspace({
   isLoadingEdit: boolean;
   editError: string | null;
 }) {
-  const token = useAppStore((state) => state.authSession?.token);
-  // Anexo B (encuesta del actor) stays administrator-only until its second phase is defined.
-  const isAdmin = useAppStore((state) => state.authSession?.user.rol === 'administrador');
   return (
     <div className="relative min-h-0 flex-1">
       <InventoryDetailPanel
@@ -867,9 +863,6 @@ function InventoryDetailWorkspace({
         onClose={onClose}
         onCenterMap={onCenterMap}
         onEdit={onEdit}
-        privateEvidence={isAdmin && token && record.sector_codigo && record.codigo && !['BORR', 'PEND'].includes(record.codigo)
-          ? <CommittedActorSurveyDisclosure recordId={record.id} token={token} />
-          : null}
       />
       {isLoadingEdit && (
         <p role="status" className="absolute inset-x-3 bottom-3 z-10 rounded-xl border border-border-subtle bg-surface/95 px-4 py-3 text-xs font-semibold text-ink-secondary shadow-float">
