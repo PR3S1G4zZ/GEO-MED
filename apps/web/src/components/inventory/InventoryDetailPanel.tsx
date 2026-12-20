@@ -4,19 +4,7 @@ import { GoogleMapsLink } from '../common/GoogleMapsLink';
 import {
   INVENTORY_PRIORITIZATION_WEIGHTS,
   INVENTORY_SECTOR_LABELS,
-  type InventoryAccesibilidadBaseEstado,
-  type InventoryAccesibilidadDetalle,
-  type InventoryAccesibilidadIdiomaEstado,
-  type InventoryDiaHorario,
-  type InventoryDiaSemana,
-  type InventoryModalidadAtencion,
-  type InventoryOperacionDetalle,
   type InventoryPrioritizationCriterion,
-  type InventoryReservaPrevia,
-  type InventoryRestriccionesEstado,
-  type InventoryServicioEstado,
-  type InventoryServiciosDetalle,
-  type InventoryTarifaTipo,
 } from '../../types/inventory';
 import { computeCriterionSubtotal } from '../../utils/inventoryPrioritization';
 import { type InventoryViewerItem, InventoryCoverPhoto } from './InventoryExplorer';
@@ -43,33 +31,6 @@ const CRITERIA_ORDER: readonly InventoryPrioritizationCriterion[] = [
   'promocion',
 ];
 
-const WEEKDAY_LABELS: Record<InventoryDiaSemana, string> = {
-  lunes: 'Lunes',
-  martes: 'Martes',
-  miercoles: 'Miércoles',
-  jueves: 'Jueves',
-  viernes: 'Viernes',
-  sabado: 'Sábado',
-  domingo: 'Domingo',
-};
-
-const SERVICE_ITEMS: ReadonlyArray<{ key: keyof Omit<InventoryServiciosDetalle, 'otros_detalle'>; label: string }> = [
-  { key: 'alimentacion', label: 'Alimentación' },
-  { key: 'banos', label: 'Baños' },
-  { key: 'parqueadero', label: 'Parqueadero' },
-  { key: 'guianza', label: 'Guianza' },
-  { key: 'transporte', label: 'Transporte' },
-  { key: 'otros', label: 'Otros servicios' },
-];
-
-const ACCESSIBILITY_ITEMS: ReadonlyArray<{ key: keyof InventoryAccesibilidadDetalle; label: string }> = [
-  { key: 'movilidad_reducida', label: 'Movilidad reducida' },
-  { key: 'senalizacion', label: 'Señalización' },
-  { key: 'material_ingles', label: 'Material en inglés' },
-  { key: 'atencion_oral_ingles', label: 'Atención oral en inglés' },
-  { key: 'guianza_ingles', label: 'Guianza en inglés' },
-];
-
 /** Public-safe ficha detail: it cannot render contact, author, signature, consent, agreements or observations. */
 export function InventoryDetailPanel({ record, onClose, onCenterMap, onEdit, privateEvidence }: InventoryDetailPanelProps) {
   const result = record.priorizacion_resultado;
@@ -84,20 +45,6 @@ export function InventoryDetailPanel({ record, onClose, onCenterMap, onEdit, pri
     (criterion) => record.priorizacion && Object.prototype.hasOwnProperty.call(record.priorizacion, criterion)
   );
   const showPrioritySection = Boolean(result || priorizacionEntries.length > 0);
-
-  const hasSafeOperationalSummary =
-    record.operacion_detalle !== undefined ||
-    record.servicios_detalle !== undefined ||
-    record.accesibilidad_detalle !== undefined ||
-    record.seguridad_detalle !== undefined ||
-    record.sostenibilidad_detalle !== undefined ||
-    Boolean(
-      record.operacion?.trim() ||
-      record.servicios?.trim() ||
-      record.accesibilidad?.trim() ||
-      record.seguridad?.trim() ||
-      record.sostenibilidad?.trim()
-    );
 
   return (
     <section aria-label={`Ficha de inventario: ${record.nombre}`} className="flex h-full min-h-0 flex-col bg-surface">
@@ -166,8 +113,6 @@ export function InventoryDetailPanel({ record, onClose, onCenterMap, onEdit, pri
           )}
         </section>
 
-        {hasSafeOperationalSummary && <PublicSafeStructuredSummary record={record} />}
-
         {privateEvidence}
 
         {showPrioritySection && (
@@ -219,195 +164,8 @@ export function InventoryDetailPanel({ record, onClose, onCenterMap, onEdit, pri
   );
 }
 
-function PublicSafeStructuredSummary({ record }: { record: InventoryViewerItem }) {
-  const op = record.operacion_detalle ?? null;
-  const serv = record.servicios_detalle ?? null;
-  const acc = record.accesibilidad_detalle ?? null;
-  const seg = record.seguridad_detalle ?? null;
-  const sost = record.sostenibilidad_detalle ?? null;
-
-  return (
-    <section aria-labelledby="inventory-detail-summary-heading" className="space-y-3 border-b border-border-subtle pb-4">
-      <h4 id="inventory-detail-summary-heading" className="text-sm font-semibold text-ink-primary">
-        Condiciones de operación y servicio
-      </h4>
-
-      <div className="space-y-1.5 rounded-xl bg-canvas p-3 text-xs">
-        <h5 className="font-semibold text-ink-primary">Operación</h5>
-        {op ? (
-          <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1">
-            <dt className="text-ink-secondary">Modalidad</dt>
-            <dd className="text-right font-medium text-ink-primary">{formatModalidad(op.modalidad_atencion)}</dd>
-            <dt className="text-ink-secondary">Horarios</dt>
-            <dd className="text-right font-medium text-ink-primary">{formatDaysSummary(op.dias)}</dd>
-            <dt className="text-ink-secondary">Reserva previa</dt>
-            <dd className="text-right font-medium text-ink-primary">{formatReserva(op.reserva_previa)}</dd>
-            <dt className="text-ink-secondary">Capacidad</dt>
-            <dd className="text-right font-medium text-ink-primary">{textOrFallback(op.capacidad)}</dd>
-            <dt className="text-ink-secondary">Tarifa</dt>
-            <dd className="text-right font-medium text-ink-primary">{formatTarifaSummary(op)}</dd>
-            <dt className="text-ink-secondary">Duración</dt>
-            <dd className="text-right font-medium text-ink-primary">{textOrFallback(op.duracion_recorrido)}</dd>
-          </dl>
-        ) : (
-          <p className="text-ink-secondary">{textOrFallback(record.operacion)}</p>
-        )}
-      </div>
-
-      <div className="space-y-1.5 rounded-xl bg-canvas p-3 text-xs">
-        <h5 className="font-semibold text-ink-primary">Servicios</h5>
-        {serv ? (
-          <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1">
-            {SERVICE_ITEMS.map(({ key, label }) => (
-              <div key={key} className="contents">
-                <dt className="text-ink-secondary">{label}</dt>
-                <dd className="text-right font-medium text-ink-primary">{formatServiceState(serv[key])}</dd>
-              </div>
-            ))}
-            {serv.otros_detalle?.trim() && (
-              <div className="contents">
-                <dt className="text-ink-secondary">Detalle otros</dt>
-                <dd className="text-right font-medium text-ink-primary">{serv.otros_detalle.trim()}</dd>
-              </div>
-            )}
-          </dl>
-        ) : (
-          <p className="text-ink-secondary">{textOrFallback(record.servicios)}</p>
-        )}
-      </div>
-
-      <div className="space-y-1.5 rounded-xl bg-canvas p-3 text-xs">
-        <h5 className="font-semibold text-ink-primary">Accesibilidad e idioma</h5>
-        {acc ? (
-          <dl className="space-y-1">
-            {ACCESSIBILITY_ITEMS.map(({ key, label }) => {
-              const item = acc[key];
-              return (
-                <div key={key} className="flex flex-wrap items-baseline justify-between gap-2">
-                  <dt className="text-ink-secondary">{label}</dt>
-                  <dd className="text-right font-medium text-ink-primary">
-                    {formatAccessibilityState(item?.estado)}
-                    {item?.observacion?.trim() ? ` · ${item.observacion.trim()}` : ''}
-                  </dd>
-                </div>
-              );
-            })}
-          </dl>
-        ) : (
-          <p className="text-ink-secondary">{textOrFallback(record.accesibilidad)}</p>
-        )}
-      </div>
-
-      <div className="space-y-1 rounded-xl bg-canvas p-3 text-xs">
-        <h5 className="font-semibold text-ink-primary">Seguridad</h5>
-        <p className="text-ink-secondary">{textOrFallback(seg?.medidas_seguridad ?? record.seguridad)}</p>
-      </div>
-
-      <div className="space-y-1.5 rounded-xl bg-canvas p-3 text-xs">
-        <h5 className="font-semibold text-ink-primary">Sostenibilidad</h5>
-        {sost ? (
-          <dl className="space-y-1">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <dt className="text-ink-secondary">Manejo ambiental y residuos</dt>
-              <dd className="text-right font-medium text-ink-primary">{textOrFallback(sost.manejo_ambiental_residuos)}</dd>
-            </div>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <dt className="text-ink-secondary">Restricciones</dt>
-              <dd className="text-right font-medium text-ink-primary">{formatRestrictionsState(sost.restricciones_aplica)}</dd>
-            </div>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <dt className="text-ink-secondary">Detalle restricciones</dt>
-              <dd className="text-right font-medium text-ink-primary">{textOrFallback(sost.restricciones_detalle)}</dd>
-            </div>
-          </dl>
-        ) : (
-          <p className="text-ink-secondary">{textOrFallback(record.sostenibilidad)}</p>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function textOrFallback(value: string | null | undefined): string {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : NO_CAPTURADO;
-}
-
 function formatNumber(value: number): string {
   return value.toLocaleString('es-CO', { maximumFractionDigits: 12 });
-}
-
-function formatModalidad(value?: InventoryModalidadAtencion | null): string {
-  switch (value) {
-    case 'horario_fijo': return 'Horario fijo';
-    case 'solo_con_cita': return 'Solo con cita';
-    case 'por_confirmar': return 'Por confirmar';
-    default: return NO_CAPTURADO;
-  }
-}
-
-function formatDaysSummary(dias?: InventoryDiaHorario[] | null): string {
-  if (!dias || dias.length === 0) return NO_CAPTURADO;
-  return dias
-    .map((d) => {
-      const dayLabel = WEEKDAY_LABELS[d.dia] ?? d.dia;
-      if (!d.activo) return `${dayLabel}: Cerrado`;
-      const shifts = (d.turnos ?? []).map((t) => `${t.inicio}–${t.fin}`).join(', ');
-      return `${dayLabel}: ${shifts || 'Activo'}`;
-    })
-    .join(' · ');
-}
-
-function formatReserva(value?: InventoryReservaPrevia | null): string {
-  switch (value) {
-    case 'si': return 'Requiere reserva previa';
-    case 'no': return 'No requiere reserva';
-    case 'por_confirmar': return 'Por confirmar';
-    default: return NO_CAPTURADO;
-  }
-}
-
-function formatTarifaSummary(op: InventoryOperacionDetalle): string {
-  const tipoMap: Record<InventoryTarifaTipo, string> = {
-    gratuito: 'Gratuito',
-    con_costo: 'Con costo',
-    segun_actividad: 'Depende de la actividad',
-    por_confirmar: 'Por confirmar',
-    no_aplica: 'No aplica',
-  };
-  const base = op.tarifa_tipo ? tipoMap[op.tarifa_tipo] : null;
-  const detail = op.tarifa_detalle?.trim();
-  if (base && detail) return `${base} · ${detail}`;
-  return detail || base || NO_CAPTURADO;
-}
-
-function formatServiceState(value?: InventoryServicioEstado | null): string {
-  switch (value) {
-    case 'ofrece': return 'Ofrece';
-    case 'no_ofrece': return 'No ofrece';
-    case 'sin_verificar': return 'Sin verificar';
-    default: return NO_CAPTURADO;
-  }
-}
-
-function formatAccessibilityState(value?: InventoryAccesibilidadBaseEstado | InventoryAccesibilidadIdiomaEstado | null): string {
-  switch (value) {
-    case 'si': return 'Sí';
-    case 'no': return 'No disponible';
-    case 'parcial': return 'Parcial';
-    case 'por_verificar': return 'Por verificar';
-    case 'bajo_reserva': return 'Bajo reserva';
-    default: return NO_CAPTURADO;
-  }
-}
-
-function formatRestrictionsState(value?: InventoryRestriccionesEstado | null): string {
-  switch (value) {
-    case 'aplica': return 'Aplica';
-    case 'no_aplica': return 'No aplica';
-    case 'por_verificar': return 'Por verificar';
-    default: return NO_CAPTURADO;
-  }
 }
 
 function classificationLabel(classification: string): string {
