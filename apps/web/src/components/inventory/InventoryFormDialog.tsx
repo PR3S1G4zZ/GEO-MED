@@ -745,7 +745,7 @@ function summarizeOperacion(op: InventoryOperacionDetalle): string | undefined {
     parts.push(`Tarifa: ${tarifaMap[op.tarifa_tipo]}`);
   }
   if (op.tarifa_detalle) parts.push(op.tarifa_detalle);
-  if (op.duracion_recorrido) parts.push(`Duración: ${op.duracion_recorrido}`);
+  if (op.duracion_recorrido) parts.push(`Duración: ${op.duracion_recorrido}${/^\d+$/.test(op.duracion_recorrido) ? ' min' : ''}`);
   if (op.observaciones) parts.push(op.observaciones);
   const summary = parts.join(' · ').trim();
   return summary ? summary.slice(0, 4000) : undefined;
@@ -2529,7 +2529,7 @@ export function InventoryFormDialog({
 
                   <div>
                     <label className={labelClassName} htmlFor="op-duracion">
-                      Duración estimada del recorrido o visita
+                      Duración estimada del recorrido o visita (En minutos)
                     </label>
                     <input
                       id="op-duracion"
@@ -2537,12 +2537,13 @@ export function InventoryFormDialog({
                       onChange={(event) =>
                         setOperacion((current) => ({
                           ...current,
-                          duracion_recorrido: event.target.value,
+                          duracion_recorrido: event.target.value.replace(/\D/g, ''),
                         }))
                       }
-                      maxLength={255}
+                      inputMode="numeric"
+                      maxLength={5}
                       className={fieldClassName}
-                      placeholder="Ej. 90 minutos"
+                      placeholder="Ej. 90"
                     />
                   </div>
 

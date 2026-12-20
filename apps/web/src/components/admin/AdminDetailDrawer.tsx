@@ -871,7 +871,6 @@ function FichaACInspectionSection({ detail, token, onViewCollector, onPrioritiza
         )}
         {isInventorySectorCode(detail.sector_codigo) && (
           <AdminPrioritizationEditor
-            key={latestEval?.id ?? latestEval?.creado_en ?? 'sin-evaluacion'}
             establishmentId={detail.id}
             token={token}
             latest={latestEval}

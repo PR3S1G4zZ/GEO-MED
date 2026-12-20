@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Save } from 'lucide-react';
 import { apiClient } from '../../services/apiClient';
 import {
@@ -104,6 +104,13 @@ export function AdminPrioritizationEditor({ establishmentId, token, latest, onSa
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
+  // After saving, the latest evaluation changes: reload the drafts but keep the confirmation message.
+  useEffect(() => {
+    setScores(initial.scores);
+    setNotes(initial.notes);
+    setErrors({});
+  }, [initial]);
+
   const result = useMemo(() => {
     const parsed = {} as InventoryPrioritizationScores;
     for (const { key } of CRITERIA) {
@@ -178,7 +185,7 @@ export function AdminPrioritizationEditor({ establishmentId, token, latest, onSa
               <label htmlFor={inputId} className="block text-sm font-semibold text-ink-primary">
                 {label}
               </label>
-              <div className="grid gap-2 sm:grid-cols-[120px_minmax(0,1fr)]">
+              <div className="grid gap-2">
                 <div>
                   <input
                     id={inputId}
@@ -196,7 +203,7 @@ export function AdminPrioritizationEditor({ establishmentId, token, latest, onSa
                     aria-invalid={Boolean(error)}
                     aria-describedby={error ? `${helpId} ${errorId}` : helpId}
                     placeholder="0–5"
-                    className={inputClass}
+                    className={`${inputClass} max-w-40`}
                   />
                   <p id={helpId} className="mt-1 text-xs leading-relaxed text-ink-secondary">{help}</p>
                   {error && (
