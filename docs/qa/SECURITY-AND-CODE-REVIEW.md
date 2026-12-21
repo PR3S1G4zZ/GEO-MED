@@ -9,7 +9,7 @@
 | XSS en marcadores cartográficos | Inyección HTML en `nombre` dentro de `DivIcon` de Leaflet | `createEstablishmentMarkerNode` construye nodos DOM con `.textContent` y valida esquemas seguros de URL en `isSafeImageUrl` (cero interpolación HTML). |
 | SQL Injection | Filtros `q`, `comuna`, `barrio`, `bbox` | Todas las consultas en `postgres/repo.go` usan marcadores posicionales `$1..$N` de `pgx` y parseo estricto numérico de `bbox`. |
 | Carga de archivos maliciosos / Path Traversal | Subida de scripts renombrados o `../` en `storage_key` | `ValidateAndHashImage` inspecciona *magic bytes* reales (JPEG/PNG/WebP), verifica límite `MAX_UPLOAD_BYTES` y `X-File-SHA256`; `LocalStorage.safePath` bloquea traversal. |
-| Secretos inseguros en producción | Despliegue con secretos de ejemplo | `config.Load()` falla al arrancar si `API_ENV=production` tiene `JWT_SECRET`/`FILE_SIGNING_SECRET` de desarrollo o `DATABASE_URL` vacío. |
+| Secretos inseguros en producción | Despliegue con secretos de ejemplo | `config.Load()` falla al arrancar en cualquier entorno de Railway (o con `API_ENV=production`) si `JWT_SECRET`/`FILE_SIGNING_SECRET` son de desarrollo, cortos o iguales entre sí, y en producción si `DATABASE_URL` está vacío. |
 | Credenciales en cliente | Almacenamiento local del navegador | IndexedDB almacena únicamente formularios, Blobs locales y cola de sincronización; nunca credenciales ArcGIS. |
 
 ## 2. Revisión de Arquitectura y Calidad (`gsd-code-review`)
