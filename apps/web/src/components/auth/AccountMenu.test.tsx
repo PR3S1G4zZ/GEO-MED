@@ -86,6 +86,41 @@ describe('Cambio de contraseña', () => {
     expect(await screen.findByText('Contraseña actualizada.')).toBeVisible();
   });
 
+  it('no revive la sesión si la persona cerró sesión mientras esperaba la respuesta', async () => {
+    let resolve!: (value: { token: string; user: typeof recolector.user }) => void;
+    vi.spyOn(apiClient, 'changePassword').mockReturnValue(new Promise((r) => (resolve = r)));
+    open();
+    await userEvent.type(screen.getByLabelText('Contraseña actual'), 'ClaveActual2026!');
+    await userEvent.type(screen.getByLabelText('Contraseña nueva'), 'UnaClaveNueva2026');
+    await userEvent.type(screen.getByLabelText('Repite la contraseña nueva'), 'UnaClaveNueva2026');
+    await userEvent.click(screen.getByRole('button', { name: 'Cambiar contraseña' }));
+
+    useAppStore.getState().logout();
+    resolve({ token: 'token-nuevo', user: recolector.user });
+
+    await waitFor(() => expect(apiClient.changePassword).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(useAppStore.getState().authSession).toBeNull();
+    expect(window.localStorage.getItem('geo_auth_session')).toBeNull();
+  });
+
+  it('no pisa la sesión de otra cuenta que entró mientras esperaba la respuesta', async () => {
+    let resolve!: (value: { token: string; user: typeof recolector.user }) => void;
+    vi.spyOn(apiClient, 'changePassword').mockReturnValue(new Promise((r) => (resolve = r)));
+    open();
+    await userEvent.type(screen.getByLabelText('Contraseña actual'), 'ClaveActual2026!');
+    await userEvent.type(screen.getByLabelText('Contraseña nueva'), 'UnaClaveNueva2026');
+    await userEvent.type(screen.getByLabelText('Repite la contraseña nueva'), 'UnaClaveNueva2026');
+    await userEvent.click(screen.getByRole('button', { name: 'Cambiar contraseña' }));
+
+    const otra = { token: 'token-otra-cuenta', user: { ...recolector.user, id: 'u2', email: 'otra@geomed.test' } };
+    useAppStore.getState().setAuthSession(otra);
+    resolve({ token: 'token-nuevo', user: recolector.user });
+
+    await new Promise((r) => setTimeout(r, 0));
+    expect(useAppStore.getState().authSession?.token).toBe('token-otra-cuenta');
+  });
+
   it('muestra el mensaje del servidor si la clave actual es incorrecta', async () => {
     vi.spyOn(apiClient, 'changePassword').mockRejectedValue(
       new ApiError('la contraseña actual no es correcta', 422, 'WRONG_PASSWORD')
