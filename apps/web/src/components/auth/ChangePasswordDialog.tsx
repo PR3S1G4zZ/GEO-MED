@@ -35,6 +35,7 @@ export function ChangePasswordDialog() {
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!authSession?.token) return;
+    const requestToken = authSession.token;
     if (nueva !== confirmar) {
       setError('La confirmación no coincide con la contraseña nueva.');
       return;
@@ -42,7 +43,10 @@ export function ChangePasswordDialog() {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiClient.changePassword(authSession.token, actual, nueva);
+      const res = await apiClient.changePassword(requestToken, actual, nueva);
+      // Si la sesión cambió mientras esperábamos (cerró sesión o entró otra
+      // cuenta), no revivimos la sesión anterior ni pisamos la nueva.
+      if (useAppStore.getState().authSession?.token !== requestToken) return;
       setAuthSession({ token: res.token, user: res.user });
       setActual('');
       setNueva('');

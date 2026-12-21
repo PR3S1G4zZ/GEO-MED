@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/medellin-pilot/establecimientos-api/internal/application"
+	"github.com/medellin-pilot/establecimientos-api/internal/domain"
 )
 
 type contextKey string
@@ -30,6 +32,17 @@ func SecurityHeaders(next http.Handler) http.Handler {
 	})
 }
 
+// writeSessionError responde 401 solo cuando la sesión es inválida o fue
+// revocada. Una falla al consultar la cuenta (por ejemplo, la base caída)
+// responde 503 para que el cliente reintente en vez de cerrar la sesión.
+func writeSessionError(w http.ResponseWriter, err error, invalidMessage string) {
+	if errors.Is(err, domain.ErrUnauthorized) {
+		writeError(w, http.StatusUnauthorized, "INVALID_TOKEN", invalidMessage)
+		return
+	}
+	writeError(w, http.StatusServiceUnavailable, "SESSION_CHECK_UNAVAILABLE", "No se pudo verificar la sesión; intenta de nuevo")
+}
+
 func RequireAuth(auth *application.AuthService) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -41,7 +54,7 @@ func RequireAuth(auth *application.AuthService) func(http.Handler) http.Handler 
 			tokenStr := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
 			claims, err := auth.VerifyActiveToken(r.Context(), tokenStr)
 			if err != nil {
-				writeError(w, http.StatusUnauthorized, "INVALID_TOKEN", "Sesión inválida o expirada")
+				writeSessionError(w, err, "Sesión inválida o expirada")
 				return
 			}
 			ctx := context.WithValue(r.Context(), authContextKey, claims)

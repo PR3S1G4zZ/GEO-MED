@@ -720,7 +720,7 @@ func handleGetPrivateFile(auth *application.AuthService, repo domain.GeospatialR
 		} else if header := r.Header.Get("Authorization"); strings.HasPrefix(header, "Bearer ") {
 			claims, err := auth.VerifyActiveToken(r.Context(), strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
 			if err != nil {
-				writeError(w, http.StatusUnauthorized, "INVALID_TOKEN", "Autenticación requerida")
+				writeSessionError(w, err, "Autenticación requerida")
 				return
 			}
 			if claims.Rol != domain.RoleAdministrador {

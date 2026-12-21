@@ -159,8 +159,12 @@ func (s *AuthService) VerifyActiveToken(ctx context.Context, tokenStr string) (*
 		return nil, err
 	}
 	user, err := s.users.FindByID(ctx, claims.UserID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, domain.ErrUnauthorized
+	}
 	if err != nil {
-		return nil, err
+		// Falla de la base u otra infraestructura: no es una sesión inválida.
+		return nil, fmt.Errorf("verificar sesión: %w", err)
 	}
 	if !user.Activo || user.SessionVersion != claims.SessionVersion || user.Rol != claims.Rol {
 		return nil, domain.ErrUnauthorized
