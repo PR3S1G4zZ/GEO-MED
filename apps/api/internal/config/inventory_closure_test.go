@@ -23,6 +23,9 @@ func TestInventoryClosurePolicyDefaultsOffAndTestNeverInProduction(t *testing.T)
 	if err != nil || cfg.InventoryClosure.Version != domain.TestInventoryClosureVersion || cfg.InventoryClosure.Mode != "prueba" {
 		t.Fatalf("explicit synthetic mode not recognized: %v", err)
 	}
+	t.Setenv("DATABASE_URL", "postgres://fake.invalid/test")
+	t.Setenv("JWT_SECRET", strings.Repeat("x", 32))
+	t.Setenv("FILE_SIGNING_SECRET", strings.Repeat("y", 32))
 	t.Setenv("RAILWAY_ENVIRONMENT_NAME", "Production")
 	cfg, err = Load()
 	if err != nil || cfg.InventoryClosure.Enabled() {

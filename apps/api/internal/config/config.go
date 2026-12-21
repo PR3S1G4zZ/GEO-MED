@@ -60,20 +60,28 @@ func Load() (Config, error) {
 		ArcGISFeatureURL:     getEnv("ARCGIS_FEATURE_LAYER_URL", ""),
 	}
 
-	if env == "production" {
-		if cfg.DatabaseURL == "" {
-			return Config{}, fmt.Errorf("DATABASE_URL es obligatorio en producción")
+	railwayEnvironment := strings.ToLower(getEnv("RAILWAY_ENVIRONMENT_NAME", getEnv("RAILWAY_ENVIRONMENT", "")))
+	isProduction := strings.EqualFold(env, "production") || railwayEnvironment == "production" || railwayEnvironment == "producción"
+	// Cualquier entorno desplegado en Railway (Develop, staging, producción) es
+	// accesible desde internet, así que también exige secretos fuertes aunque
+	// API_ENV se haya quedado en "development".
+	isDeployed := isProduction || railwayEnvironment != ""
+
+	if isProduction && cfg.DatabaseURL == "" {
+		return Config{}, fmt.Errorf("DATABASE_URL es obligatorio en producción")
+	}
+	if isDeployed {
+		if insecureSecret(cfg.JWTSecret) {
+			return Config{}, fmt.Errorf("JWT_SECRET inválido o inseguro para un entorno desplegado")
 		}
-		if len(cfg.JWTSecret) < 32 || strings.Contains(cfg.JWTSecret, "dev-only") || strings.Contains(cfg.JWTSecret, "CAMBIAR") {
-			return Config{}, fmt.Errorf("JWT_SECRET inválido o inseguro para producción")
+		if insecureSecret(cfg.FileSigningSecret) {
+			return Config{}, fmt.Errorf("FILE_SIGNING_SECRET inválido o inseguro para un entorno desplegado")
 		}
-		if len(cfg.FileSigningSecret) < 32 || strings.Contains(cfg.FileSigningSecret, "dev-only") || strings.Contains(cfg.FileSigningSecret, "CAMBIAR") {
-			return Config{}, fmt.Errorf("FILE_SIGNING_SECRET inválido o inseguro para producción")
+		if cfg.JWTSecret == cfg.FileSigningSecret {
+			return Config{}, fmt.Errorf("JWT_SECRET y FILE_SIGNING_SECRET deben ser distintos")
 		}
 	}
 
-	railwayEnvironment := strings.ToLower(getEnv("RAILWAY_ENVIRONMENT_NAME", getEnv("RAILWAY_ENVIRONMENT", "")))
-	isProduction := strings.EqualFold(env, "production") || railwayEnvironment == "production" || railwayEnvironment == "producción"
 	version, content := getEnv("INVENTORY_CLOSURE_TERMS_VERSION", ""), getEnv("INVENTORY_CLOSURE_TERMS_TEXT", "")
 	if version != "" || content != "" {
 		if !domain.IsInventoryClosureVersion(version) || content == "" || len(content) > 16000 ||
@@ -89,6 +97,11 @@ func Load() (Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// insecureSecret rechaza secretos cortos o con los marcadores de ejemplo del repositorio.
+func insecureSecret(secret string) bool {
+	return len(secret) < 32 || strings.Contains(secret, "dev-only") || strings.Contains(secret, "CAMBIAR")
 }
 
 func getEnv(key, fallback string) string {
