@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { UserProfile } from '../types/establishment';
+import { SESSION_EXPIRED_MESSAGE, isTokenExpired } from '../utils/session';
 
 export type MobileSheetSnap = 'peek' | 'half' | 'full';
 export type AppViewMode = 'explore' | 'admin';
@@ -35,11 +36,12 @@ interface AppState {
   createModalOpen: boolean;
   syncDrawerOpen: boolean;
   loginModalOpen: boolean;
+  passwordModalOpen: boolean;
   isOnline: boolean;
   mapCenterTarget: MapCenterTarget | null;
   userLocation: UserLocation | null;
   authSession: AuthSession | null;
-  demoModeEnabled: boolean;
+  authNotice: string | null;
 
   setViewMode: (mode: AppViewMode) => void;
   selectEstablishment: (id: string | null, centerCoords?: { lat: number; lng: number; zoom?: number }) => void;
@@ -54,11 +56,15 @@ interface AppState {
   setCreateModalOpen: (open: boolean) => void;
   setSyncDrawerOpen: (open: boolean) => void;
   setLoginModalOpen: (open: boolean) => void;
+  setPasswordModalOpen: (open: boolean) => void;
+  logout: () => void;
+  // Pass the token that failed so a late 401 cannot close a session started afterwards.
+  expireSession: (message?: string, failedToken?: string) => void;
+  clearAuthNotice: () => void;
   setIsOnline: (online: boolean) => void;
   centerMap: (lat: number, lng: number, zoom?: number) => void;
   setUserLocation: (loc: UserLocation | null) => void;
   setAuthSession: (session: AuthSession | null) => void;
-  setDemoModeEnabled: (enabled: boolean) => void;
 }
 
 function loadStoredSession(): AuthSession | null {
@@ -71,7 +77,23 @@ function loadStoredSession(): AuthSession | null {
   }
 }
 
-export const useAppStore = create<AppState>((set) => ({
+function initialAuthState(): { authSession: AuthSession | null; authNotice: string | null } {
+  if (typeof window === 'undefined') return { authSession: null, authNotice: null };
+  const stored = loadStoredSession();
+  if (stored && isTokenExpired(stored.token)) {
+    try {
+      window.localStorage.removeItem('geo_auth_session');
+    } catch {
+      // ignore storage errors
+    }
+    return { authSession: null, authNotice: SESSION_EXPIRED_MESSAGE };
+  }
+  return { authSession: stored, authNotice: null };
+}
+
+const initialAuth = initialAuthState();
+
+export const useAppStore = create<AppState>((set, get) => ({
   viewMode: 'explore',
   selectedId: null,
   hoveredId: null,
@@ -83,12 +105,13 @@ export const useAppStore = create<AppState>((set) => ({
   mobileSheetSnap: 'peek',
   createModalOpen: false,
   syncDrawerOpen: false,
-  loginModalOpen: false,
+  loginModalOpen: Boolean(initialAuth.authNotice),
+  passwordModalOpen: false,
   isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
   mapCenterTarget: null,
   userLocation: null,
-  authSession: typeof window !== 'undefined' ? loadStoredSession() : null,
-  demoModeEnabled: import.meta.env.VITE_DEMO_MODE === 'true',
+  authSession: initialAuth.authSession,
+  authNotice: initialAuth.authNotice,
 
   setViewMode: (viewMode) => set({ viewMode }),
   selectEstablishment: (selectedId, centerCoords) =>
@@ -115,6 +138,32 @@ export const useAppStore = create<AppState>((set) => ({
   setCreateModalOpen: (createModalOpen) => set({ createModalOpen }),
   setSyncDrawerOpen: (syncDrawerOpen) => set({ syncDrawerOpen }),
   setLoginModalOpen: (loginModalOpen) => set({ loginModalOpen }),
+  setPasswordModalOpen: (passwordModalOpen) => set({ passwordModalOpen }),
+  logout: () => {
+    try {
+      window.localStorage.removeItem('geo_auth_session');
+    } catch {
+      // ignore storage errors
+    }
+    set({ authSession: null, authNotice: null, viewMode: 'explore', passwordModalOpen: false });
+  },
+  expireSession: (message = SESSION_EXPIRED_MESSAGE, failedToken) => {
+    const current = get().authSession;
+    if (failedToken && current?.token !== failedToken) return;
+    try {
+      window.localStorage.removeItem('geo_auth_session');
+    } catch {
+      // ignore storage errors
+    }
+    set({
+      authSession: null,
+      authNotice: message,
+      loginModalOpen: true,
+      viewMode: 'explore',
+      passwordModalOpen: false,
+    });
+  },
+  clearAuthNotice: () => set({ authNotice: null }),
   setIsOnline: (isOnline) => set({ isOnline }),
   centerMap: (lat, lng, zoom = 16) =>
     set({
@@ -131,7 +180,6 @@ export const useAppStore = create<AppState>((set) => ({
     } catch {
       // ignore storage quota errors
     }
-    set({ authSession });
+    set({ authSession, ...(authSession ? { authNotice: null } : {}) });
   },
-  setDemoModeEnabled: (demoModeEnabled) => set({ demoModeEnabled }),
 }));

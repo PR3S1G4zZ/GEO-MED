@@ -1,3 +1,5 @@
+import type { InventoryPrioritizationHistory } from './sync';
+
 export type SyncState = 'draft' | 'pending' | 'syncing' | 'synced' | 'failed';
 
 export type EstablishmentEstado = 'activo' | 'inactivo';
@@ -50,6 +52,7 @@ export interface AdminEstablishment extends PublicEstablishment {
   responsable: string;
   consentimiento?: ConsentRecord | null;
   firma_url: string | null;
+  priorizaciones?: InventoryPrioritizationHistory[] | null;
   arcgis_object_id?: number | null;
   arcgis_global_id?: string | null;
   actualizado_en: string;

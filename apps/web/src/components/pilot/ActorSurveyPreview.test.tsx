@@ -53,7 +53,7 @@ function renderSurvey(props: Parameters<typeof ActorSurveyPreview>[0] = {}) {
   return result;
 }
 
-describe('ActorSurveyPreview (Anexo B · Demo)', () => {
+describe('ActorSurveyPreview (Anexo B)', () => {
   beforeEach(() => {
     cleanup();
     vi.restoreAllMocks();
@@ -79,7 +79,7 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
   it('muestra un aviso único de demo y evita gradientes decorativos', () => {
     const { container } = renderSurvey();
 
-    expect(screen.getByText('Usa solo datos y firmas ficticios. Nada se guarda ni se envía.')).toBeVisible();
+    expect(screen.getByText('Las respuestas solo se revisan en pantalla y no se guardan.')).toBeVisible();
     expect(screen.getByText(/persona que atendió al recolector/i)).toBeVisible();
     expect(screen.queryByText(/Ingresa únicamente datos ficticios/i)).not.toBeInTheDocument();
     expect(container.innerHTML).not.toMatch(/bg-gradient-/);
@@ -117,18 +117,20 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     expect(screen.queryByText(/representante de grupo/i)).not.toBeInTheDocument();
   });
 
-  it('explica el formato del documento de prueba sin mostrar un número predefinido', async () => {
+  it('pide el documento solo con números y no muestra un número predefinido', async () => {
     const user = userEvent.setup();
     renderSurvey({ capture: true });
     const number = screen.getByLabelText('Número de documento');
     expect(number).toHaveValue('');
-    expect(number).toHaveAccessibleDescription('Escribe QA- seguido de 3 a 12 dígitos. No uses un documento real.');
+    expect(number).toHaveAccessibleDescription('Escribe solo números, sin puntos, guiones ni espacios.');
 
-    await user.type(number, '123456');
-    await user.click(screen.getByRole('button', { name: 'Terminar encuesta de prueba' }));
+    await user.type(number, 'AB-12.3 4');
+    expect(number).toHaveValue('1234');
+    await user.clear(number);
+    await user.type(number, '12');
+    await user.click(screen.getByRole('button', { name: 'Terminar encuesta' }));
     expect(number).toBeInvalid();
-    expect(number).toHaveAccessibleDescription(/El número debe empezar por QA-/);
-    expect(screen.queryByText(/QA-001/)).not.toBeInTheDocument();
+    expect(number).toHaveAccessibleDescription(/solo dígitos \(entre 3 y 12\)/);
   });
 
   it('muestra las ocho dimensiones reales del Anexo B y las tres preguntas abiertas', () => {
@@ -143,6 +145,21 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     expect(screen.getByLabelText('¿Qué fue lo mejor del recorrido?')).toBeInTheDocument();
     expect(screen.getByLabelText('¿Qué mejoraría?')).toBeInTheDocument();
     expect(screen.getByLabelText('Sugerencias')).toBeInTheDocument();
+  });
+
+  it('no muestra referencias al anexo en los títulos ni en las instrucciones de la encuesta', () => {
+    renderSurvey({ capture: true });
+    expect(screen.getByRole('heading', { name: /^Ocho dimensiones de evaluación$/ })).toBeVisible();
+    expect(screen.queryByText(/Anexo B/i)).not.toBeInTheDocument();
+  });
+
+  it('conserva las preguntas abiertas sin el rótulo Anexo B ni ejemplos ficticios dentro de los campos', () => {
+    renderSurvey({ capture: true });
+    expect(screen.getByRole('heading', { name: /^Preguntas abiertas$/ })).toBeVisible();
+    expect(screen.queryByText(/campos opcionales para texto ficticio/i)).not.toBeInTheDocument();
+    for (const label of ['¿Qué fue lo mejor del recorrido?', '¿Qué mejoraría?', 'Sugerencias']) {
+      expect(screen.getByLabelText(label)).not.toHaveAttribute('placeholder');
+    }
   });
 
   it('mantiene separado el promedio de las ocho dimensiones frente a valoración global y recomendación', async () => {
@@ -176,42 +193,44 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     expect(screen.getByText(/no activa alerta de ajuste/i)).toBeVisible();
   });
 
-  it('exige casilla de datos demo, firma interactiva, contexto, 8 dimensiones, valoración global y recomendación con errores inline', async () => {
+  it('exige las dos autorizaciones antes de la firma, firma interactiva, contexto, 8 dimensiones, valoración global y recomendación con errores inline', async () => {
     const user = userEvent.setup();
     renderSurvey();
 
     const dataAuthCheckbox = screen.getByRole('checkbox', {
-      name: /Autorización de tratamiento de datos de prueba \(demo\)/i,
+      name: /Autorización de tratamiento de datos/i,
     });
     const imageAuthCheckbox = screen.getByRole('checkbox', {
-      name: /Autorización simulada de uso de imagen \(solo prueba, opcional\)/i,
+      name: /Autorización de uso de imagen/i,
     });
     expect(dataAuthCheckbox).not.toBeChecked();
     expect(imageAuthCheckbox).not.toBeChecked();
 
-    expect(screen.getByRole('button', { name: 'Borrar firma' })).toBeInTheDocument();
+    expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
+    expect(screen.getByText(/Firma bloqueada/i)).toBeVisible();
+    expect(screen.getByText(/Texto de autorización/i)).toBeVisible();
 
     // Clicking review while empty must show inline validation errors (button is NOT disabled)
-    const reviewButton = screen.getByRole('button', { name: 'Revisar respuesta simulada' });
+    const reviewButton = screen.getByRole('button', { name: 'Revisar respuesta' });
     await user.click(reviewButton);
 
     expect(screen.getByText(/Selecciona un tipo de actor/i)).toBeVisible();
-    expect(screen.getByText(/Ingresa un número de documento ficticio/i)).toBeVisible();
-    expect(screen.getByText(/Ingresa un nombre ficticio/i)).toBeVisible();
+    expect(screen.getByText(/Ingresa el número de documento/i)).toBeVisible();
+    expect(screen.getByText(/Ingresa el nombre completo/i)).toBeVisible();
     expect(screen.getByText(/Selecciona la valoración global/i)).toBeVisible();
     expect(screen.getByText(/Selecciona la probabilidad de recomendar/i)).toBeVisible();
-    expect(screen.getByText(/Marca la autorización de datos de prueba/i)).toBeVisible();
-    expect(screen.getByText(/Dibuja una firma ficticia de prueba/i)).toBeVisible();
+    expect(screen.getByText(/Marca la autorización de tratamiento de datos/i)).toBeVisible();
+    expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
     for (const dim of EXPECTED_DIMENSIONS) {
       const group = screen.getByRole('radiogroup', { name: new RegExp(dim.name, 'i') }).closest('fieldset');
       expect(group).not.toBeNull();
       expect(within(group!).getByRole('alert')).toBeVisible();
     }
 
-    // Fill required fields (leaving optional image checkbox unchecked)
+    // Fill required fields
     await user.selectOptions(screen.getByLabelText(/Tipo de actor/i), 'Operador');
     await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'CC');
-    await user.type(screen.getByLabelText(/Número de documento/i), 'QA-001');
+    await user.type(screen.getByLabelText(/Número de documento/i), '1020304050');
     await user.type(screen.getByLabelText(/Nombre completo/i), 'Nombre QA');
 
     for (const dim of EXPECTED_DIMENSIONS) {
@@ -221,23 +240,27 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     await user.click(screen.getByRole('radio', { name: 'Probabilidad de recomendar la ruta: 5 de 5' }));
     await user.click(dataAuthCheckbox);
     expect(imageAuthCheckbox).not.toBeChecked();
+    // The signature stays locked until both authorizations are accepted.
+    expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
+    expect(screen.getByText(/Marca la autorización de uso de imagen/i)).toBeVisible();
+    await user.click(imageAuthCheckbox);
 
     // Draw signature, then test Borrar firma clears it and triggers validation again
     const canvas = screen.getByTestId('signature-canvas');
     drawOnCanvas(canvas);
     await user.click(screen.getByRole('button', { name: 'Borrar firma' }));
     await user.click(reviewButton);
-    expect(screen.getByText(/Dibuja una firma ficticia de prueba/i)).toBeVisible();
+    expect(screen.getByText(/Dibuja la firma antes de revisar/i)).toBeVisible();
 
     // Redraw signature and review successfully
     drawOnCanvas(canvas);
     await user.click(reviewButton);
 
-    const status = screen.getByRole('status', { name: 'Resultado simulado' });
+    const status = screen.getByRole('status', { name: 'Resultado de la encuesta' });
     expect(status).toHaveTextContent(/3,00 \/ 5/);
     expect(status).toHaveTextContent(/Valoración global: 4 \/ 5/i);
     expect(status).toHaveTextContent(/Recomendación: 5 \/ 5/i);
-    expect(status).toHaveTextContent(/no se guardó ni se envió/i);
+    expect(status).toHaveTextContent(/no guardado ni enviado/i);
   });
 
   it('restablece toda la demo y garantiza cero peticiones HTTP y cero escrituras en localStorage o IndexedDB', async () => {
@@ -250,7 +273,7 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
 
     await user.selectOptions(screen.getByLabelText(/Tipo de actor/i), 'Comunidad');
     await user.selectOptions(screen.getByLabelText('Tipo de documento'), 'CC');
-    await user.type(screen.getByLabelText(/Número de documento/i), 'QA-002');
+    await user.type(screen.getByLabelText(/Número de documento/i), '1020304051');
     await user.type(screen.getByLabelText(/Nombre completo/i), 'Alias Demo');
     for (const dim of EXPECTED_DIMENSIONS) {
       await user.click(screen.getByRole('radio', { name: `${dim.name}: 5 de 5` }));
@@ -262,19 +285,19 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     await user.type(screen.getByLabelText('Sugerencias'), 'Hidratación ficticia');
 
     const dataAuthCheckbox = screen.getByRole('checkbox', {
-      name: /Autorización de tratamiento de datos de prueba \(demo\)/i,
+      name: /Autorización de tratamiento de datos/i,
     });
     const imageAuthCheckbox = screen.getByRole('checkbox', {
-      name: /Autorización simulada de uso de imagen \(solo prueba, opcional\)/i,
+      name: /Autorización de uso de imagen/i,
     });
     await user.click(dataAuthCheckbox);
     await user.click(imageAuthCheckbox);
     drawOnCanvas(screen.getByTestId('signature-canvas'));
 
-    await user.click(screen.getByRole('button', { name: 'Revisar respuesta simulada' }));
-    expect(screen.getByRole('status', { name: 'Resultado simulado' })).toHaveTextContent(/5,00 \/ 5/);
+    await user.click(screen.getByRole('button', { name: 'Revisar respuesta' }));
+    expect(screen.getByRole('status', { name: 'Resultado de la encuesta' })).toHaveTextContent(/5,00 \/ 5/);
 
-    await user.click(screen.getByRole('button', { name: 'Restablecer demo' }));
+    await user.click(screen.getByRole('button', { name: 'Restablecer' }));
 
     expect(screen.getByLabelText(/Tipo de actor/i)).toHaveValue('');
     expect(screen.getByLabelText(/Número de documento/i)).toHaveValue('');
@@ -286,13 +309,31 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     expect(imageAuthCheckbox).not.toBeChecked();
     expect(screen.getByLabelText('Tipo de documento')).toHaveValue('');
     expect(screen.getByTestId('pilot-average')).toHaveTextContent('—');
-    expect(screen.getByText('Dibuja tu firma aquí')).toBeVisible();
-    expect(screen.queryByRole('status', { name: 'Resultado simulado' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Resultado de la encuesta' })).not.toBeInTheDocument();
 
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(localSetSpy).not.toHaveBeenCalled();
     expect(idbOpenSpy).not.toHaveBeenCalled();
     expect(window.localStorage.length).toBe(0);
+  });
+
+  it('desbloquea la firma solo con las dos autorizaciones y borra el trazo al retirar una', async () => {
+    const user = userEvent.setup();
+    renderSurvey({ capture: true });
+    const auth = screen.getByRole('checkbox', { name: /tratamiento de datos/i });
+    const image = screen.getByRole('checkbox', { name: /uso de imagen/i });
+    expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
+    await user.click(auth);
+    expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
+    await user.click(image);
+    drawOnCanvas(screen.getByTestId('signature-canvas'));
+    expect(screen.getByText('Trazo capturado')).toBeVisible();
+    await user.click(auth);
+    expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
+    await user.click(auth);
+    expect(screen.getByTestId('signature-canvas')).toBeVisible();
+    expect(screen.queryByText('Trazo capturado')).not.toBeInTheDocument();
   });
 
   it('conserva compatibilidad total en SignaturePad sin props opcionales', () => {
@@ -317,10 +358,10 @@ describe('ActorSurveyPreview (Anexo B · Demo)', () => {
     expect(screen.getByRole('radio', { name: 'Organización: 3 de 5' })).toBeChecked();
 
     const dataAuthCheckbox = screen.getByRole('checkbox', {
-      name: /Autorización de tratamiento de datos de prueba \(demo\)/i,
+      name: /Autorización de tratamiento de datos/i,
     });
     const imageAuthCheckbox = screen.getByRole('checkbox', {
-      name: /Autorización simulada de uso de imagen \(solo prueba, opcional\)/i,
+      name: /Autorización de uso de imagen/i,
     });
 
     imageAuthCheckbox.focus();

@@ -32,6 +32,7 @@ import type {
   LegacyEstablishmentStagingPayload,
 } from '../types/sync';
 import { useAppStore } from '../store/useAppStore';
+import { SESSION_EXPIRED_MESSAGE } from '../utils/session';
 import {
   calculateInventoryPrioritization,
   inventoryPrioritizationResultsMatch,
@@ -245,8 +246,8 @@ export async function saveLocalInventoryCharacterization(
   if (existing && !isExistingInventory) {
     throw new Error('No se puede convertir un registro histórico en ficha de inventario.');
   }
-  if (existing?.sync_state === 'synced') {
-    throw new Error('La ficha ya está numerada; usa el flujo de edición de inventario.');
+  if (existing && existing.sync_state !== 'draft') {
+    throw new Error('La ficha ya se guardó. Solo una persona administradora puede editarla una vez sincronizada.');
   }
   if (existing?.capturado_por_id && existing.capturado_por_id !== submission.capturado_por_id) {
     throw new Error('El borrador pertenece a otra persona y no se puede reasignar.');
@@ -260,7 +261,9 @@ export async function saveLocalInventoryCharacterization(
     coverHash,
     submission.fotografias
   );
-  const localResult = calculateInventoryPrioritization(submission.priorizacion);
+  const localResult = submission.priorizacion
+    ? calculateInventoryPrioritization(submission.priorizacion)
+    : null;
   const gps = submission.gps;
   const record: LocalEstablishmentRecord = {
     id: submission.id,
@@ -288,8 +291,9 @@ export async function saveLocalInventoryCharacterization(
     updated_at: now,
     es_inventario: true,
     sector_codigo: submission.sector_codigo,
-    priorizacion: submission.priorizacion,
-    version_formula: INVENTORY_FORMULA_VERSION,
+    ...(submission.priorizacion
+      ? { priorizacion: submission.priorizacion, version_formula: INVENTORY_FORMULA_VERSION }
+      : {}),
     priorizacion_resultado: localResult,
     capturado_por_id: submission.capturado_por_id,
     capturado_por_nombre: submission.capturado_por_nombre.trim(),
@@ -297,6 +301,7 @@ export async function saveLocalInventoryCharacterization(
     ultimo_editor_por_nombre: submission.capturado_por_nombre.trim(),
     ultimo_editor_por_rol: currentRoleForUser(submission.capturado_por_id),
     ...optionalInventoryTextFields(submission),
+    cierre_autorizaciones: submission.cierre_autorizaciones ?? null,
   };
   const files: LocalFileBlobRecord[] = [
     {
@@ -314,6 +319,12 @@ export async function saveLocalInventoryCharacterization(
   ];
 
   await db.transaction('rw', db.establishments, db.fileBlobs, db.syncQueue, async () => {
+    // Re-check in the write transaction so another open tab cannot turn a just-submitted
+    // record back into an editable draft while we prepare its photographs.
+    const current = await db.establishments.get(record.id);
+    if (current && current.sync_state !== 'draft') {
+      throw new Error('La ficha ya se guardó. Solo una persona administradora puede editarla una vez sincronizada.');
+    }
     await db.establishments.put(record);
     await deleteGalleryPhotoRecords(db, submission.id);
     await db.fileBlobs.bulkPut(files);
@@ -341,8 +352,8 @@ export async function saveLocalInventoryDraft(
   if (!UUID_PATTERN.test(id)) throw new Error('El UUID del borrador no es válido.');
   validateInventoryOwner(draft.capturado_por_id, draft.capturado_por_nombre);
   const existing = await db.establishments.get(id);
-  if (existing?.sync_state === 'synced') {
-    throw new Error('La ficha ya está numerada; usa el flujo de edición de inventario.');
+  if (existing && existing.sync_state !== 'draft') {
+    throw new Error('La ficha ya se guardó. Solo una persona administradora puede editarla una vez sincronizada.');
   }
   const isExistingInventory = Boolean(
     existing?.es_inventario ||
@@ -402,6 +413,12 @@ export async function saveLocalInventoryDraft(
       : await prepareInventoryDraftPhotoFiles(id, resolved.fotografias);
 
   await db.transaction('rw', db.establishments, db.fileBlobs, db.syncQueue, async () => {
+    // Re-check in the write transaction so another open tab cannot turn a just-submitted
+    // record back into an editable draft while we prepare its photographs.
+    const current = await db.establishments.get(record.id);
+    if (current && current.sync_state !== 'draft') {
+      throw new Error('La ficha ya se guardó. Solo una persona administradora puede editarla una vez sincronizada.');
+    }
     await db.establishments.put(record);
     if (resolved.fotografias !== undefined) {
       await deleteInventoryPhotoRecords(db, id, true);
@@ -441,14 +458,12 @@ export async function saveLocalInventoryEdit(
   ) {
     throw new Error('La ruta y subruta de una ficha numerada no se pueden cambiar.');
   }
-  const isOwner = submission.editor.id === submission.capturado_por_id;
-  if (!isOwner && submission.editor.rol !== 'administrador') {
-    throw new Error('Solo la persona responsable o una persona administradora puede editar la ficha.');
+  if (submission.editor.rol !== 'administrador') {
+    throw new Error('Solo una persona administradora puede editar una ficha guardada.');
   }
 
   const now = new Date().toISOString();
   const nextRetryAt = Date.now();
-  const localResult = calculateInventoryPrioritization(submission.priorizacion);
   const photoFiles: LocalFileBlobRecord[] = [];
   const photoUploadIds: string[] = [];
   const photoReplacements: Record<string, string> = {};
@@ -506,9 +521,6 @@ export async function saveLocalInventoryEdit(
     updated_at: now,
     es_inventario: true,
     sector_codigo: existing?.sector_codigo ?? submission.sector_codigo,
-    priorizacion: submission.priorizacion,
-    version_formula: INVENTORY_FORMULA_VERSION,
-    priorizacion_resultado: localResult,
     capturado_por_id: capturedById,
     capturado_por_nombre: capturedByName,
     ultimo_editor_por_id: submission.editor.id,
@@ -557,7 +569,18 @@ function validateInventoryCaptureSubmission(submission: InventoryCaptureSubmissi
   if (submission.version_formula && submission.version_formula !== INVENTORY_FORMULA_VERSION) {
     throw new Error(`La versión de fórmula ${submission.version_formula} no está soportada por este cliente.`);
   }
-  calculateInventoryPrioritization(submission.priorizacion);
+  if (submission.cierre_autorizaciones) {
+    const cierre = submission.cierre_autorizaciones;
+    if (submission.encuesta_actor) throw new Error('La ficha con cierre no admite la encuesta anterior.');
+    if (!submission.priorizacion) throw new Error('Completa la matriz de priorización antes de guardar.');
+    if (cierre.autoriza_datos !== true || cierre.autoriza_imagen !== true) {
+      throw new Error('Se requieren ambas autorizaciones para guardar; puedes guardar un borrador.');
+    }
+    if (!cierre.version_terminos.trim() || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(cierre.firma_data_url)) {
+      throw new Error('Se requiere una firma y su versión de autorización para guardar.');
+    }
+  }
+  if (submission.priorizacion) calculateInventoryPrioritization(submission.priorizacion);
   validateInventoryPhotoInputs(submission.fotografias, true);
 }
 
@@ -982,11 +1005,11 @@ async function hashBlob(blob: Blob): Promise<string> {
 
 interface InventoryStagingData {
   sector_codigo: (typeof INVENTORY_SECTOR_CODES)[number];
-  priorizacion: InventoryPrioritizationScores;
+  priorizacion?: InventoryPrioritizationScores;
   version_formula: typeof INVENTORY_FORMULA_VERSION;
   manifest: InventoryPhotoManifestItem[];
   photosById: Map<string, LocalFileBlobRecord>;
-  localResult: InventoryPrioritizationResult;
+  localResult?: InventoryPrioritizationResult;
 }
 
 async function loadInventoryStagingData(
@@ -1009,7 +1032,8 @@ async function loadInventoryStagingData(
   if (!cover.foto_id || cover.orden !== 1) {
     throw new Error('Falta la identidad estable de la foto portada para sincronizar la galería.');
   }
-  if (!isCompletePrioritization(establishment.priorizacion)) {
+  const scores = establishment.priorizacion ?? undefined;
+  if (scores && !isCompletePrioritization(scores)) {
     throw new Error('La ficha no tiene los siete criterios de priorización completos.');
   }
   const version_formula = establishment.version_formula ?? INVENTORY_FORMULA_VERSION;
@@ -1052,11 +1076,11 @@ async function loadInventoryStagingData(
 
   return {
     sector_codigo: establishment.sector_codigo,
-    priorizacion: establishment.priorizacion,
+    priorizacion: scores,
     version_formula,
     manifest,
     photosById,
-    localResult: calculateInventoryPrioritization(establishment.priorizacion),
+    localResult: scores ? calculateInventoryPrioritization(scores) : undefined,
   };
 }
 
@@ -1064,7 +1088,7 @@ async function fetchInventoryPrioritizationResult(
   establishmentId: string,
   expectedCode: string,
   token: string,
-  inventory: InventoryStagingData,
+  inventory: Required<Pick<InventoryStagingData, 'priorizacion' | 'localResult'>>,
   adapter: SyncAdapter
 ): Promise<{
   submittedResult: InventoryPrioritizationResult;
@@ -1340,13 +1364,7 @@ export async function syncOneRecord(
     await markSynced(db, est.id, commitRes.establishment.codigo);
     return true;
   } catch (err) {
-    const message =
-      err instanceof ApiError
-        ? `${err.message}${err.code ? ` (${err.code})` : ''}`
-        : err instanceof Error
-          ? err.message
-          : 'Error de red durante la sincronización.';
-    await markFailed(db, est, message);
+    await markFailed(db, est, syncErrorMessage(err, 'Error de red durante la sincronización.'), isUnauthorized(err));
     return false;
   }
 }
@@ -1380,9 +1398,11 @@ async function syncInventoryRecord(
       gps,
       fecha_captura: gps.fecha_captura,
       sector_codigo: inventory.sector_codigo,
-      priorizacion: inventory.priorizacion,
-      version_formula: inventory.version_formula,
+      ...(inventory.priorizacion
+        ? { priorizacion: inventory.priorizacion, version_formula: inventory.version_formula }
+        : {}),
       fotografias: inventory.manifest,
+      ...(establishment.cierre_autorizaciones ? { cierre_autorizaciones: establishment.cierre_autorizaciones } : {}),
       ...(establishment.encuesta_actor ? { encuesta_actor: establishment.encuesta_actor } : {}),
       ...inventoryPayloadTextFields(establishment),
     };
@@ -1392,11 +1412,15 @@ async function syncInventoryRecord(
       if (!stagingRes.codigo || ['PEND', 'BORR'].includes(stagingRes.codigo)) {
         throw new Error('El servidor marcó la ficha como sincronizada sin devolver su código definitivo.');
       }
+      if (!inventory.priorizacion || !inventory.localResult) {
+        await markSynced(db, establishment.id, stagingRes.codigo);
+        return true;
+      }
       const serverState = await fetchInventoryPrioritizationResult(
         establishment.id,
         stagingRes.codigo,
         token,
-        inventory,
+        { priorizacion: inventory.priorizacion, localResult: inventory.localResult },
         adapter
       );
       if (
@@ -1418,16 +1442,18 @@ async function syncInventoryRecord(
     }
 
     const authoritativeResult = stagingRes.priorizacion_resultado;
-    if (!authoritativeResult) {
-      throw new Error('El servidor no devolvió el resultado autoritativo de priorización v1.');
-    }
-    await db.establishments.update(establishment.id, {
-      priorizacion_resultado: authoritativeResult,
-    });
-    if (!inventoryPrioritizationResultsMatch(inventory.localResult, authoritativeResult)) {
-      throw new Error(
-        `El resultado de priorización local (${inventory.localResult.puntaje_total}) no coincide con el del servidor (${authoritativeResult.puntaje_total}); el registro sigue guardado y no se finalizó la sincronización.`
-      );
+    if (inventory.localResult) {
+      if (!authoritativeResult) {
+        throw new Error('El servidor no devolvió el resultado autoritativo de priorización v1.');
+      }
+      await db.establishments.update(establishment.id, {
+        priorizacion_resultado: authoritativeResult,
+      });
+      if (!inventoryPrioritizationResultsMatch(inventory.localResult, authoritativeResult)) {
+        throw new Error(
+          `El resultado de priorización local (${inventory.localResult.puntaje_total}) no coincide con el del servidor (${authoritativeResult.puntaje_total}); el registro sigue guardado y no se finalizó la sincronización.`
+        );
+      }
     }
 
     if (!Array.isArray(stagingRes.missing_photos)) {
@@ -1464,24 +1490,25 @@ async function syncInventoryRecord(
       throw new Error('El commit no devolvió un código definitivo para la ficha.');
     }
     const committedResult = commitRes.establishment.priorizacion ?? authoritativeResult;
-    if (!inventoryPrioritizationResultsMatch(inventory.localResult, committedResult)) {
-      throw new Error('La priorización del commit no coincide con la fórmula local v1.');
+    if (inventory.localResult) {
+      if (!committedResult || !inventoryPrioritizationResultsMatch(inventory.localResult, committedResult)) {
+        throw new Error('La priorización del commit no coincide con la fórmula local v1.');
+      }
     }
     await markSynced(
       db,
       establishment.id,
       commitRes.establishment.codigo,
-      committedResult
+      inventory.localResult ? committedResult : undefined
     );
     return true;
   } catch (err) {
-    const message =
-      err instanceof ApiError
-        ? `${err.message}${err.code ? ` (${err.code})` : ''}`
-        : err instanceof Error
-          ? err.message
-          : 'Error de red durante la sincronización.';
-    await markFailed(db, establishment, message);
+    await markFailed(
+      db,
+      establishment,
+      syncErrorMessage(err, 'Error de red durante la sincronización.'),
+      isUnauthorized(err)
+    );
     return false;
   }
 }
@@ -1559,35 +1586,26 @@ async function syncInventoryEditRecord(
       queue.photo_order_ids ?? inventory.manifest.map((photo) => photo.id),
       token
     );
-    await markSynced(
-      db,
-      establishment.id,
-      response.establishment.codigo,
-      inventory.localResult
-    );
+    await markSynced(db, establishment.id, response.establishment.codigo);
     return true;
   } catch (err) {
-    const message =
-      err instanceof ApiError
-        ? `${err.message}${err.code ? ` (${err.code})` : ''}`
-        : err instanceof Error
-          ? err.message
-          : 'Error de red durante la sincronización de la edición.';
-    await markFailed(db, establishment, message);
+    await markFailed(
+      db,
+      establishment,
+      syncErrorMessage(err, 'Error de red durante la sincronización de la edición.'),
+      isUnauthorized(err)
+    );
     return false;
   }
 }
 
 function inventoryUpdatePayload(record: LocalEstablishmentRecord): InventoryUpdatePayload {
-  const scores = record.priorizacion;
   if (
     !record.tipo?.trim() ||
     !record.nombre.trim() ||
     !record.comuna_codigo ||
     !record.gps ||
-    !isValidInventoryGps(record.gps) ||
-    !scores ||
-    !isCompletePrioritization(scores)
+    !isValidInventoryGps(record.gps)
   ) {
     throw new Error('La edición no contiene los campos y datos GPS requeridos.');
   }
@@ -1597,11 +1615,7 @@ function inventoryUpdatePayload(record: LocalEstablishmentRecord): InventoryUpda
     comuna_codigo: record.comuna_codigo,
     barrio_codigo: record.barrio_codigo,
     gps: record.gps,
-    priorizacion: scores,
-    ...(record.priorizacion_observaciones !== undefined
-      ? { priorizacion_observaciones: compactObservations(record.priorizacion_observaciones) ?? {} }
-      : {}),
-    version_formula: INVENTORY_FORMULA_VERSION,
+    // The score is edited only from the admin panel; resending it from here could overwrite newer evaluations.
     ruta: record.ruta,
     subruta: record.subruta,
     descripcion: record.descripcion,
@@ -1647,6 +1661,7 @@ async function markSynced(
       codigo,
       sync_state: 'synced',
       encuesta_actor: null,
+      cierre_autorizaciones: null,
       sync_error: null,
       fecha_sincronizacion: nowIso,
       next_retry_at: null,
@@ -1669,13 +1684,28 @@ async function markSynced(
   });
 }
 
+function isUnauthorized(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 401;
+}
+
+// Keeps the server's own reason so the exact rejection stays visible on the record.
+function syncErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    if (err.status === 401) return `${SESSION_EXPIRED_MESSAGE} (rechazo del servidor 401: ${err.message})`;
+    return `${err.message}${err.code ? ` (${err.code})` : ''}`;
+  }
+  return err instanceof Error ? err.message : fallback;
+}
+
 async function markFailed(
   db: GeoLocalDatabase,
   est: LocalEstablishmentRecord,
-  errorMessage: string
+  errorMessage: string,
+  retryAfterLogin = false
 ): Promise<void> {
-  const attempts = (est.retry_count ?? 0) + 1;
-  const nextRetry = Date.now() + computeBackoffMs(attempts);
+  // An expired session says nothing about the record: don't back off, retry as soon as the user logs in.
+  const attempts = retryAfterLogin ? (est.retry_count ?? 0) : (est.retry_count ?? 0) + 1;
+  const nextRetry = retryAfterLogin ? Date.now() : Date.now() + computeBackoffMs(attempts);
   const nowIso = new Date().toISOString();
   await db.transaction('rw', db.establishments, db.syncQueue, async () => {
     await db.establishments.update(est.id, {
@@ -1693,6 +1723,11 @@ async function markFailed(
       updated_at: nowIso,
     });
   });
+}
+
+/** True while a sync run is sending records, so a version reload can wait for it. */
+export function isSyncRunning(): boolean {
+  return activeSyncPromise !== null;
 }
 
 export async function runPendingSyncQueue(

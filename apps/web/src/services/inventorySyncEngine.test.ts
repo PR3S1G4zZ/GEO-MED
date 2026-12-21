@@ -180,6 +180,46 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
     expect(await db.syncQueue.get(ESTABLISHMENT_ID)).toMatchObject({ status: 'pending' });
   });
 
+  it('envía el cierre privado sin encuesta, lo conserva mientras está pendiente y lo borra al confirmar', async () => {
+    const cierre = {
+      autoriza_datos: true, autoriza_imagen: true,
+      firma_data_url: 'data:image/png;base64,cHJ1ZWJh',
+      version_terminos: 'prueba-cierre-v1',
+    };
+    await saveLocalInventoryCharacterization({ ...makeSubmission(), cierre_autorizaciones: cierre }, db);
+    expect(await db.establishments.get(ESTABLISHMENT_ID)).toHaveProperty('cierre_autorizaciones', cierre);
+    expect(JSON.stringify(await loadLocalInventoryExplorerRecords(db))).not.toContain(cierre.firma_data_url);
+
+    const result = calculateInventoryPrioritization(SCORES);
+    const adapter: SyncAdapter = {
+      upsertStaging: vi.fn(async () => ({
+        already_synced: false, missing_photos: [], priorizacion_resultado: result,
+      })),
+      uploadStagedFile: vi.fn(),
+      commitStagedEstablishment: vi.fn(async () => ({
+        establishment: commitRecord(ESTABLISHMENT_ID, result), idempotent: false,
+      })),
+    };
+    expect(await syncOneRecord(ESTABLISHMENT_ID, 'test-token', { db, adapter, currentUser: CAPTURE_USER })).toBe(true);
+    const staged = vi.mocked(adapter.upsertStaging).mock.calls[0]?.[1];
+    expect(staged).toHaveProperty('cierre_autorizaciones', cierre);
+    expect(staged).not.toHaveProperty('encuesta_actor');
+    expect(await db.establishments.get(ESTABLISHMENT_ID)).toHaveProperty('cierre_autorizaciones', null);
+  });
+
+  it('no encola una ficha del nuevo cierre si falta una autorización o la matriz', async () => {
+    const cierre = {
+      autoriza_datos: true, autoriza_imagen: false,
+      firma_data_url: 'data:image/png;base64,cHJ1ZWJh', version_terminos: 'prueba-cierre-v1',
+    };
+    await expect(saveLocalInventoryCharacterization({ ...makeSubmission(), cierre_autorizaciones: cierre }, db))
+      .rejects.toThrow('ambas autorizaciones');
+    await expect(saveLocalInventoryCharacterization({
+      ...makeSubmission(), priorizacion: undefined, cierre_autorizaciones: { ...cierre, autoriza_imagen: true },
+    }, db)).rejects.toThrow('priorización');
+    expect(await db.syncQueue.get(ESTABLISHMENT_ID)).toBeUndefined();
+  });
+
   it('conserva UUID/manifiesto, envía la encuesta privada y la retira de la copia local tras sincronizar', async () => {
     const survey = {
       tipo_actor: 'Operador', tipo_documento: 'PA' as const, numero_documento: 'QA-001',
@@ -534,6 +574,22 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
     expect(createObjectURL).not.toHaveBeenCalled();
   });
 
+  it('protege una ficha guardada sin conexión de cambios o reapertura como borrador', async () => {
+    const submission = makeSubmission();
+    await saveLocalInventoryCharacterization(submission, db);
+    await expect(saveLocalInventoryCharacterization({ ...submission, nombre: 'No permitido' }, db)).rejects.toThrow('La ficha ya se guardó');
+    await expect(saveLocalInventoryDraft({ id: submission.id, nombre: 'No permitido', capturado_por_id: CAPTURE_USER_ID, capturado_por_nombre: CAPTURE_USER.nombre }, db)).rejects.toThrow('La ficha ya se guardó');
+    expect(await db.establishments.get(submission.id)).toMatchObject({ nombre: submission.nombre, sync_state: 'pending' });
+    expect(await db.syncQueue.get(submission.id)).toMatchObject({ status: 'pending', operation: 'create' });
+
+    await db.establishments.update(submission.id, { codigo: 'DEP-001', sync_state: 'synced' });
+    await expect(saveLocalInventoryEdit({
+      ...submission, codigo: 'DEP-001', fotografias_eliminadas: [],
+      fotografias: submission.fotografias.map((photo) => ({ ...photo, isNew: false })),
+      editor: CAPTURE_USER,
+    }, db)).rejects.toThrow('Solo una persona administradora');
+  });
+
   it('preserva campos y fotos al actualizar parcialmente un borrador offline', async () => {
     const photoBlob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' });
     await saveLocalInventoryDraft(
@@ -640,7 +696,7 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
     expect(adapter.upsertStaging).not.toHaveBeenCalled();
     expect(adapter.updateInventory).toHaveBeenCalledWith(
       ESTABLISHMENT_ID,
-      expect.objectContaining({ nombre: 'Equipamiento actualizado', gps: original.gps, priorizacion: SCORES }),
+      expect.objectContaining({ nombre: 'Equipamiento actualizado', gps: original.gps }),
       'admin-token'
     );
     const updatePayload = vi.mocked(adapter.updateInventory!).mock.calls[0]?.[1];
@@ -683,7 +739,7 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
         codigo: 'DEP-001',
         fotografias: [{ ...original.fotografias[0]!, isNew: false }],
         fotografias_eliminadas: [SECOND_PHOTO_ID],
-        editor: { ...CAPTURE_USER },
+        editor: { id: ADMIN_USER_ID, nombre: 'Admin de prueba', rol: 'administrador' },
       },
       db
     );
@@ -706,10 +762,10 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
     };
 
     expect(
-      await syncOneRecord(ESTABLISHMENT_ID, 'owner-token', { db, adapter, currentUser: CAPTURE_USER })
+      await syncOneRecord(ESTABLISHMENT_ID, 'owner-token', { db, adapter, currentUser: { id: ADMIN_USER_ID, nombre: 'Admin de prueba', rol: 'administrador' } })
     ).toBe(false);
     expect(
-      await syncOneRecord(ESTABLISHMENT_ID, 'owner-token', { db, adapter, currentUser: CAPTURE_USER })
+      await syncOneRecord(ESTABLISHMENT_ID, 'owner-token', { db, adapter, currentUser: { id: ADMIN_USER_ID, nombre: 'Admin de prueba', rol: 'administrador' } })
     ).toBe(true);
     expect(adapter.deleteInventoryPhoto).toHaveBeenCalledTimes(2);
     expect(adapter.deleteInventoryPhoto).toHaveBeenNthCalledWith(1, ESTABLISHMENT_ID, SECOND_PHOTO_ID, 'owner-token');
@@ -891,7 +947,7 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
       priorizacion_observaciones: { pertinencia: 'Observación actualizada en edición' },
       fotografias: fullSubmission.fotografias.map((p) => ({ ...p, isNew: false })),
       fotografias_eliminadas: [],
-      editor: CAPTURE_USER,
+      editor: { id: ADMIN_USER_ID, nombre: 'Admin de prueba', rol: 'administrador' },
     };
     await saveLocalInventoryEdit(edited, db);
     const editAdapter: SyncAdapter = {
@@ -905,7 +961,7 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
       reorderInventoryPhotos: vi.fn(),
     };
     expect(
-      await syncOneRecord(ESTABLISHMENT_ID, 'tok', { db, adapter: editAdapter, currentUser: CAPTURE_USER })
+      await syncOneRecord(ESTABLISHMENT_ID, 'tok', { db, adapter: editAdapter, currentUser: { id: ADMIN_USER_ID, nombre: 'Admin de prueba', rol: 'administrador' } })
     ).toBe(true);
     expect(editAdapter.updateInventory).toHaveBeenCalledWith(
       ESTABLISHMENT_ID,
@@ -913,12 +969,16 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
         formalidad_estado: 'organizacion_comunitaria',
         rnt_estado: 'no_aplica',
         rnt: null,
-        priorizacion_observaciones: { pertinencia: 'Observación actualizada en edición' },
       }),
       'tok'
     );
+    // The score and its notes are edited only from the admin panel, so a ficha edit never resends them.
+    const editPayload = vi.mocked(editAdapter.updateInventory!).mock.calls[0]?.[1];
+    expect(editPayload).not.toHaveProperty('priorizacion');
+    expect(editPayload).not.toHaveProperty('priorizacion_observaciones');
+    expect(editPayload).not.toHaveProperty('version_formula');
 
-    // Clearing priorizacion_observaciones to null/empty sends explicit {} so server PATCH clears prior observations.
+    // Clearing local notes must not leak an empty map to the server either.
     await saveLocalInventoryEdit(
       {
         ...edited,
@@ -928,15 +988,15 @@ describe('persistencia y sincronización local de ficha de inventario', () => {
       },
       db
     );
-    await syncOneRecord(ESTABLISHMENT_ID, 'tok', { db, adapter: editAdapter, currentUser: CAPTURE_USER });
+    await syncOneRecord(ESTABLISHMENT_ID, 'tok', { db, adapter: editAdapter, currentUser: { id: ADMIN_USER_ID, nombre: 'Admin de prueba', rol: 'administrador' } });
     expect(editAdapter.updateInventory).toHaveBeenLastCalledWith(
       ESTABLISHMENT_ID,
       expect.objectContaining({
         rnt: null,
         seguridad_detalle: null,
-        priorizacion_observaciones: {},
       }),
       'tok'
     );
+    expect(vi.mocked(editAdapter.updateInventory!).mock.calls.at(-1)?.[1]).not.toHaveProperty('priorizacion_observaciones');
   });
 });

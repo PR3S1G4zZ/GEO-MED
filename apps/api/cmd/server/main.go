@@ -57,7 +57,7 @@ func main() {
 
 	repo := postgres.NewRepository(pool)
 	authSvc := application.NewAuthService(repo, cfg.JWTSecret, cfg.FileSigningSecret, cfg.JWTTTLHours)
-	syncSvc := application.NewSyncService(repo, fileStore, cfg.MaxUploadBytes)
+	syncSvc := application.NewSyncService(repo, fileStore, cfg.MaxUploadBytes, cfg.InventoryClosure)
 	estSvc := application.NewEstablishmentService(repo, authSvc)
 	exporter := arcgis.NewExporter()
 	adminSvc := application.NewAdminService(repo, exporter)

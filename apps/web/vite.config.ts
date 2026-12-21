@@ -7,7 +7,8 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
+      injectRegister: null,
       includeAssets: ['favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png'],
       manifest: {
         id: '/',
@@ -42,6 +43,10 @@ export default defineConfig({
         ],
       },
       workbox: {
+        clientsClaim: true,
+        skipWaiting: false,
+        // Reloads tabs still running a version that cannot update itself.
+        importScripts: ['sw-takeover.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}', 'territorio/*.geojson'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
@@ -61,7 +66,8 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /\/api\/v1\/catalogs\/.*/i,
+            // Keep authorization policy out of the service worker cache.
+            urlPattern: /\/api\/v1\/catalogs\/(?!inventory-closure\/current(?:\?|$)).*/i,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-catalogs-cache',

@@ -1,4 +1,4 @@
-import type { PublicEstablishment } from '../types/establishment';
+import type { PublicEstablishment } from '../../types/establishment';
 
 function makeStorefrontSvg(
   awningColor: string,
@@ -21,9 +21,9 @@ function makeStorefrontSvg(
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-// Datos sintéticos de demostración (solo activos cuando VITE_DEMO_MODE=true o en vista previa sin backend).
+// Puntos de ejemplo solo para las pruebas automáticas; la app no los usa.
 // Usan códigos y coordenadas reales de Medellín y Santa Elena para verificar clustering, etiquetas y filtros.
-export const DEMO_ESTABLISHMENTS: PublicEstablishment[] = [
+export const SAMPLE_ESTABLISHMENTS: PublicEstablishment[] = [
   {
     id: '00000000-0000-4000-8000-000000001001',
     codigo: '1001',

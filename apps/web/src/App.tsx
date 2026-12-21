@@ -1,8 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { DEMO_ESTABLISHMENTS } from './data/demoEstablishments';
 import { apiClient } from './services/apiClient';
+import { mergePrivateInventoryDetail } from './services/inventoryPrivateView';
 import { localDb, requestPersistentStorageInfo, type LocalEstablishmentRecord } from './db/localDb';
 import {
   loadLocalEstablishmentsForMap,
@@ -17,6 +17,7 @@ import {
 import { loadLocalInventoryExplorerRecords } from './services/inventoryRecords';
 import { loadInventoryEditSubmission } from './services/inventoryEditLoader';
 import { useAppStore, type AuthSession } from './store/useAppStore';
+import { isTokenExpired } from './utils/session';
 import { useIsMobile } from './hooks/useIsMobile';
 import { CartographicMap } from './components/map/CartographicMap';
 import { useBoundaryData } from './components/map/useTerritorialBoundaries';
@@ -36,6 +37,7 @@ import {
 } from './components/form/CharacterizationFormDialog';
 import { SyncQueueDrawer } from './components/sync/SyncQueueDrawer';
 import { AuthLoginDialog } from './components/auth/AuthLoginDialog';
+import { ChangePasswordDialog } from './components/auth/ChangePasswordDialog';
 import type { InventoryCaptureDraft, InventoryCaptureSubmission, InventoryExplorerRecord } from './types/inventory';
 import type { PublicEstablishment } from './types/establishment';
 
@@ -67,7 +69,6 @@ export function App() {
     properties.codigo === veredaFilter && properties.comunaCodigo === comunaFilter);
   const setIsOnline = useAppStore((s) => s.setIsOnline);
   const isOnline = useAppStore((s) => s.isOnline);
-  const demoModeEnabled = useAppStore((s) => s.demoModeEnabled);
   const createModalOpen = useAppStore((s) => s.createModalOpen);
   const setCreateModalOpen = useAppStore((s) => s.setCreateModalOpen);
   const loginModalOpen = useAppStore((s) => s.loginModalOpen);
@@ -85,6 +86,15 @@ export function App() {
   const [inventoryFormOpen, setInventoryFormOpen] = useState(false);
   const [inventoryInitialDraft, setInventoryInitialDraft] = useState<InventoryResumableDraft | null>(null);
   const [inventoryInitialRecord, setInventoryInitialRecord] = useState<InventoryEditableRecord | null>(null);
+  const closingPolicy = useQuery({
+    queryKey: ['inventory-closing-policy'],
+    queryFn: ({ signal }) => apiClient.fetchInventoryClosingPolicy(signal),
+    enabled: inventoryFormOpen && !inventoryInitialRecord && isOnline,
+    refetchOnReconnect: true,
+    retry: false,
+    staleTime: 0,
+    gcTime: 60 * 60 * 1000,
+  });
   const [inventoryEditLoading, setInventoryEditLoading] = useState(false);
   const [inventoryEditError, setInventoryEditError] = useState<string | null>(null);
   const [legacyDraftId, setLegacyDraftId] = useState<string | null>(null);
@@ -115,10 +125,32 @@ export function App() {
     []
   );
 
+  // Unsent records stay listed with no session or under another account, so nothing captured on
+  // this device looks lost; drafts, synced rows and every action stay limited to their owner.
   const visibleLocalRecords = useMemo(
-    () => localRecords.filter((record) => canAccessLocalRecord(record, authSession)),
+    () =>
+      localRecords.filter(
+        (record) =>
+          ['pending', 'failed', 'syncing'].includes(record.sync_state) ||
+          canAccessLocalRecord(record, authSession)
+      ),
     [localRecords, authSession]
   );
+
+  useEffect(() => {
+    const token = authSession?.token;
+    if (!token) return undefined;
+    const check = () => {
+      if (isTokenExpired(token)) useAppStore.getState().expireSession(undefined, token);
+    };
+    check();
+    const timer = window.setInterval(check, 30_000);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [authSession?.token]);
 
   const localMapRecords = useLiveQuery(
     () => loadLocalEstablishmentsForMap(),
@@ -138,15 +170,12 @@ export function App() {
   );
 
   const query = useQuery({
-    queryKey: ['public-establishments', demoModeEnabled],
+    queryKey: ['public-establishments'],
     queryFn: async (): Promise<PublicEstablishment[]> => {
-      if (demoModeEnabled) {
-        return DEMO_ESTABLISHMENTS;
-      }
       const res = await apiClient.fetchPublicEstablishments();
       return res.items;
     },
-    retry: demoModeEnabled ? false : 1,
+    retry: 1,
   });
 
   // Public inventory rows come from the public API projection. Local private fields
@@ -469,32 +498,22 @@ export function App() {
     if (!selectedInventory) return;
     const source = localRecordById.get(selectedInventory.id.toLowerCase());
     const user = authSession?.user;
-    if (!source || !user || !authSession?.token) return;
-    const isOwner = source.capturado_por_id === user.id;
-    const canManage = isOwner || user.rol === 'administrador';
-    if (!canManage) return;
+    if (!user || !authSession?.token) return;
 
-    if (
-      ['draft', 'pending', 'failed'].includes(source.sync_state) &&
-      ['BORR', 'PEND'].includes(source.codigo) &&
-      isOwner
-    ) {
-      const details = localInventoryRecords.find((record) => record.id === source.id);
-      if (!details) return;
-      setInventoryInitialRecord(null);
-      formSessionRef.current = authSession;
-      setInventoryInitialDraft(toInventoryResumableDraft(source, details));
-      setInventoryFormOpen(true);
+    if (source?.sync_state === 'draft') {
+      await handleResumeDraft(source.id);
       return;
     }
 
-    if (source.sync_state !== 'synced') return;
+    if (user.rol !== 'administrador' ||
+      (source && source.sync_state !== 'synced') ||
+      (!source && !selectedInventory.sector_codigo)) return;
     const requestId = ++inventoryEditRequestRef.current;
     setInventoryEditLoading(true);
     setInventoryEditError(null);
     try {
       const loadedRecord = await loadInventoryEditSubmission(
-        source.id,
+        selectedInventory.id,
         { id: user.id, nombre: user.nombre, rol: user.rol },
         authSession.token
       );
@@ -504,9 +523,9 @@ export function App() {
       setInventoryInitialRecord({
         ...loadedRecord,
         creado_por_nombre: loadedRecord.capturado_por_nombre,
-        fecha_captura: source.fecha_captura ?? loadedRecord.gps.fecha_captura,
-        updated_at: source.updated_at,
-        sync_state: source.sync_state,
+        fecha_captura: source?.fecha_captura ?? loadedRecord.gps.fecha_captura,
+        updated_at: source?.updated_at,
+        sync_state: 'synced',
       });
       setInventoryFormOpen(true);
     } catch (error) {
@@ -520,21 +539,14 @@ export function App() {
     } finally {
       if (inventoryEditRequestRef.current === requestId) setInventoryEditLoading(false);
     }
-  }, [selectedInventory, localRecordById, authSession, localInventoryRecords]);
+  }, [selectedInventory, localRecordById, authSession, handleResumeDraft]);
 
   const canEditSelectedInventory = (() => {
     if (!selectedInventory || !authSession?.user.id) return false;
     const source = localRecordById.get(selectedInventory.id.toLowerCase());
-    if (!source?.capturado_por_id) return false;
-    const isOwner = source.capturado_por_id === authSession.user.id;
-    const canManage = isOwner || authSession.user.rol === 'administrador';
-    if (!canManage) return false;
-    if (source.sync_state === 'synced') return true;
-    return (
-      isOwner &&
-      ['draft', 'pending', 'failed'].includes(source.sync_state) &&
-      ['BORR', 'PEND'].includes(source.codigo)
-    );
+    if (source?.sync_state === 'draft') return canAccessLocalRecord(source, authSession);
+    if (authSession.user.rol !== 'administrador') return false;
+    return source ? source.sync_state === 'synced' : Boolean(selectedInventory.sector_codigo);
   })();
 
   const inventoryMapRecords = inventoryWorkspaceOpen
@@ -550,11 +562,13 @@ export function App() {
   );
 
   const deduplicatedInventoryMapRecords = useMemo(
-    () =>
-      inventoryMapRecords.filter(
-        (record) => !establishmentIdsOnMap.has(record.id.toLowerCase())
-      ),
-    [inventoryMapRecords, establishmentIdsOnMap]
+    () => inventoryMapRecords
+      .filter((record) => !establishmentIdsOnMap.has(record.id.toLowerCase()))
+      // An offline draft can preview its local cover; a synced point must not show a stale local photo.
+      .map((record) => record.foto_portada_blob && localRecordById.get(record.id.toLowerCase())?.sync_state === 'synced'
+        ? { ...record, foto_portada_blob: null }
+        : record),
+    [inventoryMapRecords, establishmentIdsOnMap, localRecordById]
   );
 
   if (viewMode === 'admin') {
@@ -570,6 +584,7 @@ export function App() {
           <AdminDashboard />
         </Suspense>
         <AuthLoginDialog open={loginModalOpen} onOpenChange={setLoginModalOpen} />
+        <ChangePasswordDialog />
       </>
     );
   }
@@ -582,6 +597,7 @@ export function App() {
             {selectedInventory ? (
               <InventoryDetailWorkspace
                 record={selectedInventory}
+                token={authSession?.token}
                 onClose={closeInventoryDetail}
                 onCenterMap={() => centerInventoryOnMap(selectedInventory)}
                 onEdit={canEditSelectedInventory && !inventoryEditLoading ? resumeSelectedInventory : undefined}
@@ -628,7 +644,6 @@ export function App() {
         <CartographicMap
           establishments={filteredEstablishments}
           pendingCount={pendingCount}
-          demoMode={demoModeEnabled}
           comunaCodigo={comunaFilter}
           barrioCodigo={veredaFilter || barrioFilter}
           inventoryRecords={deduplicatedInventoryMapRecords}
@@ -656,6 +671,7 @@ export function App() {
           {selectedInventory ? (
             <InventoryDetailWorkspace
               record={selectedInventory}
+              token={authSession?.token}
               onClose={closeInventoryDetail}
               onCenterMap={() => centerInventoryOnMap(selectedInventory)}
               onEdit={canEditSelectedInventory && !inventoryEditLoading ? resumeSelectedInventory : undefined}
@@ -722,6 +738,7 @@ export function App() {
         initialRecord={privateFormSessionMatches ? inventoryInitialRecord : null}
         onSubmitRecord={handleInventorySubmit}
         onSaveDraft={handleInventorySaveDraft}
+        closingPolicy={closingPolicy.isError && isOnline ? undefined : closingPolicy.data}
         onUpdateRecord={handleInventoryUpdate}
         onRequestLogin={() => setLoginModalOpen(true)}
         externalModalOpen={loginModalOpen}
@@ -731,6 +748,10 @@ export function App() {
         open={syncDrawerOpen}
         onOpenChange={setSyncDrawerOpen}
         records={visibleLocalRecords}
+        canManage={(record) => canAccessLocalRecord(record, authSession)}
+        collectorAccess={authSession?.user.rol === 'recolector'
+          ? { userId: authSession.user.id, token: authSession.token }
+          : undefined}
         isOnline={isOnline}
         isSyncing={isSyncing}
         isAuthenticated={Boolean(authSession?.token)}
@@ -764,6 +785,7 @@ export function App() {
       />
 
       <AuthLoginDialog open={loginModalOpen} onOpenChange={setLoginModalOpen} />
+      <ChangePasswordDialog />
     </div>
   );
 }
@@ -824,6 +846,7 @@ function toInventoryResumableDraft(
 
 function InventoryDetailWorkspace({
   record,
+  token,
   onClose,
   onCenterMap,
   onEdit,
@@ -831,15 +854,36 @@ function InventoryDetailWorkspace({
   editError,
 }: {
   record: InventoryViewerItem;
+  token: string | undefined;
   onClose: () => void;
   onCenterMap: () => void;
   onEdit?: () => void;
   isLoadingEdit: boolean;
   editError: string | null;
 }) {
+  // Sin copia local (otro dispositivo o datos borrados) la ficha pública solo trae coordenadas:
+  // el detalle privado del servidor aporta la priorización y el resto de la ficha.
+  const isCommitted = Boolean(record.codigo) && record.codigo !== 'PEND' && record.codigo !== 'BORR';
+  const privateDetail = useQuery({
+    queryKey: ['inventory-private-detail', record.id, token],
+    queryFn: ({ signal }) => apiClient.fetchInventoryDetail(record.id, token as string, signal),
+    enabled: Boolean(token) && isCommitted,
+    retry: false,
+    staleTime: 30_000,
+  });
+  const detailRecord = useMemo(
+    () => (privateDetail.data ? mergePrivateInventoryDetail(record, privateDetail.data.establishment) : record),
+    [record, privateDetail.data]
+  );
+
   return (
     <div className="relative min-h-0 flex-1">
-      <InventoryDetailPanel record={record} onClose={onClose} onCenterMap={onCenterMap} onEdit={onEdit} />
+      <InventoryDetailPanel
+        record={detailRecord}
+        onClose={onClose}
+        onCenterMap={onCenterMap}
+        onEdit={onEdit}
+      />
       {isLoadingEdit && (
         <p role="status" className="absolute inset-x-3 bottom-3 z-10 rounded-xl border border-border-subtle bg-surface/95 px-4 py-3 text-xs font-semibold text-ink-secondary shadow-float">
           Consultando la ficha privada y sus fotos con tu sesión institucional…

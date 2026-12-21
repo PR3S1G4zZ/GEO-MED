@@ -66,28 +66,34 @@ export async function loadInventoryEditSubmission(
   const ficha = establishment.ficha;
   if (!ficha?.tipo?.trim()) throw new Error('La ficha no contiene el tipo de inventario.');
 
-  const latestEvaluation = selectLatestInventoryPrioritizationEvaluation(establishment.priorizaciones);
-  if (latestEvaluation.version_formula !== INVENTORY_FORMULA_VERSION) {
-    throw new Error(`No se puede editar una ficha con fórmula ${latestEvaluation.version_formula}.`);
-  }
-  const scores: InventoryPrioritizationScores = {
-    pertinencia: latestEvaluation.pertinencia,
-    accesibilidad: latestEvaluation.accesibilidad,
-    sostenibilidad: latestEvaluation.sostenibilidad,
-    calidad_seguridad: latestEvaluation.calidad_seguridad,
-    logistica: latestEvaluation.logistica,
-    articulacion: latestEvaluation.articulacion,
-    promocion: latestEvaluation.promocion,
-  };
-  const localResult = calculateInventoryPrioritization(scores);
-  if (
-    !inventoryPrioritizationResultsMatch(localResult, {
-      version_formula: latestEvaluation.version_formula,
-      puntaje_total: latestEvaluation.puntaje_total,
-      clasificacion: latestEvaluation.clasificacion,
-    })
-  ) {
-    throw new Error('La priorización guardada no coincide con la fórmula v1 de este cliente.');
+  // The score is optional: it is filled in from the admin panel after the field capture.
+  const latestEvaluation = establishment.priorizaciones?.length
+    ? selectLatestInventoryPrioritizationEvaluation(establishment.priorizaciones)
+    : null;
+  let scores: InventoryPrioritizationScores | undefined;
+  if (latestEvaluation) {
+    if (latestEvaluation.version_formula !== INVENTORY_FORMULA_VERSION) {
+      throw new Error(`No se puede editar una ficha con fórmula ${latestEvaluation.version_formula}.`);
+    }
+    scores = {
+      pertinencia: latestEvaluation.pertinencia,
+      accesibilidad: latestEvaluation.accesibilidad,
+      sostenibilidad: latestEvaluation.sostenibilidad,
+      calidad_seguridad: latestEvaluation.calidad_seguridad,
+      logistica: latestEvaluation.logistica,
+      articulacion: latestEvaluation.articulacion,
+      promocion: latestEvaluation.promocion,
+    };
+    const localResult = calculateInventoryPrioritization(scores);
+    if (
+      !inventoryPrioritizationResultsMatch(localResult, {
+        version_formula: latestEvaluation.version_formula,
+        puntaje_total: latestEvaluation.puntaje_total,
+        clasificacion: latestEvaluation.clasificacion,
+      })
+    ) {
+      throw new Error('La priorización guardada no coincide con la fórmula v1 de este cliente.');
+    }
   }
 
   const fotografias = await hydratePhotos(establishmentId, establishment.fotografias, token, adapter);
@@ -127,9 +133,13 @@ export async function loadInventoryEditSubmission(
     acuerdos: ficha.acuerdos ?? null,
     acuerdos_autorizacion_detalle: ficha.acuerdos_autorizacion_detalle ?? null,
     sector_codigo: establishment.sector_codigo,
-    priorizacion: scores,
-    priorizacion_observaciones: latestEvaluation.observaciones ?? null,
-    version_formula: INVENTORY_FORMULA_VERSION,
+    ...(scores
+      ? {
+          priorizacion: scores,
+          priorizacion_observaciones: latestEvaluation?.observaciones ?? null,
+          version_formula: INVENTORY_FORMULA_VERSION,
+        }
+      : {}),
     fotografias,
     gps,
     capturado_por_id: establishment.creado_por,

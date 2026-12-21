@@ -395,7 +395,7 @@ func (r *Repository) RetrySyncJob(ctx context.Context, jobID uuid.UUID) (*domain
 		    ultimo_error = NULL,
 		    proximo_reintento = NOW(),
 		    actualizado_en = NOW()
-		WHERE id = $1
+		WHERE id = $1 AND estado IN ('fallido', 'pendiente')
 		RETURNING id, establecimiento_id, destino, estado, intentos, ultimo_error, proximo_reintento, creado_en, actualizado_en
 	`, jobID).Scan(
 		&j.ID, &j.EstablecimientoID, &j.Destino, &j.Estado, &j.Intentos,
@@ -403,6 +403,10 @@ func (r *Repository) RetrySyncJob(ctx context.Context, jobID uuid.UUID) (*domain
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
+			var exists bool
+			if qErr := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM trabajos_sincronizacion WHERE id = $1)`, jobID).Scan(&exists); qErr == nil && exists {
+				return nil, fmt.Errorf("%w: solo se reencolan trabajos fallidos o pendientes", domain.ErrConflict)
+			}
 			return nil, domain.ErrNotFound
 		}
 		return nil, err

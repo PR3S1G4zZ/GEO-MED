@@ -44,11 +44,7 @@ npm install
 npm run dev
 ```
 
-Abre `http://localhost:5173`. Para vista previa de demostración sin base de datos activa:
-
-```bash
-VITE_DEMO_MODE=true npm run dev
-```
+Abre `http://localhost:5173`.
 
 ## 5. Ejecutar pruebas
 

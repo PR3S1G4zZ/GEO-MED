@@ -93,6 +93,123 @@ describe('AdminDashboard (F6)', () => {
     expect(screen.getByRole('button', { name: /Exportar inventario autorizado/i })).toBeInTheDocument();
   });
 
+  it('integra Usuarios junto a Establecimientos sin perder los filtros del listado', async () => {
+    const user = userEvent.setup();
+    useAppStore.setState({ authSession: { token: 'admin-ficticio', user: {
+      id: 'a1', email: 'admin@example.invalid', nombre: 'Admin QA', rol: 'administrador',
+    }}});
+    vi.spyOn(apiClient, 'fetchAdminMetrics').mockResolvedValue({
+      total_activos: 0, total_inactivos: 0, recientes_7_dias: 0, pendientes_arcgis: 0, errores_sync: 0, por_territorio: [],
+    });
+    vi.spyOn(apiClient, 'fetchAdminEstablishments').mockResolvedValue({ total: 0, items: [] });
+    vi.spyOn(apiClient, 'fetchSyncJobs').mockResolvedValue({ items: [] });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ items: [], has_more: false }));
+
+    renderWithQuery(<AdminDashboard />);
+    expect(await screen.findByRole('searchbox')).toBeVisible();
+    await user.type(screen.getByRole('searchbox'), 'Jardín');
+    await user.selectOptions(screen.getByLabelText('Filtrar por estado'), 'inactivo');
+    await user.click(screen.getByRole('tab', { name: 'Usuarios' }));
+    expect(await screen.findByRole('heading', { name: 'Equipo de recolección' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Inventario territorial' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Volver al inventario' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /^Establecimientos/ }));
+    expect(screen.getByRole('searchbox')).toHaveValue('Jardín');
+    expect(screen.getByLabelText('Filtrar por estado')).toHaveValue('inactivo');
+  });
+
+  it('conserva el Anexo B en su propia pestaña administrativa, sin guardar respuestas', async () => {
+    const user = userEvent.setup();
+    useAppStore.setState({ authSession: { token: 'admin-ficticio', user: {
+      id: 'a1', email: 'admin@example.invalid', nombre: 'Admin QA', rol: 'administrador',
+    }}});
+    vi.spyOn(apiClient, 'fetchAdminMetrics').mockResolvedValue({
+      total_activos: 0, total_inactivos: 0, recientes_7_dias: 0, pendientes_arcgis: 0, errores_sync: 0, por_territorio: [],
+    });
+    vi.spyOn(apiClient, 'fetchAdminEstablishments').mockResolvedValue({ total: 0, items: [] });
+    vi.spyOn(apiClient, 'fetchSyncJobs').mockResolvedValue({ items: [] });
+
+    renderWithQuery(<AdminDashboard />);
+    expect(screen.queryByRole('heading', { name: 'Encuesta del actor del punto' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Anexo B' }));
+    expect(await screen.findByRole('heading', { name: 'Encuesta del actor del punto' })).toBeVisible();
+    expect(screen.getByText(/segunda fase, solo a los puntos que cumplen/)).toBeVisible();
+    expect(screen.getByText('Diligenciar encuesta')).toBeVisible();
+  });
+
+  it('abre únicamente la cuenta exacta desde la autoría de una ficha', async () => {
+    const user = userEvent.setup();
+    const authorId = '10000000-0000-4000-8000-000000000041';
+    const account = { id: authorId, nombre: 'Recolector actual', email: 'campo@example.invalid', rol: 'recolector', activo: false };
+    const row = {
+      id: '10000000-0000-4000-8000-000000000043', codigo: '1001', nombre: 'Jardín de prueba',
+      responsable: 'Responsable', comuna_codigo: '90', comuna_nombre: 'Santa Elena', barrio_codigo: null, barrio_nombre: null,
+      latitud: 6.2, longitud: -75.5, precision_gps: 8, fecha_captura: '2026-12-12T10:00:00Z',
+      estado: 'activo' as const, fotografia_url: null, miniatura_url: null, firma_url: null,
+      sync_state: 'synced' as const, actualizado_en: '2026-12-12T10:00:00Z',
+      creado_por: authorId, creado_por_nombre: 'Autoría histórica',
+    };
+    useAppStore.setState({ authSession: { token: 'admin-ficticio', user: {
+      id: 'a1', email: 'admin@example.invalid', nombre: 'Admin QA', rol: 'administrador',
+    }}});
+    vi.spyOn(apiClient, 'fetchAdminMetrics').mockResolvedValue({
+      total_activos: 1, total_inactivos: 0, recientes_7_dias: 1, pendientes_arcgis: 0, errores_sync: 0, por_territorio: [],
+    });
+    vi.spyOn(apiClient, 'fetchAdminEstablishments').mockResolvedValue({ total: 1, items: [row] });
+    vi.spyOn(apiClient, 'fetchSyncJobs').mockResolvedValue({ items: [] });
+    vi.spyOn(apiClient, 'fetchAdminDetail').mockResolvedValue({ establishment: row, audit: [] });
+    const load = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, request) => {
+      expect(request?.method).toBeUndefined();
+      if (String(path).endsWith(`?id=${authorId}`)) return Response.json({ items: [account], has_more: false });
+      if (String(path).includes(`/admin/users/${authorId}/establishments?`)) return Response.json({ items: [row], total: 1 });
+      return Response.json({ items: [], has_more: false });
+    });
+
+    renderWithQuery(<AdminDashboard />);
+    await user.click(await screen.findByRole('button', { name: /Inspeccionar/ }));
+    await user.click(await screen.findByRole('button', { name: 'Ver cuenta de Autoría histórica' }));
+    expect(await screen.findByText('campo@example.invalid')).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Usuarios' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const inspectFromAccount = await screen.findByRole('button', { name: 'Inspeccionar Jardín de prueba' });
+    expect(load.mock.calls.every(([path]) => String(path).endsWith(`?id=${authorId}`) ||
+      String(path).includes(`/admin/users/${authorId}/establishments?`) ||
+      String(path).includes(`/admin/users/${authorId}/activity?`))).toBe(true);
+    await user.click(inspectFromAccount);
+    expect(await screen.findByRole('dialog', { name: 'Jardín de prueba' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Volver al listado' }));
+    expect(screen.getByRole('tab', { name: 'Usuarios' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('campo@example.invalid')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Inspeccionar Jardín de prueba' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Ver todos los usuarios' }));
+    expect(await screen.findByText('No hay recolectores en esta página.')).toBeVisible();
+  });
+
+  it('distingue la última evaluación de cero de una ficha sin evaluación', async () => {
+    const basic = {
+      codigo: 'DEP-100', responsable: 'Responsable', comuna_codigo: '10', comuna_nombre: 'La Candelaria',
+      barrio_codigo: null, barrio_nombre: null, latitud: 6.2, longitud: -75.5, precision_gps: 8,
+      fecha_captura: '2026-12-12T10:00:00Z', estado: 'activo' as const, fotografia_url: null,
+      miniatura_url: null, firma_url: null, sync_state: 'synced' as const, actualizado_en: '2026-12-12T10:01:00Z',
+    };
+    const scores = { pertinencia: 0, accesibilidad: 0, sostenibilidad: 0, calidad_seguridad: 0, logistica: 0, articulacion: 0, promocion: 0, version_formula: 'f1' };
+    const evaluated = { ...basic, id: 'row-1', nombre: 'Ficha evaluada', priorizaciones: [
+      { ...scores, puntaje_total: 88, clasificacion: 'incluida' as const, creado_en: '2026-12-10T12:00:00Z' },
+      { ...scores, puntaje_total: 0, clasificacion: 'solo_inventario' as const, creado_en: '2026-12-12T12:00:00Z' },
+    ]};
+    vi.spyOn(apiClient, 'fetchAdminEstablishments').mockResolvedValue({ total: 2, items: [
+      evaluated, { ...basic, id: 'row-2', codigo: 'DEP-101', nombre: 'Ficha sin evaluar' },
+    ]});
+    vi.spyOn(apiClient, 'fetchSyncJobs').mockResolvedValue({ items: [] });
+    useAppStore.setState({ authSession: { token: 'adm-jwt', user: { id: 'u2', email: 'admin@medellin.local', nombre: 'Admin', rol: 'administrador' } } });
+    renderWithQuery(<AdminDashboard />);
+    const row = await screen.findByRole('row', { name: /Ficha evaluada/i });
+    expect(within(row).getByText(/0 \/ 100 · Solo inventario/i)).toBeVisible();
+    expect(within(row).queryByText(/88 \/ 100/)).not.toBeInTheDocument();
+    const unscored = screen.getByRole('row', { name: /Ficha sin evaluar/i });
+    expect(within(unscored).getByText('Sin evaluación')).toBeVisible();
+  });
+
   it('descarga inventario-autorizado-medellin.geojson con Exportar inventario autorizado, maneja errores y mantiene GeoJSON/Esri JSON', async () => {
     const user = userEvent.setup();
     vi.spyOn(apiClient, 'fetchAdminMetrics').mockResolvedValue({

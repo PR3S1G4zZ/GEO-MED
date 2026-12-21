@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Camera, MapPin, Search, SlidersHorizontal } from 'lucide-react';
+import { Camera, ChevronDown, MapPin, Search, SlidersHorizontal } from 'lucide-react';
 import {
   INVENTORY_SECTOR_CODES,
   INVENTORY_SECTOR_LABELS,
   type InventoryAccesibilidadDetalle,
-  type InventoryClassification,
   type InventoryGpsCapture,
   type InventoryOperacionDetalle,
   type InventoryPrioritizationDraftScores,
@@ -257,6 +256,8 @@ export function InventoryExplorer({ records, selectedId = null, onSelect, onCent
     setMinimumScore('');
     setSortBy('default');
   };
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activeFilterCount = [sectorFilter, routeFilter, subrouteFilter, comunaFilter, minimumScore, sortBy !== 'default' ? sortBy : ''].filter(Boolean).length;
   const hasFilters = Boolean(
     query || sectorFilter || routeFilter || subrouteFilter || comunaFilter || minimumScore || sortBy !== 'default'
   );
@@ -277,6 +278,17 @@ export function InventoryExplorer({ records, selectedId = null, onSelect, onCent
             <label className="sr-only" htmlFor="inventory-search">Buscar fichas por nombre, ruta o dirección</label>
             <input id="inventory-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Nombre, código, ruta o dirección" className="min-h-11 w-full rounded-xl border border-border-strong bg-canvas pl-9 pr-3 text-base text-ink-primary placeholder:text-ink-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue md:text-sm" />
           </div>
+          <button
+            type="button"
+            onClick={() => setFiltersOpen((open) => !open)}
+            aria-expanded={filtersOpen}
+            aria-controls="inventory-filters"
+            className="flex min-h-11 items-center justify-between rounded-xl border border-border-strong bg-surface px-3 text-sm font-semibold text-ink-primary sm:hidden"
+          >
+            <span>Filtros{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+            <ChevronDown className={`h-4 w-4 text-brand-blue transition-transform ${filtersOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+          <div id="inventory-filters" className={`${filtersOpen ? 'grid' : 'hidden'} gap-2 sm:col-span-2 sm:grid sm:grid-cols-2`}>
           <div>
             <label htmlFor="inventory-filter-sector" className="mb-1 block text-xs font-semibold text-ink-secondary">Sector</label>
             <select id="inventory-filter-sector" value={sectorFilter} onChange={(event) => setSectorFilter(event.target.value as InventorySectorCode | '')} className="min-h-11 w-full rounded-xl border border-border-strong bg-surface px-3 text-sm text-ink-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue">
@@ -319,6 +331,7 @@ export function InventoryExplorer({ records, selectedId = null, onSelect, onCent
               <option value="name_asc">Nombre (A–Z)</option>
             </select>
           </div>
+          </div>
         </div>
         {hasFilters && <button type="button" onClick={clearFilters} className="mt-2 min-h-11 rounded-full px-3 text-sm font-semibold text-accent hover:bg-accent-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue">Limpiar filtros</button>}
       </header>
@@ -344,7 +357,6 @@ export function InventoryExplorer({ records, selectedId = null, onSelect, onCent
 }
 
 function InventoryCard({ record, selected, onSelect, onCenterMap }: { record: InventoryViewerItem; selected: boolean; onSelect: () => void; onCenterMap?: () => void }) {
-  const result = record.priorizacion_resultado;
   const routeSummary = [record.ruta, record.subruta].filter(Boolean).join(' · ');
   const sectorLabel = record.sector_codigo ? INVENTORY_SECTOR_LABELS[record.sector_codigo] : 'Sin ruta asignada';
   const showCodeBadge =
@@ -372,7 +384,6 @@ function InventoryCard({ record, selected, onSelect, onCenterMap }: { record: In
             {record.codigo}
           </span>
         )}
-        {result && <span className="rounded-full bg-accent-soft px-2.5 py-1 text-[11px] font-semibold text-accent">{result.puntaje_total.toLocaleString('es-CO', { maximumFractionDigits: 12 })}/100 · {classificationLabel(result.clasificacion)}</span>}
         {onCenterMap && record.gps && Number.isFinite(record.gps.latitud) && Number.isFinite(record.gps.longitud) && <button type="button" onClick={onCenterMap} className="ml-auto inline-flex min-h-11 items-center gap-1 rounded-full px-3 text-xs font-semibold text-accent hover:bg-accent-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue"><MapPin className="h-3.5 w-3.5" aria-hidden="true" />Ver en mapa</button>}
       </div>
     </article>
@@ -396,12 +407,4 @@ export function InventoryCoverPhoto({ blob, url, alt }: { blob: Blob | null; url
       {src || url ? <img src={src ?? url ?? undefined} alt={alt} loading="lazy" className="h-full w-full object-cover" /> : <span className="flex flex-col items-center gap-1 text-ink-muted"><Camera className="h-5 w-5" aria-hidden="true" /><span className="text-[9px]">Sin portada disponible</span></span>}
     </span>
   );
-}
-
-function classificationLabel(classification: InventoryClassification): string {
-  switch (classification) {
-    case 'incluida': return 'Incluida';
-    case 'complementaria': return 'Complementaria';
-    default: return 'Inventario';
-  }
 }

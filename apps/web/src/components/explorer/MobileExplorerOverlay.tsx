@@ -1,6 +1,9 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   Clock,
+  KeyRound,
+  LogIn,
+  LogOut,
   Menu,
   Search,
   ShieldCheck,
@@ -50,6 +53,8 @@ export function MobileExplorerOverlay({
   const setSyncDrawerOpen = useAppStore((s) => s.setSyncDrawerOpen);
   const setLoginModalOpen = useAppStore((s) => s.setLoginModalOpen);
   const setViewMode = useAppStore((s) => s.setViewMode);
+  const setPasswordModalOpen = useAppStore((s) => s.setPasswordModalOpen);
+  const logout = useAppStore((s) => s.logout);
   const authSession = useAppStore((s) => s.authSession);
 
   const selectedEstablishment = establishments.find((e) => e.id === selectedId) ?? null;
@@ -239,8 +244,8 @@ export function MobileExplorerOverlay({
       {/* Mobile Territory Filter Modal */}
       <Dialog.Root open={filterOpen} onOpenChange={setFilterOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/40" />
-          <Dialog.Content className="fixed inset-x-3 top-1/2 z-[1510] max-h-[calc(100dvh-24px)] -translate-y-1/2 overflow-y-auto rounded-2xl border border-border-subtle bg-surface p-4 shadow-float">
+          <Dialog.Overlay className="geo-overlay-enter fixed inset-0 z-[1500] bg-ink-primary/40" />
+          <Dialog.Content className="geo-dialog-enter fixed inset-x-3 top-1/2 z-[1510] max-h-[calc(100dvh-24px)] -translate-y-1/2 overflow-y-auto rounded-2xl border border-border-subtle bg-surface p-4 shadow-float">
             <div className="mb-3 flex items-center justify-between section-underline">
               <Dialog.Title className="font-display text-lg font-semibold tracking-tight text-ink-primary">
                 Filtrar por territorio
@@ -291,9 +296,9 @@ export function MobileExplorerOverlay({
       {/* Mobile Navigation Drawer */}
       <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/40" />
+          <Dialog.Overlay className="geo-overlay-enter fixed inset-0 z-[1500] bg-ink-primary/40" />
           <Dialog.Content
-            className="fixed inset-y-0 left-0 z-[1510] flex w-72 max-w-[85vw] flex-col border-r border-border-subtle bg-surface shadow-float"
+            className="geo-drawer-left-enter fixed inset-y-0 left-0 z-[1510] flex w-72 max-w-[85vw] flex-col border-r border-border-subtle bg-surface shadow-float"
             style={{
               paddingBottom: 'max(16px, var(--safe-bottom))',
               paddingLeft: 'var(--safe-left)',
@@ -340,18 +345,50 @@ export function MobileExplorerOverlay({
                 )}
               </button>
 
-              {authSession?.user.rol === 'administrador' ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setViewMode('admin');
-                  }}
-                  className="flex min-h-[46px] w-full items-center gap-2.5 rounded-xl border border-border-subtle px-3.5 text-sm font-semibold text-ink-primary hover:border-brand-cyan/60 hover:bg-accent-soft/50"
-                >
-                  <ShieldCheck className="h-4 w-4 text-accent" />
-                  <span>Panel administrativo</span>
-                </button>
+              {authSession ? (
+                <>
+                  <div className="rounded-xl bg-muted/60 px-3.5 py-2.5">
+                    <p className="truncate text-sm font-semibold text-ink-primary">{authSession.user.nombre}</p>
+                    <p className="text-xs text-ink-secondary">
+                      {authSession.user.rol === 'administrador' ? 'Administrador' : 'Recolector'}
+                    </p>
+                  </div>
+                  {authSession.user.rol === 'administrador' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setViewMode('admin');
+                      }}
+                      className="flex min-h-[46px] w-full items-center gap-2.5 rounded-xl border border-border-subtle px-3.5 text-sm font-semibold text-ink-primary hover:border-brand-cyan/60 hover:bg-accent-soft/50"
+                    >
+                      <ShieldCheck className="h-4 w-4 text-accent" />
+                      <span>Panel administrativo</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setPasswordModalOpen(true);
+                    }}
+                    className="flex min-h-[46px] w-full items-center gap-2.5 rounded-xl border border-border-subtle px-3.5 text-sm font-semibold text-ink-primary hover:border-brand-cyan/60 hover:bg-accent-soft/50"
+                  >
+                    <KeyRound className="h-4 w-4 text-ink-secondary" />
+                    <span>Cambiar contraseña</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      logout();
+                    }}
+                    className="flex min-h-[46px] w-full items-center gap-2.5 rounded-xl border border-border-subtle px-3.5 text-sm font-semibold text-status-error hover:bg-status-error-bg"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    <span>Cerrar sesión</span>
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"
@@ -361,7 +398,8 @@ export function MobileExplorerOverlay({
                   }}
                   className="flex min-h-[46px] w-full items-center gap-2.5 rounded-xl border border-border-subtle px-3.5 text-sm font-semibold text-ink-primary hover:border-brand-cyan/60 hover:bg-accent-soft/50"
                 >
-                  <span>{authSession ? authSession.user.nombre : 'Acceso'}</span>
+                  <LogIn className="h-4 w-4 text-accent" />
+                  <span>Acceso</span>
                 </button>
               )}
             </nav>

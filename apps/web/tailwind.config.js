@@ -55,8 +55,12 @@ export default {
       boxShadow: {
         float: 'var(--shadow-float)',
         sheet: 'var(--shadow-sheet)',
+        panel: 'var(--shadow-panel)',
+        'panel-lift': 'var(--shadow-panel-lift)',
       },
     },
   },
+  // hover: solo en dispositivos con puntero real; en táctil se quedaba pegado tras tocar.
+  future: { hoverOnlyWhenSupported: true },
   plugins: [],
 };

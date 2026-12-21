@@ -21,6 +21,7 @@ type EstablishmentFilter struct {
 
 // SyncStagingPayload holds validated metadata waiting for file completion & commit.
 type SyncStagingPayload struct {
+	CierreAutorizaciones        *InventoryClosure            `json:"cierre_autorizaciones,omitempty"`
 	EncuestaActor               *ActorSurvey                 `json:"encuesta_actor,omitempty"`
 	EstablecimientoID           uuid.UUID                    `json:"establecimiento_id"`
 	Nombre                      string                       `json:"nombre"`
@@ -206,6 +207,12 @@ type GeospatialRepository interface {
 type UserRepository interface {
 	FindByEmail(ctx context.Context, email string) (*User, error)
 	FindByID(ctx context.Context, id uuid.UUID) (*User, error)
+}
+
+// PasswordChanger lo implementan los repositorios que dejan a cada usuario
+// cambiar su propia contraseña; también sube la versión de sesión.
+type PasswordChanger interface {
+	ChangeOwnPassword(ctx context.Context, id uuid.UUID, hash string) error
 }
 
 // FileStorage abstracts binary storage (local filesystem vs. S3-compatible / Supabase Storage).

@@ -1,3 +1,4 @@
+import { CollectorRecords } from './CollectorRecords';
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
@@ -17,6 +18,8 @@ interface SyncQueueDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   records: LocalEstablishmentRecord[];
+  canManage?: (record: LocalEstablishmentRecord) => boolean;
+  collectorAccess?: { userId: string; token: string };
   isOnline: boolean;
   isSyncing: boolean;
   isAuthenticated: boolean;
@@ -32,6 +35,8 @@ export function SyncQueueDrawer({
   open,
   onOpenChange,
   records,
+  canManage = () => true,
+  collectorAccess,
   isOnline,
   isSyncing,
   isAuthenticated,
@@ -61,7 +66,11 @@ export function SyncQueueDrawer({
   }, [open]);
 
   const [recordFilter, setRecordFilter] = useState<'all' | 'draft' | 'pending'>('all');
-  const visibleRecords = records.filter((record) =>
+  const [remoteIds, setRemoteIds] = useState<Set<string>>(() => new Set());
+  const deviceRecords = collectorAccess && isOnline && recordFilter === 'all'
+    ? records.filter((row) => row.sync_state !== 'synced' || !remoteIds.has(row.id.toLowerCase()))
+    : records;
+  const visibleRecords = deviceRecords.filter((record) =>
     recordFilter === 'all' ||
     (recordFilter === 'draft' ? record.sync_state === 'draft' : ['pending', 'failed', 'syncing'].includes(record.sync_state))
   );
@@ -72,8 +81,8 @@ export function SyncQueueDrawer({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[1500] bg-ink-primary/40" />
-        <Dialog.Content className="fixed inset-y-0 right-0 z-[1520] flex w-full max-w-md flex-col border-l border-border-subtle bg-surface shadow-float">
+        <Dialog.Overlay className="geo-overlay-enter fixed inset-0 z-[1500] bg-ink-primary/40" />
+        <Dialog.Content className="geo-drawer-right-enter fixed inset-y-0 right-0 z-[1520] flex w-full max-w-md flex-col border-l border-border-subtle bg-surface shadow-float">
           <div
             className="flex items-center justify-between gap-2 border-b border-border-subtle bg-surface px-5 py-4"
             style={{ paddingTop: 'max(16px, var(--safe-top))' }}
@@ -83,7 +92,7 @@ export function SyncQueueDrawer({
                 Mis registros
               </Dialog.Title>
               <Dialog.Description className="mt-1 text-[13px] text-ink-secondary">
-                Registros guardados en este dispositivo.
+                {collectorAccess ? 'Fichas sincronizadas y registros de este dispositivo.' : 'Registros guardados en este dispositivo.'}
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
@@ -151,8 +160,13 @@ export function SyncQueueDrawer({
                   onClick={() => setRecordFilter(value)}>{label}</button>
               ))}
             </div>
+            {open && collectorAccess && recordFilter === 'all' && (
+              isOnline
+                ? <CollectorRecords key={collectorAccess.userId} token={collectorAccess.token} onRowsChange={setRemoteIds} />
+                : <p className="text-xs text-ink-secondary">Conéctate para consultar tus fichas sincronizadas en otros dispositivos.</p>
+            )}
             {/* Records List */}
-            {records.length === 0 ? (
+            {deviceRecords.length === 0 ? (
               <div className="py-3">
                 <p className="text-sm font-semibold text-ink-primary">
                   No hay registros en este dispositivo
@@ -189,8 +203,14 @@ export function SyncQueueDrawer({
                       </p>
                     )}
 
+                    {!canManage(rec) && (
+                      <p className="text-xs text-ink-secondary">
+                        Capturada por {rec.capturado_por_nombre || 'otra cuenta'}. Inicia sesión con esa cuenta para enviarla; sigue guardada en este dispositivo.
+                      </p>
+                    )}
+
                     <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                      {rec.sync_state === 'failed' && isAuthenticated && (
+                      {rec.sync_state === 'failed' && isAuthenticated && canManage(rec) && (
                         <button
                           type="button"
                           disabled={!isOnline || isSyncing}

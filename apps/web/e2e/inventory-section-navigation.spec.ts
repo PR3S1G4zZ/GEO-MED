@@ -9,11 +9,15 @@ test('en tablet mantiene el avance visible al tocar Ubicación y sigue el despla
   const nav = dialog.getByRole('navigation', { name: 'Secciones de la ficha A+C' });
   const progress = dialog.getByRole('progressbar');
   const location = nav.getByRole('button', { name: '2. Ubicación', exact: true });
-  const priority = nav.getByRole('button', { name: /8\. Priorización/ });
-  const survey = nav.getByRole('button', { name: '10. Encuesta del actor', exact: true });
+  const priority = nav.getByRole('button', { name: '9. Priorización', exact: true });
+  const closing = nav.getByRole('button', { name: '10. Autorizaciones y firma', exact: true });
   await expect(nav.getByRole('button')).toHaveCount(10);
 
+  // Measure the sticky header after the dialog entrance transform, not a moving frame.
+  await dialog.evaluate((node) => Promise.allSettled(node.getAnimations().map((animation) => animation.finished)));
+  await expect(progress).toBeInViewport({ ratio: 1 });
   const original = await progress.boundingBox();
+  expect(original).not.toBeNull();
   await location.tap();
   await expect(location).toHaveAttribute('aria-current', 'step');
   await expect(dialog.getByRole('heading', { name: /^2\. Ubicación/ })).toBeInViewport({ ratio: 1 });
@@ -22,33 +26,37 @@ test('en tablet mantiene el avance visible al tocar Ubicación y sigue el despla
 
   await priority.tap();
   await expect(priority).toHaveAttribute('aria-current', 'step');
-  const heading = dialog.getByRole('heading', { name: 'Encuesta del actor del punto' });
+  const heading = dialog.getByRole('heading', { name: '10. Autorizaciones y firma', exact: true });
   // Wheel over the scrollable form body, not the section navigation.
-  const section = dialog.getByRole('region', { name: /8\. Matriz de criterios de selección y priorización de experiencias/ });
+  const section = dialog.getByRole('region', { name: /9\. Matriz de criterios de selección y priorización de experiencias/ });
   const bounds = (await section.boundingBox())!;
   await page.mouse.move(bounds.x + 40, Math.min(bounds.y + 100, 650));
   await page.mouse.wheel(0, 5000);
   await expect(heading).toBeInViewport();
-  await expect(survey).toHaveAttribute('aria-current', 'step');
+  await expect(closing).toHaveAttribute('aria-current', 'step');
   await expect(progress).toBeInViewport({ ratio: 1 });
   expect(await progress.boundingBox()).toEqual(original);
 
   await location.tap();
-  await survey.tap();
-  await expect(survey).toHaveAttribute('aria-current', 'step');
+  await closing.tap();
+  await expect(closing).toHaveAttribute('aria-current', 'step');
   await expect(heading).toBeInViewport();
 });
 
-test('el paso 10 no muestra identificación ni firma cuando la captura está deshabilitada', async ({ page }) => {
-  test.skip(process.env.VITE_ACTOR_SURVEY_TEST === 'true' || process.env.VITE_ACTOR_SURVEY_PREVIEW === 'true',
-    'Se ejecuta solo con el build predeterminado, sin captura ni vista previa.');
+test('el cierre sin autorización institucional no permite firmar y no contiene el Anexo B', async ({ page }) => {
+  await page.route('**/api/v1/catalogs/inventory-closure/current', (route) =>
+    route.fulfill({ json: { habilitado: false } })
+  );
   await page.goto('/');
   await page.getByRole('button', { name: 'Registrar punto', exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Nueva ficha de inventario' });
-  await dialog.getByRole('button', { name: '10. Encuesta del actor', exact: true }).tap();
-  const survey = dialog.getByRole('region', { name: 'Encuesta del actor del punto' });
-  await expect(survey.getByText(/todavía no está habilitada/i)).toBeVisible();
-  await expect(survey.getByLabel('Número de documento')).toHaveCount(0);
-  await expect(survey.getByTestId('signature-canvas')).toHaveCount(0);
-  await expect(dialog.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '9');
+  await dialog.getByRole('button', { name: '10. Autorizaciones y firma', exact: true }).tap();
+  const closing = dialog.getByRole('region', { name: '10. Autorizaciones y firma', exact: true });
+  await expect(closing.getByText(/autorización institucional/i)).toBeVisible();
+  await expect(closing.getByRole('checkbox')).toHaveCount(2);
+  await expect(closing.getByRole('checkbox', { name: /tratamiento de datos/i })).toBeDisabled();
+  await expect(closing.getByRole('checkbox', { name: /uso de imagen/i })).toBeDisabled();
+  await expect(dialog.getByLabel('Número de documento')).toHaveCount(0);
+  await expect(closing.getByTestId('signature-canvas')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Guardar ficha', exact: true })).toBeDisabled();
 });

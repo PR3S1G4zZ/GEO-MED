@@ -26,7 +26,25 @@ describe('InventoryDetailPanel', () => {
     expect(screen.getByText('Sin ruta asignada')).toBeInTheDocument();
     expect(screen.getByText('1005')).toBeInTheDocument();
     expect(screen.getByText('Esta ficha no tiene coordenadas GPS.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Ver en Google Maps' })).not.toBeInTheDocument();
     expect(screen.queryByText('undefined')).not.toBeInTheDocument();
+  });
+
+  it('abre el GPS exacto en Google Maps sin usar dirección ni datos privados', () => {
+    const record: InventoryViewerItem = {
+      id: 'gps-link', codigo: 'DEP-010', sector_codigo: 'DEP', nombre: 'Punto de prueba', tipo: 'Atractivo',
+      direccion_autorizada: 'Dirección escrita que no mueve el pin',
+      gps: { latitud: 6.208934568, longitud: -75.49958712, precision_gps: 6, metodo: 'web_geolocation', fecha_captura: '2026-12-16T10:00:00Z' },
+    };
+    const { rerender } = render(<InventoryDetailPanel record={record} onClose={vi.fn()} />);
+    const link = screen.getByRole('link', { name: 'Ver en Google Maps' });
+    const url = new URL(link.getAttribute('href')!);
+    expect(url.origin + url.pathname).toBe('https://www.google.com/maps/search/');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ api: '1', query: '6.208934568,-75.49958712' });
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    rerender(<InventoryDetailPanel record={{ ...record, gps: { ...record.gps!, latitud: 150 } }} onClose={vi.fn()} />);
+    expect(screen.queryByRole('link', { name: 'Ver en Google Maps' })).not.toBeInTheDocument();
   });
 
   it('muestra subtotales ponderados (nota/5)*peso junto a cada criterio incluyendo puntaje cero', () => {
@@ -57,9 +75,13 @@ describe('InventoryDetailPanel', () => {
     expect(screen.getByText(/0\/5 · 0\/15\s*pts/)).toBeInTheDocument();
     expect(screen.getByText(/3,5\/5 · 7\/10\s*pts/)).toBeInTheDocument();
     expect(screen.getByText(/4\/5 · 12\/15\s*pts/)).toBeInTheDocument();
+    const total = screen.getByRole('status', { name: 'Puntaje de la priorización' });
+    expect(total).toHaveTextContent('66');
+    expect(total).toHaveTextContent('/ 100');
+    expect(total).toHaveTextContent('Complementaria');
   });
 
-  it('muestra resumen estructurado seguro para el registro local del propietario usando No capturado y nunca No para faltantes', () => {
+  it('no muestra condiciones de operación y servicio aunque la ficha traiga esos datos', () => {
     const record: InventoryViewerItem = {
       id: 'inv-structured',
       codigo: 'SEC-CUL-001',
@@ -101,15 +123,11 @@ describe('InventoryDetailPanel', () => {
 
     render(<InventoryDetailPanel record={record} onClose={vi.fn()} />);
 
-    expect(screen.getByText(/Horario fijo/i)).toBeInTheDocument();
-    expect(screen.getByText(/09:00–17:00/)).toBeInTheDocument();
-    expect(screen.getByText(/Aporte voluntario/)).toBeInTheDocument();
-    expect(screen.getByText(/Rampa en entrada principal/)).toBeInTheDocument();
-    expect(screen.getAllByText('Sin verificar').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText('No ofrece').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('Bajo reserva')).toBeInTheDocument();
-    expect(screen.getAllByText('No capturado').length).toBeGreaterThanOrEqual(2);
-    expect(screen.queryByText(/^No$/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Condiciones de operación y servicio')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Horario fijo/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Aporte voluntario/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Rampa en entrada principal/)).not.toBeInTheDocument();
+    expect(screen.getByText('Coordenadas leídas')).toBeInTheDocument();
   });
 
   it('NUNCA expone contactos privados, autoría, consentimiento, acuerdos, firma ni observaciones privadas', () => {

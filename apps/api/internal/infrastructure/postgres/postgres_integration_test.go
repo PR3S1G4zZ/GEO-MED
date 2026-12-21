@@ -220,8 +220,8 @@ func TestPostgresInventoryCommitEditAndPrivatePhotoTransactions(t *testing.T) {
 		t.Fatalf("inventory commit should assign a sector code once, code=%q idempotent=%v", created.Codigo, idempotent)
 	}
 	photos, err := repo.ListInventoryPhotos(ctx, establishmentID)
-	if err != nil || len(photos) != 2 || photos[0].ID != photoIDs[0] || !photos[0].EsPrivado {
-		t.Fatalf("inventory commit should persist private photo UUIDs in order: photos=%+v err=%v", photos, err)
+	if err != nil || len(photos) != 2 || photos[0].ID != photoIDs[0] || photos[0].EsPrivado || !photos[1].EsPrivado {
+		t.Fatalf("inventory commit should persist photo UUIDs in order with only the cover public: photos=%+v err=%v", photos, err)
 	}
 	createdDetail, _, err := repo.GetAdminByID(ctx, establishmentID)
 	if err != nil || createdDetail.CreadoPor == nil || *createdDetail.CreadoPor != actorID || createdDetail.CreadoPorNombre != "Recolector de integración" {
@@ -343,7 +343,7 @@ func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T)
 		t.Fatal(err)
 	}
 	no := false
-	const privateDocument = "QA-000006"
+	const privateDocument = "1000006"
 	payload := domain.SyncStagingPayload{
 		EncuestaActor:     &domain.ActorSurvey{TipoActor: "Guía de prueba", TipoDocumento: "PA", NumeroDocumento: privateDocument, Nombre: "Persona ficticia", Respuestas: []int{1, 2, 3, 4, 5, 5, 4, 4}, ValoracionGlobal: 4, Recomendacion: 3, AutorizaDatos: true, AutorizaImagen: &no, FirmaDataURL: "data:image/png;base64," + base64.StdEncoding.EncodeToString(signature.Bytes())},
 		EstablecimientoID: establishmentID, Nombre: "Inventario AC PostGIS",
@@ -408,6 +408,36 @@ func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T)
 	if err := pool.QueryRow(ctx, `SELECT datos->>'numero_documento', promedio::double precision, firma_png, datos ? 'firma_data_url' FROM encuestas_actor_privadas WHERE establecimiento_id=$1`, establishmentID).Scan(&doc, &mean, &signatureStored, &includesInlineSignature); err != nil || doc != privateDocument || mean != 3.5 || !bytes.Equal(signatureStored, signature.Bytes()) || includesInlineSignature {
 		t.Fatalf("encuesta privada no persistida correctamente: %v", err)
 	}
+	if _, err := pool.Exec(ctx, `UPDATE establecimientos SET estado='inactivo' WHERE id=$1`, establishmentID); err != nil {
+		t.Fatal(err)
+	}
+	ownList, _, err := repo.ListCollectorInventory(ctx, actorID, 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundInactive := false
+	for _, row := range ownList {
+		if row.ID == establishmentID && row.Estado == "inactivo" {
+			foundInactive = true
+		}
+	}
+	otherList, _, err := repo.ListCollectorInventory(ctx, uuid.New(), 100, 0)
+	if !foundInactive || len(otherList) != 0 || err != nil {
+		t.Fatalf("private own-list ownership/state failed: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE establecimientos SET estado='activo' WHERE id=$1`, establishmentID); err != nil {
+		t.Fatal(err)
+	}
+
+	metadata, err := repo.ReadCommittedActorSurvey(ctx, establishmentID)
+	if err != nil || metadata.NumeroDocumento != privateDocument || metadata.Promedio != 3.5 || !metadata.TieneFirma || metadata.FirmaDataURL != "" {
+		t.Fatalf("private metadata view invalid: %v", err)
+	}
+	storedPNG, err := repo.ReadCommittedActorSignature(ctx, establishmentID)
+	if err != nil || !bytes.Equal(storedPNG, signature.Bytes()) {
+		t.Fatalf("private signature view invalid: %v", err)
+	}
+
 	detail, _, err := repo.GetAdminByID(ctx, establishmentID)
 	if err != nil {
 		t.Fatal(err)
@@ -509,5 +539,97 @@ func TestPostgresFichaACStructuredRoundTripAndObservationOnlyPatch(t *testing.T)
 	if err != nil || afterPgClear.Ficha.RNT != "" || afterPgClear.Ficha.SeguridadDetalle != nil ||
 		len(afterPgClear.Priorizaciones) != 5 || afterPgClear.Priorizaciones[4].Observaciones != nil {
 		t.Fatalf("expected cleared fields persisted in PostGIS, got %+v err=%v", afterPgClear, err)
+	}
+}
+
+func TestPostgresInventoryClosureIsPrivateAndAtomic(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Fatal("TEST_DATABASE_URL debe configurarse para pruebas de integración PostGIS")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	repo := postgres.NewRepository(pool)
+	actor, id, photo := uuid.New(), uuid.New(), uuid.New()
+	_, err = pool.Exec(ctx, `
+		INSERT INTO usuarios(id,email,nombre,password_hash,rol_codigo)
+		VALUES ($1,$2,'Recolector ficticio','test-only','recolector')
+	`, actor, actor.String()+"@integration.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cCtx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+		defer stop()
+		for _, table := range []string{"cierres_inventario_privados", "establecimiento_fotografias", "priorizaciones_establecimiento", "sync_staging", "trabajos_sincronizacion", "auditoria"} {
+			_, _ = pool.Exec(cCtx, "DELETE FROM "+table+" WHERE establecimiento_id=$1", id)
+		}
+		_, _ = pool.Exec(cCtx, "DELETE FROM establecimientos WHERE id=$1", id)
+		_, _ = pool.Exec(cCtx, "DELETE FROM usuarios WHERE id=$1", actor)
+	}()
+
+	var signature bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 20, 20))
+	for i := 3; i < 12; i++ {
+		img.Set(i, i, color.Black)
+	}
+	if err := png.Encode(&signature, img); err != nil {
+		t.Fatal(err)
+	}
+	closure := domain.InventoryClosure{AutorizaDatos: true, AutorizaImagen: true, VersionTerminos: domain.TestInventoryClosureVersion,
+		FirmaDataURL: "data:image/png;base64," + base64.StdEncoding.EncodeToString(signature.Bytes())}
+	h := sha256.Sum256([]byte("synthetic photo"))
+	hash := hex.EncodeToString(h[:])
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	lat, lng, precision, score := 6.2089, -75.4995, 7.0, 4.0
+	p := domain.SyncStagingPayload{
+		EstablecimientoID: id, Nombre: "Ficha ficticia para cierre", ComunaCodigo: "90", SectorCodigo: domain.SectorSECCUL, Tipo: "Atractivo",
+		CierreAutorizaciones: &closure,
+		GPS:                  &domain.GPSCapture{Latitud: &lat, Longitud: &lng, PrecisionGPS: &precision, Metodo: "web_geolocation", FechaCaptura: now},
+		Priorizacion: &domain.PrioritizationScores{Pertinencia: &score, Accesibilidad: &score, Sostenibilidad: &score,
+			CalidadSeguridad: &score, Logistica: &score, Articulacion: &score, Promocion: &score},
+		VersionFormula: domain.PrioritizationFormulaV1,
+		Fotografias:    []domain.InventoryPhotoManifest{{ID: photo, Orden: 1, SHA256: hash, MimeType: "image/jpeg", Size: 100}},
+	}
+	if _, err := repo.UpsertSyncStaging(ctx, p, &actor, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.CommitStagedEstablishment(ctx, id, &actor, false); !errors.Is(err, domain.ErrIncompleteUpload) {
+		t.Fatalf("must not commit without its photo: %v", err)
+	}
+	if found, err := repo.HasCommittedInventorySignature(ctx, id); found || err != nil {
+		t.Fatalf("signature persisted before committing all files: %v", err)
+	}
+	changed := p
+	changed.CierreAutorizaciones = nil
+	if _, err := repo.UpsertSyncStaging(ctx, changed, &actor, false); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("cannot replace staged closing evidence: %v", err)
+	}
+	if _, err := repo.RecordStagedFile(ctx, id, domain.StagedFileInfo{
+		Tipo: domain.TipoFotoInventario, ID: &photo, StorageKey: "integration/closure/" + photo.String() + ".jpg",
+		MimeType: "image/jpeg", Tamano: 100, Checksum: hash, CreadoPor: &actor,
+	}, &actor, false); err != nil {
+		t.Fatal(err)
+	}
+	est, repeat, err := repo.CommitStagedEstablishment(ctx, id, &actor, false)
+	if err != nil || repeat || est.Prioritization == nil || est.Prioritization.PuntajeTotal != 80 {
+		t.Fatalf("inventory did not commit with prioritization: %v", err)
+	}
+	if saved, err := repo.ReadCommittedInventorySignature(ctx, id); err != nil || !bytes.Equal(saved, signature.Bytes()) {
+		t.Fatalf("signature did not round-trip: %v", err)
+	}
+	if match, err := repo.MatchesCommittedInventoryClosure(ctx, id, &closure); err != nil || !match {
+		t.Fatalf("exact closure not recognized: %v", err)
+	}
+	if _, repeat, err := repo.CommitStagedEstablishment(ctx, id, &actor, false); err != nil || !repeat {
+		t.Fatalf("commit did not remain idempotent: %v", err)
+	}
+	if old, err := repo.ReadCommittedActorSurvey(ctx, id); !errors.Is(err, domain.ErrNotFound) || old != nil {
+		t.Fatalf("the new record must not become an Annex B survey: %v", err)
 	}
 }

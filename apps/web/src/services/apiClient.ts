@@ -1,3 +1,5 @@
+import type { InventoryActorSurvey, InventoryClosingPolicy } from '../types/inventory';
+import { useAppStore } from '../store/useAppStore';
 import type {
   AdminEstablishment,
   AdminMetrics,
@@ -18,6 +20,20 @@ import type {
 } from '../types/sync';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+
+export type CommittedActorSurvey = Omit<InventoryActorSurvey, 'firma_data_url'> & {
+  promedio: number;
+  tiene_firma: boolean;
+};
+
+export interface CollectorInventoryRow {
+  id: string;
+  codigo: string;
+  nombre: string;
+  estado: string;
+  sector_codigo: string;
+  fecha_captura: string;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -49,7 +65,7 @@ async function requestJSON<T>(
   });
 
   if (!res.ok) {
-    throw await responseApiError(res);
+    throw await responseApiError(res, token);
   }
 
   return (await res.json()) as T;
@@ -63,11 +79,17 @@ async function requestBlob(
   const mergedHeaders = new Headers(headers);
   if (token) mergedHeaders.set('Authorization', `Bearer ${token}`);
   const res = await fetch(`${API_BASE}${path}`, { ...rest, headers: mergedHeaders });
-  if (!res.ok) throw await responseApiError(res);
+  if (!res.ok) throw await responseApiError(res, token);
   return res.blob();
 }
 
-async function responseApiError(res: Response): Promise<ApiError> {
+// A 401 on a request that carried a token means that session is dead: ask for a new login.
+export function reportUnauthorized(status: number, token?: string): void {
+  if (status === 401 && token) useAppStore.getState().expireSession(undefined, token);
+}
+
+async function responseApiError(res: Response, token?: string): Promise<ApiError> {
+  reportUnauthorized(res.status, token);
   let message = `Error HTTP ${res.status}`;
   let code: string | undefined;
   try {
@@ -92,7 +114,7 @@ async function requestNoContent(
   if (token) mergedHeaders.set('Authorization', `Bearer ${token}`);
   const res = await fetch(`${API_BASE}${path}`, { ...rest, headers: mergedHeaders });
   if (res.ok) return;
-  throw await responseApiError(res);
+  throw await responseApiError(res, token);
 }
 
 export function resolveApiAssetUrl(pathOrUrl: string | null | undefined, token?: string): string | null {
@@ -114,6 +136,18 @@ export const apiClient = {
     return requestJSON('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
+    });
+  },
+
+  async changePassword(
+    token: string,
+    actual: string,
+    nueva: string
+  ): Promise<{ token: string; user: UserProfile }> {
+    return requestJSON('/auth/password', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ actual, nueva }),
     });
   },
 
@@ -227,19 +261,63 @@ export const apiClient = {
     });
   },
 
-  async fetchInventoryDetail(id: string, token: string): Promise<InventoryPrivateDetailResponse> {
+  async fetchInventoryDetail(id: string, token: string, signal?: AbortSignal): Promise<InventoryPrivateDetailResponse> {
     return requestJSON(`/inventory/${encodeURIComponent(id)}`, {
       method: 'GET',
       token,
+      signal,
+      cache: 'no-store',
     });
   },
 
-  async fetchPrivateInventoryPhoto(id: string, photoId: string, token: string): Promise<Blob> {
+  async fetchCollectorInventory(token: string, offset: number, signal?: AbortSignal): Promise<{
+    items: CollectorInventoryRow[];
+    next_offset: number | null;
+  }> {
+    return requestJSON(`/inventory/mine?limit=30&offset=${offset}`, { token, signal, cache: 'no-store' });
+  },
+
+  async fetchInventoryClosingPolicy(signal?: AbortSignal): Promise<InventoryClosingPolicy> {
+    return requestJSON('/catalogs/inventory-closure/current', { signal, cache: 'no-store' });
+  },
+
+  async fetchClosingSignatureStatus(id: string, token: string, signal?: AbortSignal): Promise<{ tiene_firma: boolean }> {
+    return requestJSON(`/admin/establishments/${encodeURIComponent(id)}/closing-signature?summary=1`, {
+      token, signal, cache: 'no-store',
+    });
+  },
+
+  async fetchClosingSignature(id: string, token: string, signal?: AbortSignal): Promise<Blob> {
+    return requestBlob(`/admin/establishments/${encodeURIComponent(id)}/closing-signature`, {
+      token, signal, cache: 'no-store', headers: { Accept: 'image/png' },
+    });
+  },
+
+  async fetchCommittedActorSurvey(id: string, token: string, signal?: AbortSignal): Promise<CommittedActorSurvey> {
+    return requestJSON(`/inventory/${encodeURIComponent(id)}/actor-survey`, {
+      token, signal, cache: 'no-store',
+    });
+  },
+
+  async fetchActorSignatureStatus(id: string, token: string, signal?: AbortSignal): Promise<{ tiene_firma: boolean }> {
+    return requestJSON(`/inventory/${encodeURIComponent(id)}/actor-survey?summary=1`, {
+      token, signal, cache: 'no-store',
+    });
+  },
+
+  async fetchCommittedActorSignature(id: string, token: string, signal?: AbortSignal): Promise<Blob> {
+    return requestBlob(`/inventory/${encodeURIComponent(id)}/actor-survey/signature`, {
+      token, signal, cache: 'no-store', headers: { Accept: 'image/png' },
+    });
+  },
+
+  async fetchPrivateInventoryPhoto(id: string, photoId: string, token: string, signal?: AbortSignal): Promise<Blob> {
     return requestBlob(
       `/inventory/${encodeURIComponent(id)}/photos/${encodeURIComponent(photoId)}`,
       {
         method: 'GET',
         token,
+        signal,
         headers: { Accept: 'image/*' },
         cache: 'no-store',
       }
@@ -286,9 +364,11 @@ export const apiClient = {
 
   async fetchAdminEstablishments(
     token: string,
-    params?: { q?: string; comuna?: string; barrio?: string; estado?: string }
+    params?: { q?: string; comuna?: string; barrio?: string; estado?: string; limit?: number; offset?: number }
   ): Promise<{ items: AdminEstablishment[]; total: number }> {
     const search = new URLSearchParams();
+    if (params?.limit) search.set('limit', String(params.limit));
+    if (params?.offset) search.set('offset', String(params.offset));
     if (params?.q) search.set('q', params.q);
     if (params?.comuna) search.set('comuna', params.comuna);
     if (params?.barrio) search.set('barrio', params.barrio);
@@ -361,6 +441,7 @@ async function fetchExportBlob(
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {
+    reportUnauthorized(res.status, token);
     throw new ApiError(`No se pudo exportar (${res.status})`, res.status);
   }
   return res.blob();

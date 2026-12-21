@@ -5,10 +5,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"math"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
+	"unicode"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -42,6 +47,7 @@ type RouterDeps struct {
 func NewRouter(deps RouterDeps) http.Handler {
 	r := chi.NewRouter()
 	limiter := NewRateLimiter(25, 60)
+	guard := NewLoginGuard()
 
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
@@ -73,14 +79,29 @@ func NewRouter(deps RouterDeps) http.Handler {
 			writeJSON(w, http.StatusOK, map[string]any{"status": "ready"})
 		})
 
-		api.Post("/auth/login", handleLogin(deps.Auth))
+		api.Post("/auth/login", handleLogin(deps.Auth, guard))
 
 		api.Get("/catalogs/territories", handleGetTerritories(deps.Repo))
 		api.Get("/catalogs/consent-terms/current", handleCurrentTerms)
+		api.Get("/catalogs/inventory-closure/current", handleCurrentInventoryClosure(deps.Config.InventoryClosure))
+		api.With(actorSurveyNoStore, RequireAuth(deps.Auth), RequireRole(domain.RoleAdministrador)).
+			Get("/admin/establishments/{id}/closing-signature", handleReadInventoryClosingSignature(deps.Repo))
+
+		api.Group(func(surveyGroup chi.Router) {
+			// Anexo B (encuesta del actor) is administrator-only until its second phase is defined.
+			surveyGroup.Use(actorSurveyNoStore, RequireAuth(deps.Auth), RequireRole(domain.RoleAdministrador))
+			surveyGroup.Get("/inventory/{id}/actor-survey", handleReadActorSurvey(deps.Repo, false))
+			surveyGroup.Get("/inventory/{id}/actor-survey/signature", handleReadActorSurvey(deps.Repo, true))
+		})
+		api.Group(func(myInventory chi.Router) {
+			myInventory.Use(actorSurveyNoStore, RequireAuth(deps.Auth), RequireRole(domain.RoleRecolector))
+			myInventory.Get("/inventory/mine", handleCollectorInventory(deps.Repo))
+		})
 
 		// Public exploration endpoints (strictly omit responsable, consent, signature)
 		api.Get("/establishments", handleListPublic(deps.Establishments))
 		api.Get("/establishments/{id}/public", handleGetPublic(deps.Establishments))
+		api.Get("/establishments/{id}/cover/{photoId}", handleGetPublicCover(deps.Repo, deps.Storage))
 		api.Get("/files/public/{archivoId}", handleGetPublicFile(deps.Repo, deps.Storage))
 
 		// Signed or administrator-authenticated private signature download
@@ -100,10 +121,12 @@ func NewRouter(deps RouterDeps) http.Handler {
 				})
 			})
 
+			authGroup.Post("/auth/password", handleChangePassword(deps.Auth, guard))
+
 			// Sync endpoints
 			authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador)).Put(
 				"/sync/establishments/{id}/staging",
-				handleUpsertStaging(deps.Sync, deps.Config.ActorSurveyTest),
+				handleUpsertStaging(deps.Sync),
 			)
 			authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador)).Put(
 				"/sync/establishments/{id}/files/{tipo}",
@@ -118,18 +141,25 @@ func NewRouter(deps RouterDeps) http.Handler {
 				handleCommitStaging(deps.Sync),
 			)
 
-			// Owners and administrators can inspect and maintain committed inventory.
+			// Owners can inspect their committed inventory. Only administrators can change it.
 			inventoryGroup := authGroup.With(RequireRole(domain.RoleRecolector, domain.RoleAdministrador))
 			inventoryGroup.Get("/inventory/{id}", handleInventoryDetail(deps.Establishments))
-			inventoryGroup.Patch("/inventory/{id}", handleInventoryPatch(deps.Establishments))
-			inventoryGroup.Put("/inventory/{id}/photos/order", handleInventoryPhotoReorder(deps.Establishments))
-			inventoryGroup.Put("/inventory/{id}/photos/{photoId}", handleUploadInventoryPhoto(deps.Sync, deps.Config.MaxUploadBytes))
-			inventoryGroup.Delete("/inventory/{id}/photos/{photoId}", handleDeleteInventoryPhoto(deps.Establishments))
+			adminInventoryGroup := authGroup.With(RequireRole(domain.RoleAdministrador))
+			adminInventoryGroup.Patch("/inventory/{id}", handleInventoryPatch(deps.Establishments))
+			adminInventoryGroup.Put("/inventory/{id}/photos/order", handleInventoryPhotoReorder(deps.Establishments))
+			adminInventoryGroup.Put("/inventory/{id}/photos/{photoId}", handleUploadInventoryPhoto(deps.Sync, deps.Config.MaxUploadBytes))
+			adminInventoryGroup.Delete("/inventory/{id}/photos/{photoId}", handleDeleteInventoryPhoto(deps.Establishments))
 			inventoryGroup.Get("/inventory/{id}/photos/{photoId}", handleGetInventoryPhoto(deps.Repo, deps.Storage))
 
 			// Strict Administrator-only routes
 			authGroup.Route("/admin", func(adminGroup chi.Router) {
 				adminGroup.Use(RequireRole(domain.RoleAdministrador))
+				if accounts, ok := deps.Repo.(domain.CollectorAccountRepository); ok {
+					collectorAccounts := application.NewCollectorAccounts(accounts)
+					registerCollectorAccounts(adminGroup, collectorAccounts)
+					adminGroup.Get("/users/{id}/establishments", handleAdminCollectorInventory(deps.Repo, collectorAccounts))
+					adminGroup.Get("/users/{id}/activity", handleAdminCollectorActivity(deps.Repo, collectorAccounts))
+				}
 				adminGroup.Get("/metrics", handleAdminMetrics(deps.Admin))
 				adminGroup.Get("/establishments", handleAdminList(deps.Establishments))
 				adminGroup.Get("/establishments/{id}", handleAdminDetail(deps.Establishments))
@@ -147,26 +177,100 @@ func NewRouter(deps RouterDeps) http.Handler {
 	return r
 }
 
-func handleLogin(auth *application.AuthService) http.HandlerFunc {
+func handleLogin(auth *application.AuthService, guard *LoginGuard) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Email    string `json:"email"`
 			Password string `json:"password"`
 		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_JSON", "Cuerpo de solicitud inválido")
+			return
+		}
+		ip := clientIP(r)
+		if wait, blocked := guard.Blocked(ip, req.Email); blocked {
+			writeTooManyAttempts(w, wait)
+			return
+		}
+		if !validLoginShape(req.Email, req.Password) {
+			guard.Fail(ip, req.Email)
+			writeError(w, http.StatusBadRequest, "INVALID_CREDENTIALS_FORMAT", "Revisa el formato del correo y de la contraseña")
 			return
 		}
 		token, user, err := auth.Login(r.Context(), req.Email, req.Password)
 		if err != nil {
+			if errors.Is(err, domain.ErrUnauthorized) {
+				guard.Fail(ip, req.Email)
+			}
 			mapDomainError(w, err)
 			return
 		}
+		guard.Succeed(req.Email)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"token": token,
 			"user":  user,
 		})
 	}
+}
+
+func handleChangePassword(auth *application.AuthService, guard *LoginGuard) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Current string `json:"actual"`
+			Next    string `json:"nueva"`
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_JSON", "Cuerpo de solicitud inválido")
+			return
+		}
+		claims := ClaimsFromContext(r.Context())
+		ip, key := clientIP(r), "clave:"+claims.UserID.String()
+		if wait, blocked := guard.Blocked(ip, key); blocked {
+			writeTooManyAttempts(w, wait)
+			return
+		}
+		token, user, err := auth.ChangePassword(r.Context(), claims.UserID, req.Current, req.Next)
+		if errors.Is(err, application.ErrWrongPassword) {
+			guard.Fail(ip, key)
+			writeError(w, http.StatusUnprocessableEntity, "WRONG_PASSWORD", err.Error())
+			return
+		}
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		guard.Succeed(key)
+		writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": user})
+	}
+}
+
+// clientIP devuelve la IP que dejó middleware.RealIP. Solo es confiable si el
+// proxy delantero descarta True-Client-IP y fija X-Real-IP (ver nginx.conf).
+func clientIP(r *http.Request) string {
+	if ip, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return ip
+	}
+	return r.RemoteAddr
+}
+
+func validLoginShape(email, password string) bool {
+	email = strings.TrimSpace(email)
+	return email != "" && len(email) <= 254 && password != "" && len(password) <= 128 &&
+		!strings.ContainsFunc(email, unicode.IsControl)
+}
+
+func writeTooManyAttempts(w http.ResponseWriter, wait time.Duration) {
+	minutes := int(math.Ceil(wait.Minutes()))
+	if minutes < 1 {
+		minutes = 1
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+	writeError(w, http.StatusTooManyRequests, "TOO_MANY_ATTEMPTS",
+		fmt.Sprintf("Demasiados intentos fallidos. Intenta de nuevo en %d min.", minutes))
 }
 
 func handleGetTerritories(repo domain.GeospatialRepository) http.HandlerFunc {
@@ -235,7 +339,7 @@ func handleGetPublic(svc *application.EstablishmentService) http.HandlerFunc {
 	}
 }
 
-func handleUpsertStaging(syncSvc *application.SyncService, actorSurveyTest bool) http.HandlerFunc {
+func handleUpsertStaging(syncSvc *application.SyncService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(chi.URLParam(r, "id"))
 		if err != nil {
@@ -245,10 +349,6 @@ func handleUpsertStaging(syncSvc *application.SyncService, actorSurveyTest bool)
 		var payload domain.SyncStagingPayload
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256*1024)).Decode(&payload); err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_JSON", "Payload inválido")
-			return
-		}
-		if payload.EncuestaActor != nil && (!actorSurveyTest || !domain.IsSyntheticActorDocument(payload.EncuestaActor.NumeroDocumento)) {
-			writeError(w, http.StatusForbidden, "ACTOR_SURVEY_TEST_ONLY", "La encuesta solo admite documentos sintéticos QA en el entorno de pruebas")
 			return
 		}
 		payload.EstablecimientoID = id
@@ -576,6 +676,34 @@ func handleGetPublicFile(repo domain.GeospatialRepository, store domain.FileStor
 	}
 }
 
+func handleGetPublicCover(repo domain.GeospatialRepository, store domain.FileStorage) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador UUID inválido")
+			return
+		}
+		photoID, err := uuid.Parse(chi.URLParam(r, "photoId"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_UUID", "Identificador de fotografía inválido")
+			return
+		}
+		// Solo los establecimientos activos exponen su portada.
+		if _, err := repo.GetPublicByID(r.Context(), id); err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		photo, err := repo.GetInventoryPhoto(r.Context(), id, photoID)
+		if err == nil && photo.EsPrivado {
+			err = domain.ErrNotFound
+		}
+		if err != nil {
+			mapDomainError(w, err)
+			return
+		}
+		streamFile(w, r, store, &domain.Archivo{StorageKey: photo.StorageKey, MimeType: photo.MimeType})
+	}
+}
 func handleGetPrivateFile(auth *application.AuthService, repo domain.GeospatialRepository, store domain.FileStorage) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(chi.URLParam(r, "archivoId"))
@@ -590,7 +718,7 @@ func handleGetPrivateFile(auth *application.AuthService, repo domain.GeospatialR
 		if exp != "" && sig != "" && auth.VerifyPrivateFileSignature(id, exp, sig) {
 			authorized = true
 		} else if header := r.Header.Get("Authorization"); strings.HasPrefix(header, "Bearer ") {
-			claims, err := auth.VerifyToken(strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
+			claims, err := auth.VerifyActiveToken(r.Context(), strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
 			if err != nil {
 				writeError(w, http.StatusUnauthorized, "INVALID_TOKEN", "Autenticación requerida")
 				return

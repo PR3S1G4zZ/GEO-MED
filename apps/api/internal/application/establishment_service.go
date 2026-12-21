@@ -28,6 +28,10 @@ func ToPublicProjection(e domain.Establecimiento) domain.PublicEstablecimiento {
 		u := fmt.Sprintf("/api/v1/files/public/%s", e.MiniaturaArchivoID.String())
 		miniURL = &u
 	}
+	if e.PortadaFotoID != nil {
+		u := fmt.Sprintf("/api/v1/establishments/%s/cover/%s", e.ID, e.PortadaFotoID)
+		fotoURL, miniURL = &u, &u
+	}
 	tipo, ruta, subruta := e.Tipo, e.Ruta, e.Subruta
 	if e.Ficha != nil {
 		if tipo == "" {
@@ -172,8 +176,10 @@ func (s *EstablishmentService) UpdateInventory(ctx context.Context, id uuid.UUID
 	if actorID == nil {
 		return nil, domain.ErrUnauthorized
 	}
-	isAdmin := actorRole == domain.RoleAdministrador
-	if err := s.repo.CanManageEstablishment(ctx, id, actorID, isAdmin); err != nil {
+	if actorRole != domain.RoleAdministrador {
+		return nil, domain.ErrForbidden
+	}
+	if err := s.repo.CanManageEstablishment(ctx, id, actorID, true); err != nil {
 		return nil, err
 	}
 
@@ -201,7 +207,7 @@ func (s *EstablishmentService) UpdateInventory(ctx context.Context, id uuid.UUID
 		}
 	}
 
-	updated, err := s.repo.UpdateInventoryEstablishment(ctx, id, patch, *actorID, isAdmin)
+	updated, err := s.repo.UpdateInventoryEstablishment(ctx, id, patch, *actorID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -213,14 +219,20 @@ func (s *EstablishmentService) DeleteInventoryPhoto(ctx context.Context, id, pho
 	if actorID == nil {
 		return domain.ErrUnauthorized
 	}
-	return s.repo.DeleteInventoryPhoto(ctx, id, photoID, *actorID, actorRole == domain.RoleAdministrador)
+	if actorRole != domain.RoleAdministrador {
+		return domain.ErrForbidden
+	}
+	return s.repo.DeleteInventoryPhoto(ctx, id, photoID, *actorID, true)
 }
 
 func (s *EstablishmentService) ReorderInventoryPhotos(ctx context.Context, id uuid.UUID, photoIDs []uuid.UUID, actorID *uuid.UUID, actorRole string) ([]domain.InventoryPhoto, error) {
 	if actorID == nil {
 		return nil, domain.ErrUnauthorized
 	}
-	photos, err := s.repo.ReorderInventoryPhotos(ctx, id, photoIDs, *actorID, actorRole == domain.RoleAdministrador)
+	if actorRole != domain.RoleAdministrador {
+		return nil, domain.ErrForbidden
+	}
+	photos, err := s.repo.ReorderInventoryPhotos(ctx, id, photoIDs, *actorID, true)
 	if err != nil {
 		return nil, err
 	}

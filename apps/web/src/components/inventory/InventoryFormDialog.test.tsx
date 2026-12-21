@@ -8,8 +8,15 @@ import {
   type InventoryResumableDraft,
 } from './InventoryFormDialog';
 import { useAppStore } from '../../store/useAppStore';
-import { calculateInventoryPrioritization } from '../../utils/inventoryPrioritization';
 import { processEstablishmentPhoto } from '../../utils/imageProcessing';
+
+vi.mock('../form/SignaturePad', () => ({
+  SignaturePad: ({ onChange }: { onChange: (signature: { hasSignature: boolean; previewUrl: string }) => void }) => (
+    <button type="button" onClick={() => onChange({ hasSignature: true, previewUrl: 'data:image/png;base64,ZmlybWE=' })}>
+      Simular firma
+    </button>
+  ),
+}));
 
 vi.mock('../../utils/imageProcessing', () => ({
   processEstablishmentPhoto: vi.fn(async (file: File) => ({
@@ -22,7 +29,10 @@ vi.mock('../../utils/imageProcessing', () => ({
   })),
 }));
 
-function renderDialog(props: Partial<InventoryFormDialogProps> = {}) {
+function renderDialog(props: Partial<InventoryFormDialogProps> = {}, asAdmin = Boolean(props.initialRecord)) {
+  if (asAdmin && useAppStore.getState().authSession?.user.rol !== 'administrador') {
+    useAppStore.setState({ authSession: { token: 'admin-test', user: { ...testAuthor, rol: 'administrador' } } });
+  }
   const onOpenChange = vi.fn();
   const onSubmitRecord = vi.fn<InventoryFormDialogProps['onSubmitRecord']>(async () => {});
   const onSaveDraft = vi.fn<NonNullable<InventoryFormDialogProps['onSaveDraft']>>(async () => {});
@@ -37,6 +47,7 @@ function renderDialog(props: Partial<InventoryFormDialogProps> = {}) {
       onSaveDraft={onSaveDraft}
       onUpdateRecord={onUpdateRecord}
       onRequestLogin={onRequestLogin}
+      closingPolicy={{ habilitado: true, modo: 'prueba', version_terminos: 'prueba-cierre-v1', texto: 'Solo datos ficticios.' }}
       {...props}
     />
   );
@@ -154,27 +165,6 @@ async function completeRequiredFields(user: ReturnType<typeof userEvent.setup>) 
     target: { value: 'Casa cultural de prueba' },
   });
   await user.selectOptions(screen.getByLabelText(/^Comuna o corregimiento/), '90');
-  fireEvent.change(screen.getByLabelText(/Pertinencia con el eje de entretenimiento, de 0 a 5/), {
-    target: { value: '0' },
-  });
-  fireEvent.change(screen.getByLabelText(/Accesibilidad física y comunicacional, de 0 a 5/), {
-    target: { value: '1,5' },
-  });
-  fireEvent.change(screen.getByLabelText(/Sostenibilidad y protección del patrimonio, de 0 a 5/), {
-    target: { value: '2.5' },
-  });
-  fireEvent.change(screen.getByLabelText(/Calidad y seguridad del servicio, de 0 a 5/), {
-    target: { value: '3' },
-  });
-  fireEvent.change(screen.getByLabelText(/Conectividad y viabilidad logística, de 0 a 5/), {
-    target: { value: '4' },
-  });
-  fireEvent.change(screen.getByLabelText(/Articulación con actores y comunidad, de 0 a 5/), {
-    target: { value: '5' },
-  });
-  fireEvent.change(screen.getByLabelText(/Potencial de promoción y comercialización, de 0 a 5/), {
-    target: { value: '0' },
-  });
   fireEvent.change(screen.getByLabelText('Dirección o referencia de acceso'), {
     target: { value: 'Referencia de acceso sintética para prueba' },
   });
@@ -183,7 +173,18 @@ async function completeRequiredFields(user: ReturnType<typeof userEvent.setup>) 
   await screen.findByText('1 de 5');
   await user.click(screen.getByRole('button', { name: 'Leer ubicación GPS' }));
   await deliverGpsReading?.();
+  await completePrioritizationAndClosure(user);
   return image;
+}
+
+async function completePrioritizationAndClosure(user: ReturnType<typeof userEvent.setup>) {
+  const matrix = screen.getByRole('region', { name: /Matriz de criterios/ });
+  for (const [index, score] of within(matrix).getAllByRole('textbox', { name: /de 0 a 5/ }).entries()) {
+    fireEvent.change(score, { target: { value: index === 0 ? '3,5' : index === 1 ? '0' : '4' } });
+  }
+  await user.click(screen.getByRole('checkbox', { name: /tratamiento de datos/i }));
+  await user.click(screen.getByRole('checkbox', { name: /uso de imagen/i }));
+  await user.click(screen.getByRole('button', { name: 'Simular firma' }));
 }
 
 describe('InventoryFormDialog (Ficha A+C completa)', () => {
@@ -200,20 +201,21 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
   });
 
   it('mantiene diseño cívico sobrio sin gradientes ni SignaturePad, con barra de progreso y salto rápido a los diez bloques de captura', () => {
-    const { baseElement } = renderDialog({ actorSurveyCapture: true });
+    const { baseElement } = renderDialog();
     const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(`Diligenciado por: ${testAuthor.nombre}`)).toBeVisible();
 
     expect(dialog.innerHTML).not.toMatch(/bg-gradient-/);
     expect(baseElement.querySelector('canvas')).not.toBeInTheDocument();
     expect(screen.queryByTestId('signature-canvas')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/\bfirma\b/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Área de firma')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Borrar firma/i })).not.toBeInTheDocument();
 
     const nav = screen.getByRole('navigation', { name: /Secciones de la ficha/i });
     expect(within(nav).getByRole('button', { name: /1\. Identificación/i })).toBeInTheDocument();
-    expect(within(nav).getByRole('button', { name: /8\. Priorización/i })).toBeInTheDocument();
-    expect(within(nav).getByRole('button', { name: /9\. Fotos/i })).toBeInTheDocument();
-    expect(within(nav).getByRole('button', { name: '10. Encuesta del actor' })).toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: '9. Priorización' })).toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: /8\. Fotos/i })).toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: '10. Autorizaciones y firma' })).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '10');
     expect(within(nav).queryByRole('button', { name: /Acuerdos/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Guardar ficha' })).toBeInTheDocument();
@@ -237,7 +239,6 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
       } });
       const notes = [
         [/Observación de movilidad reducida/i, 'Rampa al costado'],
-        [/Observación de Pertinencia con el eje de entretenimiento/i, 'Buena alineación cultural'],
       ] as const;
       for (const [name, value] of notes) {
         const field = screen.getByLabelText(name);
@@ -245,7 +246,6 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
         expect(field.closest('details')).toHaveAttribute('open');
       }
       expect(screen.getByLabelText(/Observación de señalización/i).closest('details')).not.toHaveAttribute('open');
-      expect(screen.getByLabelText(/Observación de Accesibilidad física y comunicacional/i).closest('details')).not.toHaveAttribute('open');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -281,7 +281,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     ]);
   });
 
-  it('captura ficha A+C completa sin firma ni canvas, con GPS real, Anexo C y metadatos de cierre', async () => {
+  it('captura ficha A+C completa con GPS, notas, ambas autorizaciones y firma', async () => {
     const user = userEvent.setup({ delay: null });
     const { onSubmitRecord, onOpenChange } = renderDialog();
     const image = await completeRequiredFields(user);
@@ -289,8 +289,18 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(await screen.findByText('6.234567°')).toBeInTheDocument();
     expect(screen.getByText(/no asignamos veredas ficticias/i)).toBeInTheDocument();
     const closingMeta = screen.getByLabelText('Cierre y trazabilidad');
-    expect(within(closingMeta).getByText(/Diligenciado por: Persona de campo de prueba/i)).toBeInTheDocument();
+    expect(screen.getByText(/Diligenciado por: Persona de campo de prueba/i)).toBeInTheDocument();
     expect(within(closingMeta).getByText('Borrador')).toBeInTheDocument();
+
+    const imageConsent = screen.getByRole('checkbox', { name: /uso de imagen/i });
+    await user.click(imageConsent);
+    await user.click(screen.getByRole('button', { name: 'Guardar ficha' }));
+    expect(onSubmitRecord).not.toHaveBeenCalled();
+    expect(screen.getByText(/Acepta las dos autorizaciones y registra la firma/)).toBeVisible();
+    await user.click(imageConsent);
+    await user.click(screen.getByRole('button', { name: 'Guardar ficha' }));
+    expect(onSubmitRecord).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Simular firma' }));
 
     await user.click(screen.getByRole('button', { name: 'Guardar ficha' }));
     await waitFor(() => expect(onSubmitRecord).toHaveBeenCalledTimes(1));
@@ -314,21 +324,39 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(submitted?.direccion).toBe('Referencia de acceso sintética para prueba');
     expect(submitted?.capturado_por_id).toBe(testAuthor.id);
     expect(submitted?.capturado_por_nombre).toBe(testAuthor.nombre);
-    expect(submitted?.priorizacion).toEqual({
-      pertinencia: 0,
-      accesibilidad: 1.5,
-      sostenibilidad: 2.5,
-      calidad_seguridad: 3,
-      logistica: 4,
-      articulacion: 5,
-      promocion: 0,
-    });
+    expect(submitted?.priorizacion).toMatchObject({ pertinencia: 3.5, accesibilidad: 0, promocion: 4 });
+    expect(submitted).toMatchObject({ cierre_autorizaciones: {
+      autoriza_datos: true, autoriza_imagen: true, firma_data_url: 'data:image/png;base64,ZmlybWE=',
+      version_terminos: 'prueba-cierre-v1',
+    } });
+    expect(submitted).not.toHaveProperty('encuesta_actor');
     expect(submitted?.fotografias).toHaveLength(1);
     expect(submitted?.fotografias[0]?.blob).toBe(image);
     expect(submitted).not.toHaveProperty('firmaBlob');
     expect(submitted).not.toHaveProperty('consentimiento');
     expect(onOpenChange).toHaveBeenCalledWith(false);
   }, 60_000);
+
+  it('permite escoger una categoría o escribir Otra y guarda el texto, no la opción del menú', async () => {
+    const user = userEvent.setup();
+    const { onSaveDraft } = renderDialog();
+    const category = screen.getByRole('combobox', { name: 'Categoría' });
+    expect(within(category).getAllByRole('option').at(-1)).toHaveTextContent('Otra');
+    await user.selectOptions(category, screen.getByRole('option', { name: 'Gastronomía' }));
+    expect(category).toHaveValue('Gastronomía');
+    expect(screen.queryByLabelText('Especifica la categoría')).not.toBeInTheDocument();
+    await user.selectOptions(category, screen.getByRole('option', { name: 'Otra' }));
+    await user.type(screen.getByLabelText('Especifica la categoría'), 'Oficios tradicionales');
+    await user.type(screen.getByRole('textbox', { name: /^Nombre$/ }), 'Taller de prueba');
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    await waitFor(() => expect(onSaveDraft.mock.calls[0]?.[0].categoria).toBe('Oficios tradicionales'));
+  });
+
+  it('muestra la categoría anterior sin cambiarla por Otra', async () => {
+    await act(async () => { renderDialog({ initialRecord: makeEditableRecord() }); });
+    expect(screen.getByRole('combobox', { name: 'Categoría' })).toHaveDisplayValue('Otra');
+    expect(screen.getByLabelText('Especifica la categoría')).toHaveValue('Cultural');
+  });
 
   it('mantiene dirección y GPS independientes y preserva el borrador cuando el GPS falla', async () => {
     const user = userEvent.setup({ delay: null });
@@ -548,9 +576,10 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     await user.type(screen.getByLabelText(/Observación de guianza en inglés/i), 'Solicitar 48 horas antes');
 
     // Block 7: Security & Sustainability
-    await user.type(screen.getByLabelText(/Medidas de seguridad/i), 'Botiquín y extintor vigente');
-    await user.selectOptions(screen.getByLabelText(/Restricciones territoriales/i), 'aplica');
-    await user.type(screen.getByLabelText(/Detalle de restricciones/i), 'Reserva forestal protectora');
+    await user.click(screen.getByLabelText('Extintores'));
+    await user.click(screen.getByLabelText('Botiquín de primeros auxilios'));
+    await user.click(screen.getByLabelText('Reserva forestal o zona protegida'));
+    await user.click(screen.getByLabelText('Uso de suelo rural'));
 
     expect(screen.queryByLabelText(/Autorización de datos/i)).not.toBeInTheDocument();
 
@@ -572,9 +601,11 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
       estado: 'bajo_reserva',
       observacion: 'Solicitar 48 horas antes',
     });
-    expect(submitted?.seguridad_detalle).toEqual({ medidas_seguridad: 'Botiquín y extintor vigente' });
+    expect(submitted?.seguridad_detalle).toEqual({ medidas_seguridad: 'Botiquín de primeros auxilios; Extintores' });
     expect(submitted?.sostenibilidad_detalle?.restricciones_aplica).toBe('aplica');
-    expect(submitted?.sostenibilidad_detalle?.restricciones_detalle).toBe('Reserva forestal protectora');
+    expect(submitted?.sostenibilidad_detalle?.restricciones_detalle).toBe(
+      'Reserva forestal o zona protegida; Uso de suelo rural'
+    );
     expect(submitted?.acuerdos_autorizacion_detalle).toBeUndefined();
   }, 60_000);
 
@@ -597,64 +628,13 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     });
   });
 
-  it('usa Anexo C completo sin mostrar pesos, con observaciones opcionales, estado Sin diligenciar y clasificación sin redondeo', async () => {
-    const user = userEvent.setup({ delay: null });
-    renderDialog();
-
-    expect(screen.getAllByText('Sin diligenciar').length).toBeGreaterThanOrEqual(7);
-    const annex = screen.getByRole('region', { name: /Matriz de criterios de selección y priorización de experiencias \(Anexo C\)/i });
-    expect(annex).not.toHaveTextContent(/\d\s*%|Subtotal:/);
-    expect(screen.getByText(/Sin clasificación final hasta completar los 7 criterios/i)).toBeInTheDocument();
-
-    await user.type(screen.getByLabelText(/Pertinencia con el eje de entretenimiento, de 0 a 5/), '0');
-    await user.type(screen.getByLabelText(/Accesibilidad física y comunicacional, de 0 a 5/), '0');
-    await user.type(screen.getByLabelText(/Sostenibilidad y protección del patrimonio, de 0 a 5/), '0');
-    await user.type(screen.getByLabelText(/Calidad y seguridad del servicio, de 0 a 5/), '0');
-    await user.type(screen.getByLabelText(/Conectividad y viabilidad logística, de 0 a 5/), '0');
-    await user.type(screen.getByLabelText(/Articulación con actores y comunidad, de 0 a 5/), '0');
-    await user.type(screen.getByLabelText(/Potencial de promoción y comercialización, de 0 a 5/), '0');
-
-    const liveResult = screen.getByText('Solo inventario').closest('[aria-live="polite"]');
-    expect(liveResult).toHaveTextContent(/0\s*\/\s*100/);
-    expect(liveResult).toHaveTextContent(/Resultado definitivo calculado en el servidor/i);
-
-    // Optional observation field exists on each criterion without making it mandatory
-    await user.type(
-      screen.getByLabelText(/Observación de Pertinencia con el eje de entretenimiento/i),
-      'Nota opcional'
-    );
-
-    await user.clear(screen.getByLabelText(/Pertinencia con el eje de entretenimiento, de 0 a 5/));
-    await user.type(screen.getByLabelText(/Pertinencia con el eje de entretenimiento, de 0 a 5/), '3,5');
-    const expected = calculateInventoryPrioritization({
-      pertinencia: 3.5,
-      accesibilidad: 0,
-      sostenibilidad: 0,
-      calidad_seguridad: 0,
-      logistica: 0,
-      articulacion: 0,
-      promocion: 0,
-    });
-    const updatedLiveResult = screen.getByText('Solo inventario').closest('[aria-live="polite"]');
-    expect(updatedLiveResult?.textContent).toContain(
-      expected.puntaje_total.toLocaleString('es-CO', { maximumFractionDigits: 12 })
-    );
-  }, 30_000);
-
-  it('rechaza puntuaciones superiores a cinco antes de guardar', async () => {
-    const user = userEvent.setup({ delay: null });
-    const { onSubmitRecord } = renderDialog();
-    await completeRequiredFields(user);
-    const accessibility = screen.getByLabelText(/Accesibilidad física y comunicacional, de 0 a 5/);
-    await user.clear(accessibility);
-    await user.type(accessibility, '5,1');
-    await user.click(screen.getByRole('button', { name: 'Guardar ficha' }));
-
-    expect(
-      await screen.findByText(/Accesibilidad física y comunicacional: ingresa un número entre 0 y 5/)
-    ).toBeInTheDocument();
-    expect(onSubmitRecord).not.toHaveBeenCalled();
-  }, 30_000);
+  it('no vuelve a pedir la matriz ni el cierre al editar una ficha guardada', () => {
+    renderDialog({ initialRecord: makeEditableRecord() });
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/^Caracterización territorial · Medellín/);
+    expect(screen.queryByRole('button', { name: /Priorización/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Matriz de criterios/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Autorizaciones y firma/i })).not.toBeInTheDocument();
+  });
 
   it('permite abrir sin sesión con botón Iniciar sesión inline y bloquea guardar hasta autenticar', async () => {
     const user = userEvent.setup({ delay: null });
@@ -696,7 +676,6 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
       formalidad_estado: 'formalizado',
       rnt_estado: 'tiene_rnt',
       rnt: 'RNT-777',
-      priorizacion_observaciones: { pertinencia: 'Obs previa' },
       capturado_por_id: testAuthor.id,
       capturado_por_nombre: testAuthor.nombre,
       sync_state: 'draft',
@@ -705,13 +684,17 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     const { onSaveDraft: onSaveDraft2 } = renderDialog({ initialDraft: resumable });
     expect(screen.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Borrador retomado');
     expect(screen.getByLabelText(/Número de RNT/i)).toHaveValue('RNT-777');
-    expect(screen.getByLabelText(/Observación de Pertinencia con el eje de entretenimiento/i)).toHaveValue(
-      'Obs previa'
-    );
     await user.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     await waitFor(() => expect(onSaveDraft2).toHaveBeenCalledTimes(1));
     expect(onSaveDraft2.mock.calls[0]?.[0].id).toBe(draftId);
   }, 15_000);
+
+  it('impide que el recolector propietario edite una ficha definitiva', async () => {
+    const { onUpdateRecord } = renderDialog({ initialRecord: makeEditableRecord() }, false);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Solo una persona administradora puede editar una ficha guardada/i);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled());
+    expect(onUpdateRecord).not.toHaveBeenCalled();
+  });
 
   it('bloquea a otro recolector y permite la edición a una sesión administradora', async () => {
     useAppStore.setState({
@@ -726,8 +709,8 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
       },
     });
     const unauthorized = makeEditableRecord();
-    renderDialog({ initialRecord: unauthorized });
-    expect(screen.getByRole('alert')).toHaveTextContent(/Solo la persona que creó esta ficha/i);
+    renderDialog({ initialRecord: unauthorized }, false);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Solo una persona administradora puede editar una ficha guardada/i);
     expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled();
 
     act(() =>
@@ -744,8 +727,8 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
       })
     );
     cleanup();
-    renderDialog({ initialRecord: unauthorized });
-    expect(screen.queryByText(/Solo la persona que creó esta ficha/i)).not.toBeInTheDocument();
+    renderDialog({ initialRecord: unauthorized }, false);
+    expect(screen.queryByText(/Solo una persona administradora puede editar una ficha guardada/i)).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeEnabled());
   });
 
@@ -755,8 +738,8 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     renderDialog({ initialRecord });
 
     expect(await screen.findByText('1 de 5')).toBeInTheDocument();
-    // Normal recolector edit flow never exposes internal DEP/SEC-* code badge.
-    expect(screen.queryByText('INV-0007')).not.toBeInTheDocument();
+    // Administrators can see the stable code in the editor.
+    expect(screen.getByText('INV-0007')).toBeVisible();
     expect(screen.queryByText('SEC-CUL-007')).not.toBeInTheDocument();
     expect(
       within(screen.getByLabelText('Cierre y trazabilidad')).getByText('Sincronizado')
@@ -805,7 +788,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     }
   });
 
-  it('edita como propietario, conserva código/ruta/autor y envía orden, reemplazo y borrado de fotos', async () => {
+  it('edita como administradora, conserva código/ruta/autor y envía orden, reemplazo y borrado de fotos', async () => {
     const user = userEvent.setup({ delay: null });
     const firstPhotoId = '20000000-0000-4000-8000-000000000001';
     const secondPhotoId = '20000000-0000-4000-8000-000000000002';
@@ -882,8 +865,7 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     const { onUpdateRecord } = renderDialog({ initialRecord: recordWithObs });
     expect(screen.getByText('SEC-CUL-007')).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText(/Estado de RNT/i), 'no_aplica');
-    await user.clear(screen.getByLabelText(/Medidas de seguridad/i));
-    await user.clear(screen.getByLabelText(/Observación de Pertinencia con el eje de entretenimiento/i));
+    await user.clear(screen.getByLabelText('Medidas de seguridad: otro'));
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     await waitFor(() => expect(onUpdateRecord).toHaveBeenCalledTimes(1));
@@ -891,7 +873,8 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
     expect(updated?.rnt_estado).toBe('no_aplica');
     expect(updated?.rnt).toBeUndefined();
     expect(updated?.seguridad_detalle).toBeUndefined();
-    expect(updated?.priorizacion_observaciones).toEqual({});
+    expect(updated).not.toHaveProperty('priorizacion');
+    expect(updated).not.toHaveProperty('priorizacion_observaciones');
   });
 
   it('limita la captura a cinco fotografías', async () => {
@@ -911,29 +894,50 @@ describe('InventoryFormDialog (Ficha A+C completa)', () => {
   });
 });
 
-it('ofrece la encuesta del actor al final de la ficha sin guardarla al revisar', async () => {
+it('quita los campos y el paso de la encuesta y exige las dos autorizaciones antes de firmar', async () => {
   const user = userEvent.setup();
-  const { onSubmitRecord, onSaveDraft } = renderDialog();
-  await user.click(screen.getByText('Probar encuesta', { exact: true }));
-  const survey = within(screen.getByRole('region', { name: 'Encuesta del actor del punto' }));
-  expect(await survey.findByLabelText('Tipo de actor')).toBeInTheDocument();
-  expect(survey.getByLabelText('Tipo de documento')).toBeInTheDocument();
-  expect(survey.getByLabelText('Número de documento')).toBeInTheDocument();
-  expect(survey.getByLabelText('Nombre completo')).toBeInTheDocument();
-  await user.click(survey.getByRole('button', { name: 'Revisar respuesta simulada' }));
-  expect(onSubmitRecord).not.toHaveBeenCalled();
-  expect(onSaveDraft).not.toHaveBeenCalled();
+  renderDialog();
+  expect(screen.queryByText('Diligenciar encuesta')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Tipo de actor')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Tipo de documento')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Casillas sin premarcar/)).not.toBeInTheDocument();
+  const data = screen.getByRole('checkbox', { name: /tratamiento de datos/i });
+  const image = screen.getByRole('checkbox', { name: /uso de imagen/i });
+  expect(data).not.toBeChecked();
+  expect(image).not.toBeChecked();
+  await user.click(data);
+  expect(screen.queryByText('Simular firma')).not.toBeInTheDocument();
+  await user.click(image);
+  await user.click(screen.getByRole('button', { name: 'Simular firma' }));
+  await user.click(image);
+  expect(screen.queryByText('Simular firma')).not.toBeInTheDocument();
+  await user.click(image);
+  expect(screen.getByText('Simular firma')).toBeInTheDocument();
 });
 
-it('muestra el paso 10 sin permitir datos personales cuando la encuesta no está habilitada', async () => {
+it('sin términos oficiales o modo de prueba, solo permite guardar borrador', async () => {
+  renderDialog({ closingPolicy: { habilitado: false } });
+  const closing = screen.getByRole('region', { name: /Autorizaciones y firma/ });
+  expect(within(closing).getByText(/autorización institucional/i)).toBeVisible();
+  expect(within(closing).getAllByRole('checkbox')).toHaveLength(2);
+  expect(within(closing).queryByText('Simular firma')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Guardar ficha' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled();
+});
+
+it('guarda las notas y observaciones parciales pero no el cierre en un borrador', async () => {
+  const { onSaveDraft } = renderDialog();
   const user = userEvent.setup();
-  renderDialog({ actorSurveyCapture: false, actorSurveyPreview: false });
-  const survey = screen.getByRole('region', { name: 'Encuesta del actor del punto' });
-  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '9');
-  const step = screen.getByRole('button', { name: '10. Encuesta del actor' });
-  await user.click(step);
-  expect(step).toHaveAttribute('aria-current', 'step');
-  expect(within(survey).getByText(/todavía no está habilitada/i)).toBeVisible();
-  expect(within(survey).queryByLabelText(/Número de documento/i)).not.toBeInTheDocument();
-  expect(within(survey).queryByTestId('signature-canvas')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Nombre' }), { target: { value: 'Punto ficticio' } });
+  const matrix = screen.getByRole('region', { name: /Matriz de criterios/ });
+  fireEvent.change(within(matrix).getByRole('textbox', { name: /Pertinencia.*de 0 a 5/ }), { target: { value: '2,5' } });
+  fireEvent.change(within(matrix).getByLabelText(/Observación de Pertinencia/), { target: { value: 'Pendiente verificar' } });
+  await user.click(screen.getByRole('checkbox', { name: /tratamiento de datos/i }));
+  await user.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+  expect(onSaveDraft).toHaveBeenCalledWith(expect.objectContaining({
+    priorizacion: { pertinencia: 2.5 },
+    priorizacion_observaciones: expect.objectContaining({ pertinencia: 'Pendiente verificar' }),
+  }));
+  expect(onSaveDraft.mock.calls[0]?.[0]).not.toHaveProperty('cierre_autorizaciones');
+  expect(onSaveDraft.mock.calls[0]?.[0]).not.toHaveProperty('encuesta_actor');
 });

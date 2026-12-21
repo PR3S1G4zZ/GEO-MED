@@ -5,7 +5,6 @@ import {
   Layers,
   Minus,
   Plus,
-  ShieldCheck,
   WifiOff,
   Clock,
 } from 'lucide-react';
@@ -14,6 +13,8 @@ import type { InventoryViewerItem } from '../inventory/InventoryExplorer';
 import { buildClusterIndex, computeVisibleLabelIds } from './markerCollision';
 import { useTerritorialBoundaries } from './useTerritorialBoundaries';
 import { useAppStore } from '../../store/useAppStore';
+import { AccountMenu } from '../auth/AccountMenu';
+import { readBestPosition } from '../../utils/bestPosition';
 
 const MEDELLIN_CENTER: [number, number] = [6.235, -75.565];
 
@@ -194,7 +195,7 @@ function createClusterNode(count: number): HTMLElement {
 const INVENTORY_MARKER_ICON_SIZE: [number, number] = [180, 64];
 const INVENTORY_MARKER_ICON_ANCHOR: [number, number] = [90, 64];
 
-function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: boolean): HTMLElement {
+function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: boolean, localCoverUrl?: string): HTMLElement {
   const root = document.createElement('div');
   root.setAttribute('data-inventory-marker-id', record.id);
   root.style.cssText = `
@@ -207,9 +208,40 @@ function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: bool
   pin.style.cssText = `
     display: flex; width: 34px; height: 34px; align-items: center; justify-content: center;
     border: 3px solid #FFFFFF; border-radius: 9999px; background: ${isSelected ? '#004884' : '#6B3FA0'};
-    box-shadow: 0 3px 10px rgba(30, 20, 50, 0.30); color: #FFFFFF; font-size: 12px; font-weight: 700;
+    box-shadow: 0 3px 10px rgba(30, 20, 50, 0.30); color: #FFFFFF; overflow: hidden;
   `;
-  pin.textContent = 'F';
+  const showFallback = () => {
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('width', '16');
+    icon.setAttribute('height', '16');
+    icon.setAttribute('fill', 'none');
+    icon.setAttribute('stroke', 'currentColor');
+    icon.setAttribute('stroke-width', '2');
+    icon.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z');
+    const center = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    center.setAttribute('cx', '12');
+    center.setAttribute('cy', '10');
+    center.setAttribute('r', '2.5');
+    icon.append(path, center);
+    pin.replaceChildren(icon);
+  };
+  // A private gallery URL must never be written into a marker intended for the map.
+  // A local blob is provided separately by the already-authorized inventory viewer.
+  const coverUrl = localCoverUrl ?? record.foto_portada_url;
+  if (isSafeImageUrl(coverUrl) && !/\/files\/private\//i.test(coverUrl)) {
+    const image = document.createElement('img');
+    image.alt = '';
+    image.decoding = 'async';
+    image.style.cssText = 'width:100%;height:100%;object-fit:cover;';
+    image.onerror = showFallback;
+    image.src = coverUrl;
+    pin.appendChild(image);
+  } else {
+    showFallback();
+  }
   const label = document.createElement('span');
   label.style.cssText = `
     box-sizing: border-box; max-width: min(172px, 38vw); padding: 4px 8px; border-radius: 9999px;
@@ -225,9 +257,9 @@ function createInventoryMarkerNode(record: InventoryViewerItem, isSelected: bool
   return root;
 }
 
-export function createInventoryMarkerIcon(record: InventoryViewerItem, isSelected: boolean) {
+export function createInventoryMarkerIcon(record: InventoryViewerItem, isSelected: boolean, localCoverUrl?: string) {
   return L.divIcon({
-    html: createInventoryMarkerNode(record, isSelected),
+    html: createInventoryMarkerNode(record, isSelected, localCoverUrl),
     className: 'geo-inventory-divicon',
     iconSize: INVENTORY_MARKER_ICON_SIZE,
     iconAnchor: INVENTORY_MARKER_ICON_ANCHOR,
@@ -238,9 +270,10 @@ export function createInventoryMarker(
   record: InventoryViewerItem,
   coordinates: [number, number],
   isSelected: boolean,
+  localCoverUrl?: string,
 ) {
   return L.marker(coordinates, {
-    icon: createInventoryMarkerIcon(record, isSelected),
+    icon: createInventoryMarkerIcon(record, isSelected, localCoverUrl),
     keyboard: true,
     title: `Ficha de inventario · ${record.nombre}`,
     alt: `Ficha de inventario: ${record.nombre}`,
@@ -259,7 +292,6 @@ export function getInventoryMapCoordinates(record: InventoryViewerItem): [number
 export interface CartographicMapProps {
   establishments: PublicEstablishment[];
   pendingCount: number;
-  demoMode: boolean;
   comunaCodigo: string;
   barrioCodigo: string;
   hasBottomSheet?: boolean;
@@ -271,7 +303,6 @@ export interface CartographicMapProps {
 export function CartographicMap({
   establishments,
   pendingCount,
-  demoMode,
   comunaCodigo,
   barrioCodigo,
   hasBottomSheet = true,
@@ -293,9 +324,6 @@ export function CartographicMap({
   const setUserLocation = useAppStore((s) => s.setUserLocation);
   const setCreateModalOpen = useAppStore((s) => s.setCreateModalOpen);
   const setSyncDrawerOpen = useAppStore((s) => s.setSyncDrawerOpen);
-  const setViewMode = useAppStore((s) => s.setViewMode);
-  const setLoginModalOpen = useAppStore((s) => s.setLoginModalOpen);
-  const authSession = useAppStore((s) => s.authSession);
 
   const [zoom, setZoom] = useState(12);
   const [boundsNonce, setBoundsNonce] = useState(0);
@@ -521,11 +549,19 @@ export function CartographicMap({
     if (!layer) return;
     layer.clearLayers();
 
+    const localCoverUrls: string[] = [];
     for (const record of inventoryRecords) {
       const coordinates = getInventoryMapCoordinates(record);
       if (!coordinates) continue;
       const isSelected = record.id === selectedId;
-      const marker = createInventoryMarker(record, coordinates, isSelected);
+      const localCover = record.foto_portada_blob;
+      const coverUrl = localCover && localCover.size > 0 &&
+        ['image/jpeg', 'image/png', 'image/webp'].includes(localCover.type) &&
+        typeof URL.createObjectURL === 'function'
+        ? URL.createObjectURL(localCover)
+        : undefined;
+      if (coverUrl) localCoverUrls.push(coverUrl);
+      const marker = createInventoryMarker(record, coordinates, isSelected, coverUrl);
       marker.on('click', () => {
         selectEstablishment(record.id, {
           lat: coordinates[0],
@@ -538,6 +574,10 @@ export function CartographicMap({
       marker.on('mouseout', () => setHoveredId(null));
       marker.addTo(layer);
     }
+    return () => {
+      layer.clearLayers();
+      localCoverUrls.forEach((url) => URL.revokeObjectURL(url));
+    };
   }, [inventoryRecords, selectedId, selectEstablishment, setHoveredId, onSelectInventory]);
 
   const handleLocateMe = () => {
@@ -547,7 +587,7 @@ export function CartographicMap({
     }
     setLocating(true);
     setGpsNotice(null);
-    navigator.geolocation.getCurrentPosition(
+    readBestPosition({ maxWaitMs: 12_000 }).then(
       (pos) => {
         setLocating(false);
         const loc = {
@@ -558,15 +598,14 @@ export function CartographicMap({
         setUserLocation(loc);
         mapRef.current?.flyTo([loc.lat, loc.lng], 16, { duration: 0.45 });
       },
-      (err) => {
+      (err: GeolocationPositionError) => {
         setLocating(false);
         setGpsNotice(
           err.code === err.PERMISSION_DENIED
             ? 'Permiso de ubicación denegado.'
             : 'No fue posible obtener la ubicación actual.'
         );
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+      }
     );
   };
 
@@ -581,13 +620,6 @@ export function CartographicMap({
       {/* Top-Right Desktop/Tablet Action Bar */}
       <div className="pointer-events-none absolute left-4 right-4 top-4 z-[900] hidden justify-end md:flex">
         <div role="group" aria-label="Acciones del mapa" className="pointer-events-auto flex min-w-0 flex-wrap items-center justify-end gap-1 rounded-xl border border-border-subtle bg-surface p-1 shadow-sm">
-          {demoMode && (
-            <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold text-ink-secondary">
-              <Layers className="h-3.5 w-3.5 text-brand-cyan" />
-              <span>Demo</span>
-            </span>
-          )}
-
           {pendingCount > 0 && (
             <button
               type="button"
@@ -599,24 +631,9 @@ export function CartographicMap({
             </button>
           )}
 
-          {authSession?.user.rol === 'administrador' ? (
-            <button
-              type="button"
-              onClick={() => setViewMode('admin')}
-              className="geo-press inline-flex min-h-[40px] min-w-0 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-ink-primary hover:bg-muted"
-            >
-              <ShieldCheck className="h-4 w-4 text-accent" />
-              <span>Administración</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setLoginModalOpen(true)}
-              className="geo-press inline-flex min-h-11 min-w-0 items-center rounded-lg px-3 text-sm font-medium text-ink-secondary hover:bg-muted hover:text-ink-primary"
-            >
-              <span className="max-w-24 truncate lg:max-w-44">{authSession ? authSession.user.nombre : 'Acceso'}</span>
-            </button>
-          )}
+          <AccountMenu />
+
+          <span aria-hidden="true" className="mx-0.5 h-6 w-px shrink-0 bg-border-subtle" />
 
           <button
             type="button"
@@ -694,7 +711,7 @@ export function CartographicMap({
             type="button"
             onClick={() => mapRef.current?.zoomIn()}
             aria-label="Acercar mapa"
-            className="flex h-11 w-11 items-center justify-center border-b border-border-subtle text-ink-primary transition hover:bg-accent-soft hover:text-accent"
+            className="geo-press flex h-11 w-11 items-center justify-center border-b border-border-subtle text-ink-primary hover:bg-accent-soft hover:text-accent"
           >
             <Plus className="h-5 w-5" />
           </button>
@@ -702,7 +719,7 @@ export function CartographicMap({
             type="button"
             onClick={() => mapRef.current?.zoomOut()}
             aria-label="Alejar mapa"
-            className="flex h-11 w-11 items-center justify-center text-ink-primary transition hover:bg-accent-soft hover:text-accent"
+            className="geo-press flex h-11 w-11 items-center justify-center text-ink-primary hover:bg-accent-soft hover:text-accent"
           >
             <Minus className="h-5 w-5" />
           </button>

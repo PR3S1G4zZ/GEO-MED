@@ -256,7 +256,8 @@ export interface InventoryPhotoMetadata {
 
 export interface InventoryAssessmentInput {
   sector_codigo: InventorySectorCode;
-  priorizacion: InventoryPrioritizationScores;
+  /** New A+C captures provide scores; historical requests and edits may omit them. */
+  priorizacion?: InventoryPrioritizationScores;
   priorizacion_observaciones?: InventoryPrioritizationObservations | null;
   fotografias: InventoryPhotoInput[];
   version_formula?: typeof INVENTORY_FORMULA_VERSION;
@@ -334,9 +335,24 @@ export interface InventoryActorSurvey {
   firma_data_url: string;
 }
 
+export interface InventoryClosingAuthorization {
+  autoriza_datos: boolean;
+  autoriza_imagen: boolean;
+  firma_data_url: string;
+  version_terminos: string;
+}
+
+export interface InventoryClosingPolicy {
+  habilitado: boolean;
+  modo?: 'prueba' | 'oficial';
+  version_terminos?: string;
+  texto?: string;
+}
+
 /** Complete inventory form output accepted by local persistence and the inventory staging adapter. */
 export interface InventoryCaptureSubmission extends InventoryRecordTextFields, InventoryAssessmentInput {
   encuesta_actor?: InventoryActorSurvey;
+  cierre_autorizaciones?: InventoryClosingAuthorization;
   id: string;
   gps: InventoryGpsCapture;
   /** Local-only capture owner; omitted from every API payload. */

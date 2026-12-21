@@ -614,14 +614,22 @@ func HasInventoryFields(payload SyncStagingPayload) bool {
 		payload.OperacionDetalle != nil || payload.ServiciosDetalle != nil ||
 		payload.AccesibilidadDetalle != nil || payload.SeguridadDetalle != nil ||
 		payload.SostenibilidadDetalle != nil || payload.AcuerdosAutorizacionDetalle != nil ||
-		payload.PriorizacionObservaciones != nil || payload.EncuestaActor != nil
+		payload.PriorizacionObservaciones != nil || payload.EncuestaActor != nil || payload.CierreAutorizaciones != nil
 }
 
-// NormalizeAndValidateInventoryStagingPayload trims, validates, and computes authoritative
-// Annex C prioritization for an inventory staging payload.
-func NormalizeAndValidateInventoryStagingPayload(payload *SyncStagingPayload) (PrioritizationResult, error) {
+// NormalizeAndValidateInventoryStagingPayload trims, validates, and computes the Annex C
+// prioritization when the payload carries one (the admin area can score later).
+func NormalizeAndValidateInventoryStagingPayload(payload *SyncStagingPayload) (*PrioritizationResult, error) {
+	if closure := payload.CierreAutorizaciones; closure != nil {
+		if payload.EncuestaActor != nil || payload.Priorizacion == nil {
+			return nil, fmt.Errorf("%w: el cierre requiere la matriz de priorización y no admite encuesta del actor", ErrValidation)
+		}
+		if _, err := ValidateInventoryClosure(closure); err != nil {
+			return nil, err
+		}
+	}
 	if _, _, err := ValidateActorSurvey(payload.EncuestaActor); err != nil {
-		return PrioritizationResult{}, err
+		return nil, err
 	}
 	fields := []*string{
 		&payload.Nombre, &payload.Responsable, &payload.ResponsableNombre,
@@ -648,54 +656,58 @@ func NormalizeAndValidateInventoryStagingPayload(payload *SyncStagingPayload) (P
 	} else if payload.ResponsableNombre == "" && payload.Responsable != "" {
 		payload.ResponsableNombre = payload.Responsable
 	} else if payload.Responsable != "" && payload.ResponsableNombre != "" && payload.Responsable != payload.ResponsableNombre {
-		return PrioritizationResult{}, fmt.Errorf("%w: responsable y responsable_nombre no coinciden", ErrValidation)
+		return nil, fmt.Errorf("%w: responsable y responsable_nombre no coinciden", ErrValidation)
 	}
 
 	if len([]rune(payload.Nombre)) < 2 || len([]rune(payload.Nombre)) > 255 {
-		return PrioritizationResult{}, fmt.Errorf("%w: nombre del establecimiento inválido", ErrValidation)
+		return nil, fmt.Errorf("%w: nombre del establecimiento inválido", ErrValidation)
 	}
 	if payload.Responsable != "" && (len([]rune(payload.Responsable)) < 2 || len([]rune(payload.Responsable)) > 255) {
-		return PrioritizationResult{}, fmt.Errorf("%w: nombre de responsable privado inválido", ErrValidation)
+		return nil, fmt.Errorf("%w: nombre de responsable privado inválido", ErrValidation)
 	}
 	if len([]rune(payload.ResponsableCargo)) > 150 {
-		return PrioritizationResult{}, fmt.Errorf("%w: responsable_cargo supera 150 caracteres", ErrValidation)
+		return nil, fmt.Errorf("%w: responsable_cargo supera 150 caracteres", ErrValidation)
 	}
 	if len([]rune(payload.ResponsableTelefono)) > 64 {
-		return PrioritizationResult{}, fmt.Errorf("%w: responsable_telefono supera 64 caracteres", ErrValidation)
+		return nil, fmt.Errorf("%w: responsable_telefono supera 64 caracteres", ErrValidation)
 	}
 	if err := ValidateOptionalEmail(payload.ResponsableCorreo); err != nil {
-		return PrioritizationResult{}, err
+		return nil, err
 	}
 	if err := ValidateFormalidadYRNT(payload.FormalidadEstado, payload.RNTEstado, payload.RNT); err != nil {
-		return PrioritizationResult{}, err
+		return nil, err
 	}
 
-	if payload.SectorCodigo == "" || payload.Priorizacion == nil || payload.VersionFormula == "" || payload.Tipo == "" {
-		return PrioritizationResult{}, fmt.Errorf("%w: la ficha requiere sector_codigo, tipo, priorizacion y version_formula", ErrValidation)
+	if payload.SectorCodigo == "" || payload.Tipo == "" {
+		return nil, fmt.Errorf("%w: la ficha requiere sector_codigo y tipo", ErrValidation)
 	}
 	if err := ValidateSectorCode(payload.SectorCodigo); err != nil {
-		return PrioritizationResult{}, err
+		return nil, err
 	}
-	result, err := ComputePrioritization(*payload.Priorizacion, payload.VersionFormula)
-	if err != nil {
-		return PrioritizationResult{}, err
+	var result *PrioritizationResult
+	if payload.Priorizacion != nil {
+		computed, err := ComputePrioritization(*payload.Priorizacion, payload.VersionFormula)
+		if err != nil {
+			return nil, err
+		}
+		result = &computed
 	}
 	if err := ValidatePrioritizationObservations(payload.PriorizacionObservaciones); err != nil {
-		return PrioritizationResult{}, err
+		return nil, err
 	}
 	payload.PriorizacionObservaciones = NormalizePrioritizationObservations(payload.PriorizacionObservaciones)
 
 	if payload.GPS == nil || payload.GPS.Latitud == nil || payload.GPS.Longitud == nil || payload.GPS.PrecisionGPS == nil || payload.GPS.FechaCaptura.IsZero() {
-		return PrioritizationResult{}, fmt.Errorf("%w: la ficha final requiere una lectura GPS real completa", ErrValidation)
+		return nil, fmt.Errorf("%w: la ficha final requiere una lectura GPS real completa", ErrValidation)
 	}
 	if payload.GPS.Metodo != "web_geolocation" {
-		return PrioritizationResult{}, fmt.Errorf("%w: método GPS inválido", ErrValidation)
+		return nil, fmt.Errorf("%w: método GPS inválido", ErrValidation)
 	}
 	if err := ValidateCoordinates(*payload.GPS.Latitud, *payload.GPS.Longitud, *payload.GPS.PrecisionGPS); err != nil {
-		return PrioritizationResult{}, err
+		return nil, err
 	}
 	if !payload.FechaCaptura.IsZero() && !payload.FechaCaptura.Equal(payload.GPS.FechaCaptura) {
-		return PrioritizationResult{}, fmt.Errorf("%w: fecha_captura debe coincidir con la captura GPS", ErrValidation)
+		return nil, fmt.Errorf("%w: fecha_captura debe coincidir con la captura GPS", ErrValidation)
 	}
 	payload.Latitud = *payload.GPS.Latitud
 	payload.Longitud = *payload.GPS.Longitud
@@ -703,7 +715,7 @@ func NormalizeAndValidateInventoryStagingPayload(payload *SyncStagingPayload) (P
 	payload.FechaCaptura = payload.GPS.FechaCaptura
 
 	if len([]rune(payload.Tipo)) < 2 || len([]rune(payload.Tipo)) > 120 {
-		return PrioritizationResult{}, fmt.Errorf("%w: tipo de ficha inválido", ErrValidation)
+		return nil, fmt.Errorf("%w: tipo de ficha inválido", ErrValidation)
 	}
 	textFields := []struct {
 		name  string
@@ -720,63 +732,63 @@ func NormalizeAndValidateInventoryStagingPayload(payload *SyncStagingPayload) (P
 	}
 	for _, field := range textFields {
 		if len([]rune(field.value)) > field.limit {
-			return PrioritizationResult{}, fmt.Errorf("%w: %s supera el máximo de %d caracteres", ErrValidation, field.name, field.limit)
+			return nil, fmt.Errorf("%w: %s supera el máximo de %d caracteres", ErrValidation, field.name, field.limit)
 		}
 	}
 	if err := ValidateOperacionDetalle(payload.OperacionDetalle); err != nil {
-		return PrioritizationResult{}, err
+		return nil, err
 	}
 	if err := ValidateServiciosDetalle(payload.ServiciosDetalle); err != nil {
-		return PrioritizationResult{}, err
+		return nil, err
 	}
 	if err := ValidateAccesibilidadDetalle(payload.AccesibilidadDetalle); err != nil {
-		return PrioritizationResult{}, err
+		return nil, err
 	}
 	if err := ValidateSeguridadDetalle(payload.SeguridadDetalle); err != nil {
-		return PrioritizationResult{}, err
+		return nil, err
 	}
 	if err := ValidateSostenibilidadDetalle(payload.SostenibilidadDetalle); err != nil {
-		return PrioritizationResult{}, err
+		return nil, err
 	}
 	if err := ValidateAcuerdosAutorizacionDetalle(payload.AcuerdosAutorizacionDetalle); err != nil {
-		return PrioritizationResult{}, err
+		return nil, err
 	}
 
 	if len(payload.Fotografias) < 1 || len(payload.Fotografias) > 5 {
-		return PrioritizationResult{}, fmt.Errorf("%w: la galería debe incluir entre 1 y 5 fotografías", ErrValidation)
+		return nil, fmt.Errorf("%w: la galería debe incluir entre 1 y 5 fotografías", ErrValidation)
 	}
 	seenIDs := make(map[string]struct{}, len(payload.Fotografias))
 	seenOrders := make(map[int]struct{}, len(payload.Fotografias))
 	for _, photo := range payload.Fotografias {
 		if photo.ID.String() == "00000000-0000-0000-0000-000000000000" || photo.Orden < 1 || photo.Orden > len(payload.Fotografias) {
-			return PrioritizationResult{}, fmt.Errorf("%w: manifest de fotografías inválido", ErrValidation)
+			return nil, fmt.Errorf("%w: manifest de fotografías inválido", ErrValidation)
 		}
 		if _, exists := seenIDs[photo.ID.String()]; exists {
-			return PrioritizationResult{}, fmt.Errorf("%w: UUID de fotografía duplicado", ErrValidation)
+			return nil, fmt.Errorf("%w: UUID de fotografía duplicado", ErrValidation)
 		}
 		seenIDs[photo.ID.String()] = struct{}{}
 		if _, exists := seenOrders[photo.Orden]; exists {
-			return PrioritizationResult{}, fmt.Errorf("%w: orden de fotografía duplicado", ErrValidation)
+			return nil, fmt.Errorf("%w: orden de fotografía duplicado", ErrValidation)
 		}
 		seenOrders[photo.Orden] = struct{}{}
 		if len(photo.SHA256) != 64 {
-			return PrioritizationResult{}, fmt.Errorf("%w: checksum de fotografía inválido", ErrValidation)
+			return nil, fmt.Errorf("%w: checksum de fotografía inválido", ErrValidation)
 		}
 		for _, r := range photo.SHA256 {
 			if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')) {
-				return PrioritizationResult{}, fmt.Errorf("%w: checksum de fotografía inválido", ErrValidation)
+				return nil, fmt.Errorf("%w: checksum de fotografía inválido", ErrValidation)
 			}
 		}
 		if photo.Size < 0 {
-			return PrioritizationResult{}, fmt.Errorf("%w: tamaño de fotografía inválido", ErrValidation)
+			return nil, fmt.Errorf("%w: tamaño de fotografía inválido", ErrValidation)
 		}
 		if photo.MimeType != "" && photo.MimeType != "image/jpeg" && photo.MimeType != "image/png" && photo.MimeType != "image/webp" {
-			return PrioritizationResult{}, fmt.Errorf("%w: MIME de fotografía inválido", ErrValidation)
+			return nil, fmt.Errorf("%w: MIME de fotografía inválido", ErrValidation)
 		}
 	}
 	for order := 1; order <= len(payload.Fotografias); order++ {
 		if _, exists := seenOrders[order]; !exists {
-			return PrioritizationResult{}, fmt.Errorf("%w: el orden de fotografías debe ser consecutivo desde 1", ErrValidation)
+			return nil, fmt.Errorf("%w: el orden de fotografías debe ser consecutivo desde 1", ErrValidation)
 		}
 	}
 	return result, nil

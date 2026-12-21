@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -29,15 +28,17 @@ type ActorSurvey struct {
 	FirmaDataURL     string `json:"firma_data_url,omitempty"`
 }
 
+// CommittedActorSurvey is a read-only private view; signature bytes are served separately.
+type CommittedActorSurvey struct {
+	ActorSurvey
+	Promedio   float64 `json:"promedio"`
+	TieneFirma bool    `json:"tiene_firma"`
+}
+
 const actorSignaturePrefix = "data:image/png;base64,"
 const MaxActorSignatureBytes = 64 * 1024
 
-var syntheticActorDocument = regexp.MustCompile(`^QA-[0-9]{3,12}$`)
-
-// IsSyntheticActorDocument is only an input gate; test users must never enter real names or signatures.
-func IsSyntheticActorDocument(value string) bool {
-	return syntheticActorDocument.MatchString(strings.TrimSpace(value))
-}
+var actorDocumentNumber = regexp.MustCompile(`^[0-9]{3,12}$`)
 
 // ValidateActorSurvey normalizes text and returns the authoritative mean and PNG.
 func ValidateActorSurvey(s *ActorSurvey) (float64, []byte, error) {
@@ -66,15 +67,7 @@ func ValidateActorSurvey(s *ActorSurvey) (float64, []byte, error) {
 	default:
 		return invalid("tipo_documento")
 	}
-	hasAlnum := false
-	for _, r := range s.NumeroDocumento {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			hasAlnum = true
-		} else if r != '-' && r != '.' && r != ' ' {
-			return invalid("numero_documento")
-		}
-	}
-	if !hasAlnum {
+	if !actorDocumentNumber.MatchString(s.NumeroDocumento) {
 		return invalid("numero_documento")
 	}
 	if !s.AutorizaDatos {
@@ -99,22 +92,31 @@ func ValidateActorSurvey(s *ActorSurvey) (float64, []byte, error) {
 		}
 		sum += n
 	}
-	encoded, ok := strings.CutPrefix(s.FirmaDataURL, actorSignaturePrefix)
-	if !ok || len(encoded) > base64.StdEncoding.EncodedLen(MaxActorSignatureBytes) || strings.ContainsAny(encoded, "\r\n") {
+	raw, err := ValidatePrivateSignature(s.FirmaDataURL)
+	if err != nil {
 		return invalid("firma_data_url")
+	}
+	return float64(sum) / 8, raw, nil
+}
+
+// ValidatePrivateSignature accepts a bounded PNG with a discernible ink trace.
+func ValidatePrivateSignature(dataURL string) ([]byte, error) {
+	encoded, ok := strings.CutPrefix(dataURL, actorSignaturePrefix)
+	if !ok || len(encoded) > base64.StdEncoding.EncodedLen(MaxActorSignatureBytes) || strings.ContainsAny(encoded, "\r\n") {
+		return nil, ErrValidation
 	}
 	raw, err := base64.StdEncoding.Strict().DecodeString(encoded)
 	if err != nil || len(raw) > MaxActorSignatureBytes {
-		return invalid("firma_data_url")
+		return nil, ErrValidation
 	}
 	cfg, err := png.DecodeConfig(bytes.NewReader(raw))
 	if err != nil || cfg.Width < 2 || cfg.Height < 2 || cfg.Width > 4096 || cfg.Height > 4096 || cfg.Width*cfg.Height > 2_000_000 {
-		return invalid("firma_data_url")
+		return nil, ErrValidation
 	}
 	reader := bytes.NewReader(raw)
 	img, err := png.Decode(reader)
 	if err != nil || reader.Len() != 0 {
-		return invalid("firma_data_url")
+		return nil, ErrValidation
 	}
 	// Require discernible ink, not a blank white or fully transparent canvas.
 	bounds := img.Bounds()
@@ -131,9 +133,9 @@ func ValidateActorSurvey(s *ActorSurvey) (float64, []byte, error) {
 		}
 	}
 	if ink < 3 || light < 3 {
-		return invalid("firma_data_url")
+		return nil, ErrValidation
 	}
-	return float64(sum) / 8, raw, nil
+	return raw, nil
 }
 
 // ActorSurveyEvidenceMatches compares normalized private fields and exact PNG

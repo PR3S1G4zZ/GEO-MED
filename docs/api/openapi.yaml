@@ -214,6 +214,25 @@ paths:
         "409":
           description: Faltan archivos en staging o se agotó el rango de códigos (9999)
 
+  /establishments/{id}/cover/{photoId}:
+    get:
+      tags: [Archivos]
+      summary: Portada pública de una ficha de inventario activa (foto de orden 1; el resto de la galería es privado)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: photoId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Binario de imagen
+        "404":
+          description: Ficha inactiva, foto inexistente o foto que no es la portada
+
   /files/public/{archivoId}:
     get:
       tags: [Archivos]

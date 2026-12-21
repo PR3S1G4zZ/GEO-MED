@@ -70,4 +70,38 @@ describe('SyncQueueDrawer', () => {
     expect(onResumeDraft).toHaveBeenCalledTimes(1);
     expect(onResumeDraft).toHaveBeenCalledWith(draftId);
   });
+
+  it('lista la ficha pendiente de otra cuenta con su error, sin acciones, aunque no haya sesión', () => {
+    render(
+      <SyncQueueDrawer
+        open
+        onOpenChange={() => {}}
+        records={[
+          makeRecord({
+            id: '10000000-0000-4000-8000-000000000021',
+            codigo: 'PEND',
+            nombre: 'Ficha del teléfono',
+            sync_state: 'failed',
+            sync_error: 'Tu sesión venció (rechazo del servidor 401: token vencido)',
+            capturado_por_nombre: 'Carlos Recolector',
+            es_inventario: true,
+          }),
+        ]}
+        canManage={() => false}
+        isOnline
+        isSyncing={false}
+        isAuthenticated={false}
+        onSyncAll={async () => {}}
+        onRetryOne={async () => {}}
+        onDeleteDraft={async () => {}}
+        onOpenLogin={() => {}}
+      />
+    );
+
+    expect(screen.getByText('Ficha del teléfono')).toBeInTheDocument();
+    expect(screen.getByText(/rechazo del servidor 401: token vencido/)).toBeInTheDocument();
+    expect(screen.getByText(/Capturada por Carlos Recolector/)).toBeInTheDocument();
+    expect(screen.getByText('1 por sincronizar')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Reintentar/ })).not.toBeInTheDocument();
+  });
 });
